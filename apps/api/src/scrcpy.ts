@@ -1,4 +1,4 @@
-import type { BackendSourceId } from "./types.ts"
+import type { SourceId } from "./types.ts"
 
 export const DEVICE_JAR_PATH = "/data/local/tmp/scrcpy-server.jar"
 
@@ -10,11 +10,9 @@ export interface ScrcpyAudioSource {
   dup: boolean
 }
 
-export const SCRCPY_AUDIO_SOURCES: Record<Exclude<BackendSourceId, "test-tone">, ScrcpyAudioSource> = {
-  "android-call": { audioSource: "voice-call-downlink", dup: false },
-  "android-call-both": { audioSource: "voice-call", dup: false },
-  "android-media": { audioSource: "output", dup: false },
+export const SCRCPY_AUDIO_SOURCES: Record<Exclude<SourceId, "test-tone">, ScrcpyAudioSource> = {
   "android-media-dup": { audioSource: "playback", dup: true },
+  "android-call": { audioSource: "voice-call-downlink", dup: false },
 }
 
 export interface ServerArgsOptions {

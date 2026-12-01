@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { createServer, type Server, type Socket } from "node:net"
 import { tmpdir } from "node:os"
@@ -13,6 +14,7 @@ const FAKE_ADB = `#!/bin/sh
 echo "$@" >> "$FAKE_LOG"
 case "$*" in
   *" forward tcp:0 "*) echo "$FAKE_PORT" ;;
+  *" shell sha1sum "*) [ -n "$FAKE_DEVICE_SHA" ] && echo "$FAKE_DEVICE_SHA  /data/local/tmp/scrcpy-server.jar" ;;
   *" shell CLASSPATH="*) cat "$FAKE_SHELL_OUT"; exec sleep 30 ;;
 esac
 `
@@ -43,13 +45,13 @@ async function waitFor(predicate: () => boolean, ms = 5000): Promise<void> {
   }
 }
 
-function makeCapture(shellOutput: string) {
+function makeCapture(shellOutput: string, serverJarPath = "/fake/scrcpy-server") {
   writeFileSync(join(dir, "shell-out"), shellOutput)
   process.env.FAKE_SHELL_OUT = join(dir, "shell-out")
   return new AndroidCapture({
     adb,
     serial: "FAKE123",
-    serverJarPath: "/fake/scrcpy-server",
+    serverJarPath,
     serverVersion: "5.0.1",
     source: SCRCPY_AUDIO_SOURCES["android-call"],
   })
@@ -130,5 +132,46 @@ describe("AndroidCapture against a fake scrcpy server", () => {
     expect(errors[0].message).toContain("没能开始采集")
     expect(errors[0].details).toEqual([line])
     expect(readFileSync(log, "utf8")).toContain("forward --remove")
+  })
+
+  it("skips adb push when the phone already has the same scrcpy-server", async () => {
+    const jar = join(dir, "scrcpy-server")
+    writeFileSync(jar, "pretend jar bytes")
+    process.env.FAKE_DEVICE_SHA = createHash("sha1").update("pretend jar bytes").digest("hex")
+    onConnection = (socket) => socket.write(Buffer.concat([Buffer.from([0]), RAW_HEADER, stereo(1000, 5, 5)]))
+    const { frames, events } = recorder()
+    const capture = makeCapture("", jar)
+    const started = capture.start(events)
+    await waitFor(() => frames.length >= 1)
+    await capture.stop()
+    await started
+    delete process.env.FAKE_DEVICE_SHA
+    expect(readFileSync(log, "utf8")).not.toContain(" push ")
+  })
+
+  it("pushes again when the jar on the phone differs", async () => {
+    const jar = join(dir, "scrcpy-server")
+    writeFileSync(jar, "new jar bytes")
+    process.env.FAKE_DEVICE_SHA = "0".repeat(40)
+    onConnection = (socket) => socket.write(Buffer.concat([Buffer.from([0]), RAW_HEADER, stereo(1000, 5, 5)]))
+    const { frames, events } = recorder()
+    const capture = makeCapture("", jar)
+    const started = capture.start(events)
+    await waitFor(() => frames.length >= 1)
+    await capture.stop()
+    await started
+    delete process.env.FAKE_DEVICE_SHA
+    expect(readFileSync(log, "utf8")).toContain(" push ")
+  })
+
+  it("marks a refusal by the phone as rejected so it is not retried", async () => {
+    onConnection = (socket) => {
+      socket.write(Buffer.from([0, 0, 0, 0, 0]))
+      setTimeout(() => socket.end(), 20)
+    }
+    const kinds: (string | undefined)[] = []
+    const { events } = recorder()
+    await makeCapture("").start({ ...events, onError: (_m, _d, kind) => kinds.push(kind) })
+    expect(kinds).toEqual(["rejected"])
   })
 })

@@ -1,32 +1,46 @@
 import { serve } from "@hono/node-server"
 import { serveStatic } from "@hono/node-server/serve-static"
 import { Hono } from "hono"
+import { streamSSE } from "hono/streaming"
 import type { IncomingMessage } from "node:http"
+import { join } from "node:path"
 import { type RawData, WebSocketServer } from "ws"
+import { DeviceWatcher } from "./device-watcher.ts"
+import { isAllowedOrigin } from "./origin.ts"
+import { sessionRoutes } from "./session-routes.ts"
+import { SessionStore } from "./session-store.ts"
 import { SessionManager } from "./sessions.ts"
 import { locateAdb, locateScrcpy } from "./tools.ts"
-import { type DevicesResponse, type DevicesStatus, isBackendSource } from "./types.ts"
-import { isAllowedOrigin } from "./origin.ts"
+import { type DevicesResponse, type DevicesStatus, isSourceId } from "./types.ts"
 
-const sessions = new SessionManager()
+const store = new SessionStore(process.env.SESSIONS_DIR ?? join(import.meta.dirname, "..", "..", "..", "data", "sessions"))
+const recovered = store.recoverUnfinished()
+if (recovered > 0) console.log(`recovered ${recovered} unfinished recording(s)`)
+
+let watcher: DeviceWatcher | undefined
+const watcherReady = (async () => {
+  const { adb } = await locateAdb()
+  if (adb && !watcher) {
+    watcher = new DeviceWatcher(adb)
+    watcher.start()
+  }
+  return watcher
+})()
+
+const deviceStates = {
+  stateOf: (serial: string) => watcher?.stateOf(serial),
+  onChange: (listener: () => void) => watcher?.onChange(listener) ?? (() => {}),
+}
+
+const sessions = new SessionManager({ store, devices: deviceStates })
 const app = new Hono()
 
-app.get("/api/health", (c) => c.json({ ok: true }))
-
-app.get("/api/devices", async (c) => {
-  const [{ info: adbInfo, adb }, scrcpy] = await Promise.all([locateAdb(), locateScrcpy()])
-  const response: DevicesResponse = { status: "adb_missing", adb: adbInfo, scrcpy: scrcpy.info, devices: [] }
-  if (!adb) return c.json(response)
-
-  try {
-    response.devices = await adb.listDevices()
-    response.status = summarize(response.devices.map((device) => device.state))
-  } catch (error) {
-    response.status = "adb_error"
-    response.adb = { ...adbInfo, error: error instanceof Error ? error.message : String(error) }
-  }
-  return c.json(response)
+app.use("/api/*", async (c, next) => {
+  if (!isAllowedOrigin(c.req.header("origin"), c.req.header("host"))) return c.json({ error: "forbidden" }, 403)
+  await next()
 })
+
+app.get("/api/health", (c) => c.json({ ok: true }))
 
 function summarize(states: string[]): DevicesStatus {
   if (states.length === 0) return "no_device"
@@ -34,6 +48,43 @@ function summarize(states: string[]): DevicesStatus {
   if (states.includes("unauthorized")) return "unauthorized"
   return "offline"
 }
+
+async function devicesResponse(forceFresh = false): Promise<DevicesResponse> {
+  const [{ info: adbInfo, adb }, scrcpy] = await Promise.all([locateAdb(), locateScrcpy()])
+  const response: DevicesResponse = { status: "adb_missing", adb: adbInfo, scrcpy: scrcpy.info, devices: [] }
+  if (!adb) return response
+
+  try {
+    await watcherReady
+    if (forceFresh || !watcher?.healthy) watcher?.apply(await adb.listDevices())
+    response.devices = watcher?.devices() ?? (await adb.listDevices())
+    response.status = summarize(response.devices.map((device) => device.state))
+  } catch (error) {
+    response.status = "adb_error"
+    response.adb = { ...adbInfo, error: error instanceof Error ? error.message : String(error) }
+  }
+  return response
+}
+
+app.get("/api/devices", async (c) => c.json(await devicesResponse(c.req.query("refresh") === "1")))
+
+app.get("/api/devices/events", (c) =>
+  streamSSE(c, async (stream) => {
+    await watcherReady
+    let sending = Promise.resolve()
+    const push = () => {
+      sending = sending.then(async () => stream.writeSSE({ data: JSON.stringify(await devicesResponse()) })).catch(() => {})
+    }
+    const unsubscribe = watcher?.onChange(push)
+    push()
+    const heartbeat = setInterval(() => void stream.writeSSE({ event: "ping", data: "" }).catch(() => {}), 15_000)
+    await new Promise<void>((resolve) => stream.onAbort(resolve))
+    clearInterval(heartbeat)
+    unsubscribe?.()
+  }),
+)
+
+app.route("/api/sessions", sessionRoutes(store))
 
 const webDist = process.env.WEB_DIST
 if (webDist) {
@@ -55,10 +106,14 @@ server.on("upgrade", (request: IncomingMessage, socket, head) => {
   wss.handleUpgrade(request, socket, head, (ws) => handleStream(ws, url))
 })
 
+/**
+ * `source`, `serial`, `agc=0|1`, `record=1` (begin saving at once). Text messages from the page:
+ * `begin`, `stop` (stop saving, stay warm), `agc:1|0`. Closing the socket ends the capture.
+ */
 function handleStream(ws: import("ws").WebSocket, url: URL): void {
   const source = url.searchParams.get("source") ?? ""
   const serial = url.searchParams.get("serial") || undefined
-  if (!isBackendSource(source)) {
+  if (!isSourceId(source)) {
     ws.send(JSON.stringify({ type: "error", message: `未知的音频来源: ${source}`, details: [] }))
     ws.close()
     return
@@ -74,14 +129,22 @@ function handleStream(ws: import("ws").WebSocket, url: URL): void {
     close: () => ws.close(),
   }
 
-  const sessionReady = sessions.start(source, serial, sink)
+  const linkReady = sessions.start(source, serial, sink, {
+    autoGain: url.searchParams.get("agc") !== "0",
+    record: url.searchParams.get("record") === "1",
+  })
   ws.on("message", (raw: RawData) => {
-    if (raw.toString() === "stop") void sessionReady.then((session) => session.end("client"))
+    const text = raw.toString()
+    void linkReady.then((link) => {
+      if (text === "begin") link.begin()
+      else if (text === "stop") void link.endRecording()
+      else if (text === "agc:1" || text === "agc:0") link.setAutoGain(text === "agc:1")
+    })
   })
   ws.on("close", () => {
-    void sessionReady.then((session) => {
-      sessions.release(session)
-      return session.end("client-closed")
+    void linkReady.then((link) => {
+      sessions.release(link)
+      return link.close("client-closed")
     })
   })
 }
@@ -91,6 +154,7 @@ function shutdown(): void {
   if (shuttingDown) return
   shuttingDown = true
   sessions.endAllNow()
+  watcher?.stop()
 }
 
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {

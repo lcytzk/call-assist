@@ -1,14 +1,19 @@
 import { AndroidCapture } from "./android-capture.ts"
-import type { Capture } from "./capture.ts"
-import { FRAME_SAMPLES } from "./capture.ts"
+import { type Capture, FRAME_SAMPLES } from "./capture.ts"
+import type { DeviceStates } from "./device-watcher.ts"
+import { AutoGain, FRAME_SECONDS, type GainResult, LevelAccumulator, passThrough } from "./gain.ts"
 import { int16ToBuffer } from "./pcm.ts"
+import { ResilientCapture } from "./resilient-capture.ts"
 import { SCRCPY_AUDIO_SOURCES } from "./scrcpy.ts"
+import type { SessionRecorder, SessionStore } from "./session-store.ts"
 import { ToneCapture } from "./test-tone.ts"
 import { locateAdb, locateScrcpy } from "./tools.ts"
-import { type BackendSourceId, SAMPLE_RATE, type ServerMessage } from "./types.ts"
+import { SAMPLE_RATE, type ServerMessage, type SourceId } from "./types.ts"
+import { VoiceActivityDetector } from "./voice-activity.ts"
 
 const STALL_MS = 250
 const MAX_BUFFERED_BYTES = 1024 * 1024
+const LEVELS_INTERVAL_MS = 250
 
 export interface SessionSink {
   sendJson(message: ServerMessage): void
@@ -17,25 +22,60 @@ export interface SessionSink {
   close(): void
 }
 
-export class CaptureSession {
+export interface LinkOptions {
+  autoGain: boolean
+  /** Start saving as soon as the capture runs, instead of waiting for `begin()`. */
+  record: boolean
+}
+
+export interface LinkDependencies {
+  store: SessionStore
+  devices: DeviceStates
+}
+
+type Phase = "starting" | "streaming" | "reconnecting"
+
+/**
+ * One page's connection to the phone. The capture runs from the moment the page connects, so the
+ * stream is already warm when `begin()` is called; until then audio is read and discarded.
+ */
+export class CaptureLink {
   private capture?: Capture
   private statsTimer?: NodeJS.Timeout
+  private levelsTimer?: NodeJS.Timeout
   private ended = false
-  private startedAt = Date.now()
+  private phase: Phase = "starting"
+  private autoGain: boolean
+  private readonly gain = new AutoGain()
+  private readonly voice = new VoiceActivityDetector(FRAME_SECONDS)
+  private readonly levels = new LevelAccumulator()
+  private recorder?: SessionRecorder
+  private firstStreamingAt?: number
   private totalBytes = 0
   private bytesThisSecond = 0
   private stalls = 0
-  private lastFrameAt = 0
   private droppedFrames = 0
+  private lastFrameAt = 0
+  private reconnects = 0
+  private lastError?: string
 
   constructor(
-    private readonly source: BackendSourceId,
+    private readonly source: SourceId,
     private readonly serial: string | undefined,
     private readonly sink: SessionSink,
-  ) {}
+    private readonly dependencies: LinkDependencies,
+    options: LinkOptions,
+  ) {
+    this.autoGain = options.autoGain
+    if (options.record) this.begin()
+  }
+
+  get recording(): boolean {
+    return Boolean(this.recorder)
+  }
 
   async start(): Promise<void> {
-    this.status("starting")
+    this.status()
     try {
       this.capture = await this.createCapture()
     } catch (error) {
@@ -44,6 +84,7 @@ export class CaptureSession {
     }
     if (this.ended) return
     this.statsTimer = setInterval(() => this.sendStats(), 1000)
+    this.levelsTimer = setInterval(() => this.sendLevels(), LEVELS_INTERVAL_MS)
     await this.capture.start({
       onPcm: (samples) => this.forward(samples),
       onLog: (line) => {
@@ -52,8 +93,16 @@ export class CaptureSession {
       },
       onError: (message, details) => this.fail(message, details),
       onStreaming: () => {
-        this.startedAt = Date.now()
-        this.status("streaming")
+        this.phase = "streaming"
+        this.firstStreamingAt ??= Date.now()
+        this.status()
+      },
+      onReconnecting: (reason, attempt) => {
+        this.phase = "reconnecting"
+        this.reconnects++
+        this.lastFrameAt = 0
+        this.sink.sendJson({ type: "log", line: `重连第 ${attempt} 次：${reason}` })
+        this.status(reason)
       },
     })
   }
@@ -65,89 +114,147 @@ export class CaptureSession {
     if (!adb) throw new Error(adbInfo.error ?? "adb 不可用")
     const scrcpy = await locateScrcpy()
     if (!scrcpy.version || !scrcpy.serverPath) throw new Error(scrcpy.info.error ?? "scrcpy 不可用")
-    if (!this.serial) throw new Error("没有指定手机序列号（serial）")
+    const { serial } = this
+    if (!serial) throw new Error("没有指定手机序列号（serial）")
 
-    return new AndroidCapture({
-      adb,
-      serial: this.serial,
-      serverJarPath: scrcpy.serverPath,
-      serverVersion: scrcpy.version,
-      source: SCRCPY_AUDIO_SOURCES[this.source],
+    const { version, serverPath } = scrcpy
+    return new ResilientCapture({
+      devices: this.dependencies.devices,
+      serial,
+      createCapture: () =>
+        new AndroidCapture({ adb, serial, serverJarPath: serverPath, serverVersion: version, source: SCRCPY_AUDIO_SOURCES[this.source as Exclude<SourceId, "test-tone">] }),
     })
+  }
+
+  setAutoGain(on: boolean): void {
+    this.autoGain = on
+  }
+
+  begin(): void {
+    if (this.recorder || this.ended) return
+    this.recorder = this.dependencies.store.start({ source: this.source, serial: this.serial, autoGain: this.autoGain })
+    this.totalBytes = this.bytesThisSecond = this.stalls = this.droppedFrames = this.reconnects = 0
+    this.lastFrameAt = 0
+    this.levels.take()
+    this.status()
+  }
+
+  /** Stops saving but keeps the capture warm for the next `begin()`. */
+  async endRecording(): Promise<void> {
+    const recorder = this.recorder
+    if (!recorder) return
+    this.recorder = undefined
+    this.status()
+    const session = await this.dependencies.store.finish(recorder, { reconnects: this.reconnects, error: this.lastError })
+    this.lastError = undefined
+    if (session && !this.ended) this.sink.sendJson({ type: "recorded", session })
   }
 
   private forward(samples: Int16Array): void {
     if (this.ended) return
+    const result: GainResult = this.autoGain ? this.gain.process(samples) : passThrough(samples)
+    this.voice.push(result.out.rmsDb)
+    const recorder = this.recorder
+    if (!recorder) return
+
     const now = performance.now()
     if (this.lastFrameAt && now - this.lastFrameAt > STALL_MS + (FRAME_SAMPLES / SAMPLE_RATE) * 1000) this.stalls++
     this.lastFrameAt = now
+    this.levels.add(result)
+    recorder.write(result.samples)
 
     if (this.sink.bufferedBytes() > MAX_BUFFERED_BYTES) {
       this.droppedFrames++
       return
     }
-    const data = int16ToBuffer(samples)
+    const data = int16ToBuffer(result.samples)
     this.totalBytes += data.length
     this.bytesThisSecond += data.length
     this.sink.sendPcm(data)
   }
 
-  private status(state: "starting" | "streaming" | "stopped", reason?: string): void {
-    this.sink.sendJson({ type: "status", state, source: this.source, serial: this.serial, sampleRate: SAMPLE_RATE, reason })
+  private status(reason?: string, state: Phase | "stopped" = this.phase): void {
+    this.sink.sendJson({
+      type: "status",
+      state,
+      recording: Boolean(this.recorder),
+      sessionId: this.recorder?.id,
+      source: this.source,
+      serial: this.serial,
+      sampleRate: SAMPLE_RATE,
+      reason,
+    })
   }
 
   private sendStats(): void {
+    if (!this.recorder) return
     this.sink.sendJson({
       type: "stats",
       totalBytes: this.totalBytes,
       bytesPerSec: this.bytesThisSecond,
       stalls: this.stalls + this.droppedFrames,
-      uptimeMs: Date.now() - this.startedAt,
+      reconnects: this.reconnects,
+      uptimeMs: Date.now() - (this.firstStreamingAt ?? Date.now()),
     })
     this.bytesThisSecond = 0
+  }
+
+  private sendLevels(): void {
+    const report = this.levels.take()
+    if (report) this.sink.sendJson({ type: "levels", ...report, speaking: this.voice.speaking })
   }
 
   private fail(message: string, details: string[]): void {
     if (this.ended) return
     console.error(`[${this.source}] ${message}`, details.length ? `\n${details.join("\n")}` : "")
+    this.lastError = message
     this.sink.sendJson({ type: "error", message, details })
-    void this.end("error")
+    void this.close("error")
   }
 
-  async end(reason: string): Promise<void> {
+  async close(reason: string): Promise<void> {
     if (this.ended) return
     this.ended = true
     clearInterval(this.statsTimer)
+    clearInterval(this.levelsTimer)
+    const recorder = this.recorder
+    this.recorder = undefined
     await this.capture?.stop()
-    this.sink.sendJson({ type: "status", state: "stopped", source: this.source, serial: this.serial, sampleRate: SAMPLE_RATE, reason })
+    if (recorder) await this.dependencies.store.finish(recorder, { reconnects: this.reconnects, error: this.lastError })
+    this.status(reason, "stopped")
     this.sink.close()
   }
 
-  endNow(): void {
+  closeNow(): void {
     this.ended = true
     clearInterval(this.statsTimer)
+    clearInterval(this.levelsTimer)
     this.capture?.stopNow()
+    this.recorder?.finishNow({ reconnects: this.reconnects, error: this.lastError })
+    this.recorder = undefined
   }
 }
 
 export class SessionManager {
-  private active?: CaptureSession
+  private active?: CaptureLink
 
-  async start(source: BackendSourceId, serial: string | undefined, sink: SessionSink): Promise<CaptureSession> {
+  constructor(private readonly dependencies: LinkDependencies) {}
+
+  async start(source: SourceId, serial: string | undefined, sink: SessionSink, options: LinkOptions): Promise<CaptureLink> {
     const previous = this.active
-    const session = new CaptureSession(source, serial, sink)
-    this.active = session
-    await previous?.end("replaced")
-    if (this.active === session) await session.start()
-    return session
+    const link = new CaptureLink(source, serial, sink, this.dependencies, options)
+    this.active = link
+    await previous?.close("replaced")
+    if (this.active === link) await link.start()
+    return link
   }
 
-  release(session: CaptureSession): void {
-    if (this.active === session) this.active = undefined
+  release(link: CaptureLink): void {
+    if (this.active === link) this.active = undefined
   }
 
   endAllNow(): void {
-    this.active?.endNow()
+    this.active?.closeNow()
     this.active = undefined
   }
 }

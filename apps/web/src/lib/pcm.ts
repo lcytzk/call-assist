@@ -23,21 +23,6 @@ export class PcmBus {
   }
 }
 
-export function floatToInt16(input: Float32Array): Int16Array {
-  const output = new Int16Array(input.length)
-  for (let i = 0; i < input.length; i++) {
-    const clamped = Math.max(-1, Math.min(1, input[i]))
-    output[i] = clamped < 0 ? Math.round(clamped * 32768) : Math.round(clamped * 32767)
-  }
-  return output
-}
-
-export function int16ToFloat(input: Int16Array): Float32Array {
-  const output = new Float32Array(input.length)
-  for (let i = 0; i < input.length; i++) output[i] = input[i] / 32768
-  return output
-}
-
 export interface Levels {
   rms: number
   peak: number

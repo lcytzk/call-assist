@@ -1,9 +1,12 @@
+import type { SourceId } from "@api/types"
+import { ORDINARY_CALL, PHONE_SOUND } from "./sources"
+
 const KEY = "call-assist.preferences"
 
 export interface Preferences {
   source?: string
   serial?: string
-  micDeviceId?: string
+  autoGain?: boolean
 }
 
 export function loadPreferences(): Preferences {
@@ -20,4 +23,8 @@ export function savePreferences(preferences: Preferences): void {
   } catch {
     // private windows and blocked storage just forget the choice
   }
+}
+
+export function savedSource(preferences: Preferences): SourceId {
+  return preferences.source === ORDINARY_CALL ? ORDINARY_CALL : PHONE_SOUND
 }

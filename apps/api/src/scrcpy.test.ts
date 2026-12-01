@@ -39,12 +39,10 @@ describe("buildServerArgs", () => {
     expect(args).toContain("audio_dup=true")
   })
 
-  it("maps every phone source to a scrcpy audio source", () => {
+  it("maps both phone sources to a scrcpy audio source", () => {
     expect(Object.fromEntries(Object.entries(SCRCPY_AUDIO_SOURCES).map(([id, value]) => [id, value.audioSource]))).toEqual({
-      "android-call": "voice-call-downlink",
-      "android-call-both": "voice-call",
-      "android-media": "output",
       "android-media-dup": "playback",
+      "android-call": "voice-call-downlink",
     })
   })
 

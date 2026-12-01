@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react"
-import { formatDb } from "@/lib/format"
+import type { ServerMessage } from "@api/types"
+import { formatDb, formatGainDb, formatLevelDb } from "@/lib/format"
 import type { LevelMeter } from "@/lib/level-meter"
 import { toDbfs } from "@/lib/pcm"
 import type { WaveformBuffer } from "@/lib/waveform"
@@ -20,6 +21,8 @@ function meterColor(db: number): string {
 interface Props {
   meter: LevelMeter
   waveform: WaveformBuffer
+  levels?: Extract<ServerMessage, { type: "levels" }>
+  autoGain: boolean
 }
 
 const ROW_LABELS = { rms: "RMS", peak: "峰值" } as const
@@ -30,7 +33,7 @@ interface Row {
   text: HTMLSpanElement | null
 }
 
-export function LiveView({ meter, waveform }: Props) {
+export function LiveView({ meter, waveform, levels, autoGain }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const rows = useRef<Record<"rms" | "peak", Row>>({
     rms: { fill: null, hold: null, text: null },
@@ -83,6 +86,13 @@ export function LiveView({ meter, waveform }: Props) {
           </div>
         ))}
       </div>
+      <p className="text-xs tabular-nums text-muted-foreground">
+        {levels
+          ? autoGain
+            ? `原始 ${formatLevelDb(levels.rawRmsDb)} dB · 放大 ${formatGainDb(levels.gainDb)} dB`
+            : `原始 ${formatLevelDb(levels.rawRmsDb)} dB · 自动放大已关`
+          : "原始 — · 放大 —"}
+      </p>
       <canvas ref={canvasRef} className="h-28 w-full rounded-lg bg-muted/50 text-primary" aria-label="实时波形" />
     </div>
   )

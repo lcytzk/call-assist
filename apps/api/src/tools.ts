@@ -58,7 +58,7 @@ export interface ScrcpyTools {
   serverPath?: string
 }
 
-export async function locateScrcpy(): Promise<ScrcpyTools> {
+async function probeScrcpy(): Promise<ScrcpyTools> {
   const path = findExecutable("scrcpy", process.env.SCRCPY_PATH)
   if (!path) return { info: { available: false, error: "找不到 scrcpy（brew install scrcpy）" } }
   try {
@@ -74,7 +74,7 @@ export async function locateScrcpy(): Promise<ScrcpyTools> {
   }
 }
 
-export async function locateAdb(): Promise<{ info: ToolInfo; adb?: Adb }> {
+async function probeAdb(): Promise<{ info: ToolInfo; adb?: Adb }> {
   const path = findExecutable("adb", process.env.ADB_PATH)
   if (!path) return { info: { available: false, error: "找不到 adb（brew install android-platform-tools）" } }
   const adb = new Adb(path)
@@ -86,3 +86,17 @@ export async function locateAdb(): Promise<{ info: ToolInfo; adb?: Adb }> {
     return { info: { available: false, path, error: String(error instanceof Error ? error.message : error) } }
   }
 }
+
+/** A found tool does not move while the app runs, and probing it every call costs a process; failures are probed again. */
+function rememberSuccess<T>(probe: () => Promise<T>, succeeded: (result: T) => boolean): () => Promise<T> {
+  let cached: T | undefined
+  return async () => {
+    if (cached) return cached
+    const result = await probe()
+    if (succeeded(result)) cached = result
+    return result
+  }
+}
+
+export const locateAdb = rememberSuccess(probeAdb, (result) => Boolean(result.adb))
+export const locateScrcpy = rememberSuccess(probeScrcpy, (result) => result.info.available)

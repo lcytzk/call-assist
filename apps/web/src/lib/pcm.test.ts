@@ -1,19 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { computeLevels, floatToInt16, int16ToFloat, PcmBus, toDbfs } from "./pcm"
-import { SampleRing } from "./ring-buffer"
+import { computeLevels, PcmBus, toDbfs } from "./pcm"
 import { WaveformBuffer } from "./waveform"
-
-describe("float/int16 conversion", () => {
-  it("maps the full scale and clamps beyond it", () => {
-    expect([...floatToInt16(Float32Array.from([0, 1, -1, 0.5, 2, -2]))]).toEqual([0, 32767, -32768, 16384, 32767, -32768])
-  })
-
-  it("round-trips within one step", () => {
-    const original = Int16Array.from([0, 1000, -1000, 32767, -32768])
-    const back = floatToInt16(int16ToFloat(original))
-    original.forEach((value, i) => expect(Math.abs(back[i] - value)).toBeLessThanOrEqual(1))
-  })
-})
 
 describe("levels", () => {
   it("reports rms and peak of a full-scale square wave", () => {
@@ -39,30 +26,6 @@ describe("PcmBus", () => {
     off()
     bus.push(new Int16Array(2), 10)
     expect(seen).toEqual([20])
-  })
-})
-
-describe("SampleRing", () => {
-  it("returns what was written while below capacity", () => {
-    const ring = new SampleRing(5)
-    ring.push(Int16Array.from([1, 2, 3]))
-    expect([...ring.snapshot()]).toEqual([1, 2, 3])
-  })
-
-  it("keeps only the newest samples, oldest first, across wraps", () => {
-    const ring = new SampleRing(5)
-    ring.push(Int16Array.from([1, 2, 3, 4]))
-    ring.push(Int16Array.from([5, 6, 7]))
-    expect([...ring.snapshot()]).toEqual([3, 4, 5, 6, 7])
-    ring.push(Int16Array.from([8, 9, 10, 11, 12, 13, 14]))
-    expect([...ring.snapshot()]).toEqual([10, 11, 12, 13, 14])
-  })
-
-  it("clears", () => {
-    const ring = new SampleRing(3)
-    ring.push(Int16Array.from([1, 2]))
-    ring.clear()
-    expect(ring.snapshot().length).toBe(0)
   })
 })
 

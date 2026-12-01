@@ -16,3 +16,22 @@ export function formatTimeOfDay(date: Date): string {
 export function formatKilobytes(bytes: number): string {
   return bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${(bytes / 1000).toFixed(1)} kB`
 }
+
+/** Real values down to the noise floor, unlike the meter's "-∞". */
+export function formatLevelDb(db: number): string {
+  return db <= -119 ? "-∞" : db.toFixed(1)
+}
+
+export function formatGainDb(db: number): string {
+  return `${db >= 0 ? "+" : "-"}${Math.abs(db).toFixed(1)}`
+}
+
+export function formatDuration(seconds: number): string {
+  return formatClock(Math.round(seconds) * 1000)
+}
+
+export function formatSessionTime(iso: string): string {
+  const date = new Date(iso)
+  const pad = (value: number) => String(value).padStart(2, "0")
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}

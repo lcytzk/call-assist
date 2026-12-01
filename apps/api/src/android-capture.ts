@@ -1,4 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process"
+import { createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
 import { connect, type Socket } from "node:net"
 import type { Adb } from "./adb.ts"
 import { type Capture, type CaptureEvents, FRAME_SAMPLES } from "./capture.ts"
@@ -15,7 +17,7 @@ import {
 } from "./scrcpy.ts"
 
 const CONNECT_DEADLINE_MS = 8000
-const CONNECT_RETRY_MS = 150
+const CONNECT_RETRY_MS = 50
 const LOG_TAIL_LINES = 60
 const HEADER_BYTES = 4
 
@@ -28,8 +30,20 @@ export interface AndroidCaptureOptions {
 }
 
 class CaptureFailure extends Error {
-  constructor(message: string, readonly details: string[] = []) {
+  constructor(
+    message: string,
+    readonly details: string[] = [],
+    readonly kind?: "rejected",
+  ) {
     super(message)
+  }
+}
+
+function localSha1(path: string): string | undefined {
+  try {
+    return createHash("sha1").update(readFileSync(path)).digest("hex")
+  } catch {
+    return undefined
   }
 }
 
@@ -54,16 +68,16 @@ export class AndroidCapture implements Capture {
       if (interrupted) return
       const failure =
         error instanceof CaptureFailure ? error : new CaptureFailure(error instanceof Error ? error.message : String(error))
-      events.onError(failure.message, failure.details)
+      events.onError(failure.message, failure.details, failure.kind)
     }
   }
 
   private async run(events: CaptureEvents): Promise<void> {
     const { adb, serial } = this.options
-    events.onLog(`adb push ${this.options.serverJarPath} -> ${DEVICE_JAR_PATH}`)
-    await adb.run(["-s", serial, "push", this.options.serverJarPath, DEVICE_JAR_PATH], 20_000)
-
-    const { stdout } = await adb.run(["-s", serial, "forward", "tcp:0", `localabstract:${socketName(this.scid)}`])
+    const [, { stdout }] = await Promise.all([
+      this.ensureServerJar(events),
+      adb.run(["-s", serial, "forward", "tcp:0", `localabstract:${socketName(this.scid)}`]),
+    ])
     this.forwardPort = Number(stdout.trim())
     if (!Number.isInteger(this.forwardPort) || this.forwardPort <= 0) {
       throw new CaptureFailure(`adb forward 没有返回端口: ${stdout.trim()}`)
@@ -81,6 +95,21 @@ export class AndroidCapture implements Capture {
 
     this.socket = await this.connectToServer(shellExit)
     await this.pumpAudio(this.socket, shellExit, events)
+  }
+
+  /** Pushing the jar costs a round trip every start; the same bytes already on the phone make it unnecessary. */
+  private async ensureServerJar(events: CaptureEvents): Promise<void> {
+    const { adb, serial, serverJarPath } = this.options
+    const wanted = localSha1(serverJarPath)
+    if (wanted) {
+      const onDevice = await adb
+        .run(["-s", serial, "shell", `sha1sum ${DEVICE_JAR_PATH}`], 5000)
+        .then(({ stdout }) => stdout.trim().split(/\s+/)[0])
+        .catch(() => undefined)
+      if (onDevice === wanted) return
+    }
+    events.onLog(`adb push ${serverJarPath} -> ${DEVICE_JAR_PATH}`)
+    await adb.run(["-s", serial, "push", serverJarPath, DEVICE_JAR_PATH], 20_000)
   }
 
   private watchShell(events: CaptureEvents): Promise<number | null> {
@@ -149,9 +178,9 @@ export class AndroidCapture implements Capture {
     })
   }
 
-  private async serverFailure(summary: string): Promise<CaptureFailure> {
+  private async serverFailure(summary: string, kind?: "rejected"): Promise<CaptureFailure> {
     await sleep(400) // the server's last log lines trail the socket closing
-    return new CaptureFailure(summary, relevantServerLines(this.serverLog))
+    return new CaptureFailure(summary, relevantServerLines(this.serverLog), kind)
   }
 
   private async pumpAudio(socket: Socket, shellExit: Promise<number | null>, events: CaptureEvents): Promise<void> {
@@ -171,7 +200,7 @@ export class AndroidCapture implements Capture {
           const parsed = parseStreamHeader(header)
           if (parsed.kind !== "raw") {
             rejectedBadHeader = true
-            void this.serverFailure(describeBadHeader(parsed.kind)).then(reject)
+            void this.serverFailure(describeBadHeader(parsed.kind), "rejected").then(reject)
             socket.destroy()
             return
           }
@@ -195,7 +224,7 @@ export class AndroidCapture implements Capture {
   async stop(): Promise<void> {
     if (this.stopped) return
     const forwardRemoved = this.releaseLocalResources(false)
-    const serverKilled = this.options.adb.run(["-s", this.options.serial, "shell", this.pkillCommand()], 4000).catch(() => {})
+    const serverKilled = this.killRemoteServer()
     await Promise.all([forwardRemoved, serverKilled])
   }
 
@@ -203,6 +232,30 @@ export class AndroidCapture implements Capture {
     if (this.stopped) return
     this.releaseLocalResources(true)
     this.options.adb.runSync(["-s", this.options.serial, "shell", this.pkillCommand()], 2000)
+  }
+
+  /** What a stop could not reach (the phone was unplugged) and a later cleanup still has to do. */
+  get hasLeftovers(): boolean {
+    return this.forwardPort !== undefined || !this.remoteKilled
+  }
+
+  async cleanupLeftovers(): Promise<void> {
+    await Promise.all([this.removeForward(false), this.remoteKilled ? undefined : this.killRemoteServer()])
+  }
+
+  cleanupLeftoversNow(): void {
+    if (this.forwardPort !== undefined) this.removeForward(true)
+    if (!this.remoteKilled) this.options.adb.runSync(["-s", this.options.serial, "shell", this.pkillCommand()], 2000)
+  }
+
+  private remoteKilled = true
+
+  private async killRemoteServer(): Promise<void> {
+    this.remoteKilled = false
+    await this.options.adb
+      .run(["-s", this.options.serial, "shell", this.pkillCommand()], 4000)
+      .then(() => (this.remoteKilled = true))
+      .catch(() => {})
   }
 
   private releaseLocalResources(sync: boolean): Promise<unknown> {
@@ -215,9 +268,12 @@ export class AndroidCapture implements Capture {
   private async removeForward(sync: boolean): Promise<void> {
     if (this.forwardPort === undefined) return
     const args = ["-s", this.options.serial, "forward", "--remove", `tcp:${this.forwardPort}`]
-    this.forwardPort = undefined
-    if (sync) this.options.adb.runSync(args)
-    else await this.options.adb.run(args, 5000).catch(() => {})
+    if (sync) {
+      this.forwardPort = undefined
+      this.options.adb.runSync(args)
+    } else {
+      await this.options.adb.run(args, 5000).then(() => (this.forwardPort = undefined)).catch(() => {})
+    }
   }
 
   /** Killing the local adb leaves the device-side server until its next write fails, so end it by its scid. The bracket keeps the pattern from matching the wrapper shell that carries this very command line. */

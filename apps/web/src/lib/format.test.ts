@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { formatClock, formatDb, formatKilobytes } from "./format"
+import { formatClock, formatDb, formatDuration, formatGainDb, formatKilobytes, formatLevelDb } from "./format"
 
 describe("format", () => {
   it("formats elapsed time as mm:ss", () => {
@@ -15,5 +15,18 @@ describe("format", () => {
   it("switches to MB for large sizes", () => {
     expect(formatKilobytes(96_000)).toBe("96.0 kB")
     expect(formatKilobytes(5_760_044)).toBe("5.8 MB")
+  })
+
+  it("shows real levels and signed gain", () => {
+    expect(formatLevelDb(-93.04)).toBe("-93.0")
+    expect(formatLevelDb(-120)).toBe("-∞")
+    expect(formatGainDb(38.14)).toBe("+38.1")
+    expect(formatGainDb(-3.2)).toBe("-3.2")
+    expect(formatGainDb(0)).toBe("+0.0")
+  })
+
+  it("formats saved durations", () => {
+    expect(formatDuration(59.6)).toBe("01:00")
+    expect(formatDuration(125)).toBe("02:05")
   })
 })

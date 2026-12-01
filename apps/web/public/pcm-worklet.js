@@ -1,26 +1,3 @@
-const CAPTURE_CHUNK = 960 // 20 ms at 48 kHz
-
-class PcmCapture extends AudioWorkletProcessor {
-  constructor() {
-    super()
-    this.chunk = new Float32Array(CAPTURE_CHUNK)
-    this.filled = 0
-  }
-
-  process(inputs) {
-    const channel = inputs[0] && inputs[0][0]
-    if (!channel) return true
-    for (let i = 0; i < channel.length; i++) {
-      this.chunk[this.filled++] = channel[i]
-      if (this.filled === CAPTURE_CHUNK) {
-        this.port.postMessage(this.chunk.slice())
-        this.filled = 0
-      }
-    }
-    return true
-  }
-}
-
 /** A small jitter buffer: waits for a head start, drops the oldest audio if it falls too far behind. */
 class PcmPlayer extends AudioWorkletProcessor {
   constructor() {
@@ -64,5 +41,4 @@ class PcmPlayer extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor("pcm-capture", PcmCapture)
 registerProcessor("pcm-player", PcmPlayer)

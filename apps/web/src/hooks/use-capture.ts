@@ -1,34 +1,27 @@
-import type { SourceId } from "@api/types"
+import type { ServerMessage, SessionSummary, SourceId } from "@api/types"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { MonitorPlayer, type RunningSource, startBackendSource, startMicSource, type SourceCallbacks } from "@/lib/capture-client"
+import { type LinkHandle, MonitorPlayer, openLink } from "@/lib/capture-client"
 import { LevelMeter } from "@/lib/level-meter"
 import { PcmBus, SAMPLE_RATE } from "@/lib/pcm"
-import { SampleRing } from "@/lib/ring-buffer"
 import { SessionStats, type SessionStatsSnapshot } from "@/lib/session-stats"
-import { encodeWav } from "@/lib/wav"
 import { WaveformBuffer } from "@/lib/waveform"
 
-export const RING_SECONDS = 60
 export const WAVEFORM_COLUMNS = 600
 const SAMPLES_PER_COLUMN = 720 // 15 ms, so the waveform spans 9 s
 const MAX_LOG_LINES = 80
+const RELINK_DELAY_MS = 2000
+const OPEN_DEBOUNCE_MS = 150
 
-export type CaptureState = "idle" | "starting" | "streaming"
+/**
+ * off: no link (no phone, or the link failed); warming: the capture is starting in the
+ * background; ready: it runs and audio is discarded until 开始; starting: 开始 pressed before
+ * the capture was up; listening: audio is flowing and being saved; reconnecting: the phone dropped.
+ */
+export type CapturePhase = "off" | "warming" | "ready" | "starting" | "listening" | "reconnecting"
 
-export interface Recording {
-  id: number
-  createdAt: Date
+export interface CaptureTarget {
   source: SourceId
-  durationSec: number
-  url: string
-  filename: string
-  bytes: number
-}
-
-export interface StartOptions {
-  source: SourceId
-  serial?: string
-  micDeviceId?: string
+  serial: string
 }
 
 export interface CaptureError {
@@ -36,20 +29,22 @@ export interface CaptureError {
   details: string[]
 }
 
+type StatusMessage = Extract<ServerMessage, { type: "status" }>
+type LevelsMessage = Extract<ServerMessage, { type: "levels" }>
+type ServerStats = Pick<Extract<ServerMessage, { type: "stats" }>, "stalls" | "reconnects">
+
 const EMPTY_STATS: SessionStatsSnapshot = { elapsedMs: 0, bytesPerSec: 0, totalBytes: 0, gaps: 0, stalled: false }
+const NO_SERVER_STATS: ServerStats = { stalls: 0, reconnects: 0 }
 
-function timestampForFilename(date: Date): string {
-  const pad = (value: number) => String(value).padStart(2, "0")
-  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
-}
-
-export function useCapture() {
-  const [state, setState] = useState<CaptureState>("idle")
+export function useCapture(target: CaptureTarget | undefined, autoGain: boolean, onRecorded: (session: SessionSummary) => void) {
+  const [linkState, setLinkState] = useState<StatusMessage["state"] | "none">("none")
+  const [recording, setRecording] = useState(false)
   const [error, setError] = useState<CaptureError>()
   const [logLines, setLogLines] = useState<string[]>([])
   const [stats, setStats] = useState<SessionStatsSnapshot>(EMPTY_STATS)
-  const [serverStalls, setServerStalls] = useState(0)
-  const [recordings, setRecordings] = useState<Recording[]>([])
+  const [serverStats, setServerStats] = useState<ServerStats>(NO_SERVER_STATS)
+  const [levels, setLevels] = useState<LevelsMessage>()
+  const [startLatencyMs, setStartLatencyMs] = useState<number>()
   const [monitoring, setMonitoringState] = useState(false)
   const [monitorError, setMonitorError] = useState<string>()
 
@@ -58,22 +53,31 @@ export function useCapture() {
       bus: new PcmBus(),
       meter: new LevelMeter(),
       stats: new SessionStats(),
-      ring: new SampleRing(RING_SECONDS * SAMPLE_RATE),
       waveform: new WaveformBuffer(WAVEFORM_COLUMNS, SAMPLES_PER_COLUMN),
     }),
     [],
   )
-  const running = useRef<RunningSource>(undefined)
-  const sourceRef = useRef<SourceId>("test-tone")
-  const sampleRateRef = useRef(SAMPLE_RATE)
+  const link = useRef<LinkHandle>(undefined)
+  const openRef = useRef<(record: boolean) => void>(() => {})
   const monitor = useRef<MonitorPlayer>(undefined)
-  const nextRecordingId = useRef(1)
+  const recordingRef = useRef(false)
+  const beganAt = useRef<number>(undefined)
+  const autoGainRef = useRef(autoGain)
+  const onRecordedRef = useRef(onRecorded)
+
+  useEffect(() => {
+    autoGainRef.current = autoGain
+    link.current?.setAutoGain(autoGain)
+  }, [autoGain])
+
+  useEffect(() => {
+    onRecordedRef.current = onRecorded
+  }, [onRecorded])
 
   useEffect(() => {
     const removers = [
       parts.bus.add(parts.meter),
       parts.bus.add(parts.stats),
-      parts.bus.add({ onPcm: (samples) => parts.ring.push(samples), onReset: () => parts.ring.clear() }),
       parts.bus.add({ onPcm: (samples) => parts.waveform.push(samples), onReset: () => parts.waveform.clear() }),
       parts.bus.add({ onPcm: (samples) => monitor.current?.push(samples) }),
     ]
@@ -82,64 +86,87 @@ export function useCapture() {
 
   const appendLog = useCallback((line: string) => setLogLines((lines) => [...lines, line].slice(-MAX_LOG_LINES)), [])
 
-  const finish = useCallback((reason?: string) => {
-    running.current = undefined
-    setState("idle")
-    if (reason) setError((current) => current ?? { message: reason === "disconnected" ? "与后端的连接断开了" : reason, details: [] })
-  }, [])
+  const targetKey = target ? `${target.source}|${target.serial}` : ""
+  useEffect(() => {
+    if (!target) return
+    let cancelled = false
+    let relink: ReturnType<typeof setTimeout> | undefined
 
-  const start = useCallback(
-    async ({ source, serial, micDeviceId }: StartOptions) => {
-      running.current?.stop()
-      parts.bus.reset()
-      sourceRef.current = source
-      sampleRateRef.current = SAMPLE_RATE
-      setError(undefined)
-      setLogLines([])
-      setServerStalls(0)
-      setStats(EMPTY_STATS)
-      setState("starting")
-
-      let ended = false
-      const callbacks: SourceCallbacks = {
-        onPcm: (samples, sampleRate) => {
-          sampleRateRef.current = sampleRate
-          parts.bus.push(samples, sampleRate)
+    const open = (record: boolean) => {
+      if (cancelled) return
+      link.current?.close()
+      setLinkState("starting")
+      const handle: LinkHandle = openLink(
+        { source: target.source, serial: target.serial, autoGain: autoGainRef.current, record },
+        {
+          onStatus: (status) => setLinkState(status.state),
+          onPcm: (samples) => {
+            if (!recordingRef.current) return
+            if (beganAt.current !== undefined) {
+              const elapsed = Math.round(performance.now() - beganAt.current)
+              beganAt.current = undefined
+              setStartLatencyMs(elapsed)
+              appendLog(`从按下开始到收到第一帧：${elapsed} ms`)
+            }
+            parts.bus.push(samples, SAMPLE_RATE)
+          },
+          onLevels: setLevels,
+          onStats: (serverStat) => setServerStats({ stalls: serverStat.stalls, reconnects: serverStat.reconnects }),
+          onLog: appendLog,
+          onError: (message, details) => setError({ message, details }),
+          onRecorded: (session) => onRecordedRef.current(session),
+          onClosed: (finalClose) => {
+            if (link.current !== handle) return
+            link.current = undefined
+            recordingRef.current = false
+            setRecording(false)
+            setLinkState("none")
+            if (!finalClose && !cancelled) relink = setTimeout(() => open(false), RELINK_DELAY_MS)
+          },
         },
-        onStreaming: () => setState("streaming"),
-        onLog: appendLog,
-        onError: (message, details) => setError({ message, details }),
-        onServerStats: (serverStats) => setServerStalls(serverStats.stalls),
-        onEnded: (reason) => {
-          if (ended) return
-          ended = true
-          finish(reason)
-        },
-      }
+      )
+      link.current = handle
+    }
+    openRef.current = open
+    const first = setTimeout(() => open(false), OPEN_DEBOUNCE_MS)
 
-      try {
-        running.current =
-          source === "mac-input" ? await startMicSource(micDeviceId, callbacks) : startBackendSource(source, serial, callbacks)
-      } catch (caught) {
-        const message = caught instanceof Error ? `${caught.name}: ${caught.message}` : String(caught)
-        setError({ message: `无法打开输入设备（${message}）`, details: [] })
-        setState("idle")
-      }
-    },
-    [appendLog, finish, parts],
-  )
+    return () => {
+      cancelled = true
+      clearTimeout(first)
+      clearTimeout(relink)
+      link.current?.close()
+      link.current = undefined
+      recordingRef.current = false
+    }
+    // the target is compared by value through targetKey
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetKey, parts, appendLog])
+
+  const begin = useCallback(() => {
+    parts.bus.reset()
+    recordingRef.current = true
+    beganAt.current = performance.now()
+    setRecording(true)
+    setError(undefined)
+    setStats(EMPTY_STATS)
+    setServerStats(NO_SERVER_STATS)
+    setLevels(undefined)
+    setStartLatencyMs(undefined)
+    if (link.current) link.current.begin()
+    else openRef.current(true)
+  }, [parts])
 
   const stop = useCallback(() => {
-    running.current?.stop()
-    running.current = undefined
-    setState("idle")
+    recordingRef.current = false
+    setRecording(false)
+    link.current?.stop()
   }, [])
 
   useEffect(() => {
-    if (state === "idle") return
+    if (!recording) return
     const timer = setInterval(() => setStats(parts.stats.snapshot()), 250)
     return () => clearInterval(timer)
-  }, [state, parts])
+  }, [recording, parts])
 
   const setMonitoring = useCallback(async (on: boolean) => {
     setMonitorError(undefined)
@@ -159,48 +186,43 @@ export function useCapture() {
     }
   }, [])
 
-  const saveRecent = useCallback(() => {
-    const samples = parts.ring.snapshot()
-    if (samples.length === 0) return
-    const createdAt = new Date()
-    const source = sourceRef.current
-    const wav = encodeWav(samples, sampleRateRef.current)
-    const blob = new Blob([wav.buffer as ArrayBuffer], { type: "audio/wav" })
-    const recording: Recording = {
-      id: nextRecordingId.current++,
-      createdAt,
-      source,
-      durationSec: samples.length / sampleRateRef.current,
-      url: URL.createObjectURL(blob),
-      filename: `call-assist-${source}-${timestampForFilename(createdAt)}.wav`,
-      bytes: wav.length,
-    }
-    setRecordings((list) => [recording, ...list])
-  }, [parts])
-
   useEffect(
     () => () => {
-      running.current?.stop()
       monitor.current?.stop()
     },
     [],
   )
 
+  const phase: CapturePhase =
+    linkState === "none" || linkState === "stopped"
+      ? "off"
+      : linkState === "reconnecting"
+        ? "reconnecting"
+        : linkState === "streaming"
+          ? recording
+            ? "listening"
+            : "ready"
+          : recording
+            ? "starting"
+            : "warming"
+
   return {
-    state,
+    phase,
+    recording,
     error,
     logLines,
     stats,
-    serverStalls,
-    recordings,
+    serverStats,
+    levels: recording ? levels : undefined,
+    speaking: recording && phase === "listening" && Boolean(levels?.speaking),
+    startLatencyMs,
     monitoring,
     monitorError,
     meter: parts.meter,
     waveform: parts.waveform,
     bus: parts.bus,
-    start,
+    begin,
     stop,
     setMonitoring,
-    saveRecent,
   }
 }

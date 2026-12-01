@@ -1,98 +1,102 @@
-import type { ServerMessage, SourceId } from "@api/types"
-import { floatToInt16, SAMPLE_RATE } from "./pcm"
+import type { ServerMessage, SessionSummary, SourceId } from "@api/types"
+import { SAMPLE_RATE } from "./pcm"
 
-export interface SourceCallbacks {
-  onPcm(samples: Int16Array, sampleRate: number): void
-  onStreaming(): void
-  onLog(line: string): void
-  onError(message: string, details: string[]): void
-  onServerStats(stats: Extract<ServerMessage, { type: "stats" }>): void
-  /** Fired once however the source ends; `reason` is set when it ended without the user asking. */
-  onEnded(reason?: string): void
+type Of<T extends ServerMessage["type"]> = Extract<ServerMessage, { type: T }>
+
+export interface LinkOptions {
+  source: SourceId
+  serial?: string
+  autoGain: boolean
+  /** Start saving at once (a restart after the link was lost). */
+  record: boolean
 }
 
-export interface RunningSource {
+export interface LinkCallbacks {
+  onStatus(status: Of<"status">): void
+  onPcm(samples: Int16Array): void
+  onLevels(levels: Of<"levels">): void
+  onStats(stats: Of<"stats">): void
+  onLog(line: string): void
+  onError(message: string, details: string[]): void
+  onRecorded(session: SessionSummary): void
+  /** Fired once however the link ends; `byUser` is false when it ended without us asking. */
+  onClosed(byUser: boolean): void
+}
+
+export interface LinkHandle {
+  begin(): void
   stop(): void
+  setAutoGain(on: boolean): void
+  close(): void
 }
 
 const WORKLET_URL = `${import.meta.env.BASE_URL}pcm-worklet.js`
 
-export async function loadWorklet(context: AudioContext): Promise<void> {
-  await context.audioWorklet.addModule(WORKLET_URL)
-}
-
-export function startBackendSource(source: SourceId, serial: string | undefined, callbacks: SourceCallbacks): RunningSource {
+export function openLink(options: LinkOptions, callbacks: LinkCallbacks): LinkHandle {
   const scheme = location.protocol === "https:" ? "wss" : "ws"
-  const query = new URLSearchParams({ source })
-  if (serial) query.set("serial", serial)
+  const query = new URLSearchParams({ source: options.source, agc: options.autoGain ? "1" : "0" })
+  if (options.serial) query.set("serial", options.serial)
+  if (options.record) query.set("record", "1")
   const socket = new WebSocket(`${scheme}://${location.host}/api/stream?${query}`)
   socket.binaryType = "arraybuffer"
 
-  let stoppedByUser = false
+  let closedByUser = false
   let reportedError = false
+  const queued: string[] = []
+
+  const send = (text: string) => {
+    if (socket.readyState === WebSocket.OPEN) socket.send(text)
+    else if (socket.readyState === WebSocket.CONNECTING) queued.push(text)
+  }
+  socket.onopen = () => queued.splice(0).forEach((text) => socket.send(text))
 
   socket.onmessage = (event) => {
     if (event.data instanceof ArrayBuffer) {
-      callbacks.onPcm(new Int16Array(event.data), SAMPLE_RATE)
+      callbacks.onPcm(new Int16Array(event.data))
       return
     }
     const message = JSON.parse(event.data as string) as ServerMessage
-    if (message.type === "status" && message.state === "streaming") callbacks.onStreaming()
-    else if (message.type === "log") callbacks.onLog(message.line)
-    else if (message.type === "stats") callbacks.onServerStats(message)
-    else if (message.type === "error") {
-      reportedError = true
-      callbacks.onError(message.message, message.details)
+    switch (message.type) {
+      case "status":
+        callbacks.onStatus(message)
+        break
+      case "levels":
+        callbacks.onLevels(message)
+        break
+      case "stats":
+        callbacks.onStats(message)
+        break
+      case "log":
+        callbacks.onLog(message.line)
+        break
+      case "recorded":
+        callbacks.onRecorded(message.session)
+        break
+      case "error":
+        reportedError = true
+        callbacks.onError(message.message, message.details)
+        break
     }
   }
   socket.onerror = () => {
-    if (!stoppedByUser && !reportedError) callbacks.onError("无法连接到后端的音频通道", [])
+    if (!closedByUser && !reportedError) callbacks.onError("无法连接到后端的音频通道", [])
     reportedError = true
   }
-  socket.onclose = () => callbacks.onEnded(stoppedByUser ? undefined : "disconnected")
+  socket.onclose = () => callbacks.onClosed(closedByUser || reportedError)
 
   return {
-    stop() {
-      stoppedByUser = true
-      if (socket.readyState === WebSocket.OPEN) socket.send("stop")
+    begin: () => send("begin"),
+    stop: () => send("stop"),
+    setAutoGain: (on) => send(on ? "agc:1" : "agc:0"),
+    close() {
+      closedByUser = true
       socket.close()
     },
   }
 }
 
-/** Echo cancellation and friends would mangle the other party's voice, so they stay off. */
-export async function startMicSource(deviceId: string | undefined, callbacks: SourceCallbacks): Promise<RunningSource> {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      deviceId: deviceId ? { exact: deviceId } : undefined,
-      echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false,
-    },
-  })
-  const context = new AudioContext({ sampleRate: SAMPLE_RATE })
-  await context.resume()
-  await loadWorklet(context)
-
-  const input = context.createMediaStreamSource(stream)
-  const capture = new AudioWorkletNode(context, "pcm-capture")
-  capture.port.onmessage = (event: MessageEvent<Float32Array>) => callbacks.onPcm(floatToInt16(event.data), context.sampleRate)
-  input.connect(capture)
-  capture.connect(context.destination) // outputs nothing; some browsers only pull connected nodes
-
-  let stopped = false
-  const stop = (reason?: string) => {
-    if (stopped) return
-    stopped = true
-    capture.port.onmessage = null
-    stream.getTracks().forEach((track) => track.stop())
-    void context.close()
-    callbacks.onEnded(reason)
-  }
-  stream.getAudioTracks()[0]?.addEventListener("ended", () => stop("设备已断开"))
-  callbacks.onLog(`mac-input: ${stream.getAudioTracks()[0]?.label ?? "?"} @ ${context.sampleRate} Hz`)
-  callbacks.onStreaming()
-  return { stop: () => stop() }
+export async function loadWorklet(context: AudioContext): Promise<void> {
+  await context.audioWorklet.addModule(WORKLET_URL)
 }
 
 export class MonitorPlayer {

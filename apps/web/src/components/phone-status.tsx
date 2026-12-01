@@ -38,7 +38,7 @@ function problem(devices: DevicesResponse | undefined, fetchError: string | unde
 
 export function PhoneStatus({ devices, loading, fetchError, serial, onSerialChange, onRefresh }: Props) {
   const ready = devices?.devices.filter((device) => device.state === "device") ?? []
-  const current = ready.find((device) => device.serial === serial) ?? ready[0]
+  const current = ready.find((device) => device.serial === serial)
   const issue = problem(devices, fetchError)
   const tooOld = current?.sdk !== undefined && current.sdk < 30
 
@@ -48,12 +48,12 @@ export function PhoneStatus({ devices, loading, fetchError, serial, onSerialChan
         <Smartphone className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         {ready.length > 1 ? (
           <Select
-            value={current?.serial}
+            value={current?.serial ?? null}
             onValueChange={(value) => value && onSerialChange(value)}
             items={Object.fromEntries(ready.map((device) => [device.serial, describeDevice(device)]))}
           >
             <SelectTrigger size="sm" className="min-w-0 flex-1">
-              <SelectValue />
+              <SelectValue placeholder="选择手机" />
             </SelectTrigger>
             <SelectContent>
               {ready.map((device) => (
@@ -73,11 +73,11 @@ export function PhoneStatus({ devices, loading, fetchError, serial, onSerialChan
                 </span>
               </>
             ) : (
-              <span className="text-muted-foreground">{devices ? "未连接手机" : "正在检查手机…"}</span>
+              <span className="text-muted-foreground">{devices ? (problem(devices, fetchError) ? "手机未就绪" : "未连接手机") : "正在检查手机…"}</span>
             )}
           </div>
         )}
-        <Button variant="ghost" size="icon-sm" onClick={onRefresh} disabled={loading} aria-label="刷新手机状态">
+        <Button variant="ghost" size="icon-xs" onClick={onRefresh} disabled={loading} aria-label="刷新手机状态" title="手机状态会自动刷新">
           <RefreshCw className={loading ? "animate-spin" : ""} aria-hidden />
         </Button>
       </div>

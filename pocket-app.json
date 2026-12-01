@@ -1,7 +1,7 @@
 {
   "manifestVersion": 1,
   "name": "电话助手",
-  "description": "把手机通话里对方的声音（或 Mac 输入、手机播放的声音）干净地接进来：电平、波形、监听、录音。",
+  "description": "只录手机里对方的声音（楽天 Link 等网络电话、手机播放的声音）：开着页面就先准备好，按开始立刻录，自动放大、去掉前后的无声部分，每次存成一段录音。",
   "icon": "icon.svg",
   "archetype": "tool",
   "devCommand": "PORT={{PORT_2}} pnpm --filter api dev & API_PORT={{PORT_2}} pnpm --filter web dev --host 127.0.0.1 --port {{PORT_1}} --strictPort",
