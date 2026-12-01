@@ -72,6 +72,13 @@ describe("SessionStore recordings", () => {
     expect(readdirSync(root)).toEqual([])
   })
 
+  it("drops a recording shorter than half a second", async () => {
+    const recorder = start()
+    feed(recorder, 0.3, talk)
+    expect(await store.finish(recorder, { reconnects: 0 })).toBeUndefined()
+    expect(readdirSync(root)).toEqual([])
+  })
+
   it("gives sessions that start in the same second different ids", () => {
     const a = start()
     const b = start()

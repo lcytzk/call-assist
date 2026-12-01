@@ -245,7 +245,8 @@ export class SessionManager {
     const link = new CaptureLink(source, serial, sink, this.dependencies, options)
     this.active = link
     await previous?.close("replaced")
-    if (this.active === link) await link.start()
+    // start() only returns when the capture ends, so the link is handed out while it runs
+    if (this.active === link) void link.start()
     return link
   }
 

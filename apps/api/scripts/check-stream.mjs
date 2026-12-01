@@ -40,7 +40,7 @@ ws.on("message", (data, isBinary) => {
   if (firstFrameMs === undefined) firstFrameMs = Math.round(performance.now() - (mode === "cold" ? openedAt : (beganAt ?? openedAt)))
   bytes += data.length
   frames++
-  const samples = new Int16Array(data.buffer, data.byteOffset, data.length / 2)
+  const samples = new Int16Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.length))
   for (const sample of samples) peak = Math.max(peak, Math.abs(sample))
 })
 if (mode === "cold") ws.on("open", () => setTimeout(() => ws.send("stop"), seconds * 1000))

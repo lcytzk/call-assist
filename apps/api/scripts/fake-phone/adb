@@ -1,0 +1,28 @@
+#!/usr/bin/env node
+// Stand-in for adb in fake-phone-e2e.cjs: the device state comes from $FAKE_PHONE_DIR/state (device | offline | absent).
+const fs = require("fs")
+const dir = process.env.FAKE_PHONE_DIR
+const state = () => { try { return fs.readFileSync(dir + "/state", "utf8").trim() } catch { return "device" } }
+const frame = () => { const s = state(); const body = s === "absent" ? "" : `S1\t${s} model:Fake_Phone\n`; return body.length.toString(16).padStart(4, "0") + body }
+const args = process.argv.slice(2)
+fs.appendFileSync(dir + "/adb.log", args.join(" ") + "\n")
+const fail = (m) => { console.error(m); process.exit(1) }
+if (args[0] === "version") { console.log("Android Debug Bridge version 1.0.41"); process.exit(0) }
+if (args[0] === "track-devices") {
+  let last = ""
+  setInterval(() => { const f = frame(); if (f !== last) { last = f; process.stdout.write(f) } }, 100)
+} else if (args[0] === "devices") {
+  const s = state(); console.log("List of devices attached"); if (s !== "absent") console.log(`S1\t${s} model:Fake_Phone`)
+} else {
+  const rest = args[0] === "-s" ? args.slice(2) : args
+  if (state() !== "device") fail("error: device offline")
+  if (rest[0] === "push") process.exit(0)
+  if (rest[0] === "forward") { console.log(rest[1] === "--remove" ? "" : fs.readFileSync(dir + "/port", "utf8")); process.exit(0) }
+  if (rest[0] === "shell") {
+    const cmd = rest.slice(1).join(" ")
+    if (cmd.includes("getprop")) { console.log("Fake Phone\n17\n37"); process.exit(0) }
+    if (cmd.startsWith("sha1sum")) process.exit(1)
+    if (cmd.startsWith("pkill")) process.exit(0)
+    if (cmd.startsWith("CLASSPATH")) { console.log("[server] INFO: Device: fake"); setInterval(() => { if (state() !== "device") process.exit(1) }, 100); }
+  }
+}

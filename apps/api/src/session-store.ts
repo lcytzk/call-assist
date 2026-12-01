@@ -10,6 +10,7 @@ const FRAME_SAMPLES = 320 // 20 ms
 const FRAME_SECONDS = FRAME_SAMPLES / RECORDING_SAMPLE_RATE
 const AUDIO_FILE = "audio.wav"
 const META_FILE = "session.json"
+const MIN_RECORDING_SECONDS = 0.5
 const SESSION_ID = /^\d{4}-\d{2}-\d{2}_\d{6}(-\d+)?$/
 
 export interface RecordingStart {
@@ -141,10 +142,10 @@ export class SessionRecorder {
     }
   }
 
-  /** Finishes the file and trims it; the whole recording is dropped when nothing was received. */
+  /** Finishes the file and trims it; a recording too short to hold anything is dropped. */
   finish(end: RecordingEnd): SessionRecord | undefined {
     this.closeFile()
-    if (this.samples === 0) {
+    if (this.seconds < MIN_RECORDING_SECONDS) {
       rmSync(this.dir, { recursive: true, force: true })
       return undefined
     }
@@ -158,7 +159,7 @@ export class SessionRecorder {
   /** For process exit: the header is fixed, trimming waits for the next start. */
   finishNow(end: RecordingEnd): void {
     this.closeFile()
-    if (this.samples === 0) rmSync(this.dir, { recursive: true, force: true })
+    if (this.seconds < MIN_RECORDING_SECONDS) rmSync(this.dir, { recursive: true, force: true })
     else writeRecord(this.dir, this.endedRecord(end))
   }
 }
