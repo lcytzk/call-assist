@@ -1,0 +1,8 @@
+# lemma<TAB>readings of the dictionary form (hiragana, | separated). Matches every inflected form of a verb or adjective by its lemma; the readings of the inflected form are derived by keeping the stem and the endings as written.
+空く	あく|すく
+開く	あく|ひらく
+開ける	あける|ひらける
+辛い	からい|つらい
+入る	はいる|いる
+入れる	いれる|はいれる
+上る	のぼる|あがる

@@ -1,6 +1,7 @@
 import { analyze, analyzerReady, initAnalyzer, type Morpheme } from "./analyzer.ts"
 import { isAllKana, toHiragana } from "./kana-utils.ts"
-import { heteronyms, userDictionaryMatchAt } from "./lexicon.ts"
+import { inflectedAlternatives } from "./lemma.ts"
+import { HETERONYM_SUFFIXES, heteronymLemmas, heteronyms, userDictionaryMatchAt } from "./lexicon.ts"
 import { readNumberAt } from "./numbers.ts"
 import type { ChunkSource, Reading, ReadingChunk } from "./types.ts"
 
@@ -29,18 +30,47 @@ function morphemeChunk(morpheme: Morpheme): Piece {
   return { chunk: { t: surface, k: reading, source: "analyzer" }, pos, pos1 }
 }
 
+const COMPOUND_DAY_ALTS = ["にち", "じつ", "ひ"]
+
+/** 日 closing a compound (誕生日, 営業日) is voiced び; the other readings are real, so it is marked. */
+function compoundDay(morphemes: Morpheme[], index: number): Piece | undefined {
+  const day = morphemes[index]
+  const before = morphemes[index - 1]
+  if (day.surface !== "日" || !before || before.pos !== "名詞" || before.pos1 === "数詞" || before.end !== day.start) return undefined
+  return { chunk: { t: "日", k: "び", source: "analyzer", mark: "heteronym", alts: COMPOUND_DAY_ALTS }, pos: "接尾辞", pos1: "" }
+}
+
+function lemmaHeteronym(morpheme: Morpheme, piece: Piece): Piece | undefined {
+  if ((morpheme.pos !== "動詞" && morpheme.pos !== "形容詞") || piece.chunk.mark || !piece.chunk.k) return undefined
+  const lemmaReadings = heteronymLemmas.get(morpheme.lexeme)
+  if (!lemmaReadings) return undefined
+  const alts = inflectedAlternatives(morpheme.lexeme, lemmaReadings, morpheme.surface).filter((alt) => alt !== piece.chunk.k)
+  return alts.length ? { ...piece, chunk: { ...piece.chunk, mark: "heteronym", alts } } : undefined
+}
+
+/**
+ * A heteronym applies to a whole morpheme, or to a run of whole morphemes the table lists as one word;
+ * it never cuts into a word the analyzer produced as one.
+ */
 function markHeteronyms(morphemes: Morpheme[], pieces: Piece[]): Piece[] {
   const out: Piece[] = []
   for (let i = 0; i < pieces.length; ) {
+    const day = compoundDay(morphemes, i)
+    if (day) {
+      out.push(day)
+      i++
+      continue
+    }
     let merged = 0
     for (let count = Math.min(MAX_HETERONYM_TOKENS, pieces.length - i); count >= 1 && !merged; count--) {
       const surface = morphemes.slice(i, i + count).map((m) => m.surface).join("")
       if (!heteronyms.has(surface)) continue
-      if (count === 1 && morphemes[i].pos === "接尾辞") continue
+      if (count === 1 && morphemes[i].pos === "接尾辞" && !HETERONYM_SUFFIXES.has(surface)) continue
       merged = count
     }
     if (!merged) {
-      out.push(pieces[i++])
+      out.push(lemmaHeteronym(morphemes[i], pieces[i]) ?? pieces[i])
+      i++
       continue
     }
     const group = pieces.slice(i, i + merged)

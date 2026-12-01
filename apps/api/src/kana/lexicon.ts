@@ -26,3 +26,8 @@ export function userDictionaryMatchAt(text: string, index: number): { surface: s
 }
 
 export const MAX_HETERONYM_LENGTH = Math.max(...[...heteronyms.keys()].map((surface) => surface.length))
+
+export const heteronymLemmas: ReadonlyMap<string, readonly string[]> = new Map(readTable("heteronym-lemmas.tsv").map(([lemma, readings]) => [lemma, readings.split("|")]))
+
+/** Suffixes are normally left to the analyzer; these are the ones whose reading is a real choice. */
+export const HETERONYM_SUFFIXES: ReadonlySet<string> = new Set(["行き"])

@@ -174,6 +174,8 @@ const COUNTER_LIST: Counter[] = [
   { s: "泊", r: "はく", by: hRow("ぱく", "ぱく") },
   { s: "歳", r: "さい", by: gemRow("さい", ["1", "8", "10", "100"]), special: (value) => (value === 20 ? "はたち" : undefined) },
   { s: "才", r: "さい", by: gemRow("さい", ["1", "8", "10", "100"]), special: (value) => (value === 20 ? "はたち" : undefined) },
+  { s: "脚", r: "きゃく", by: gemRow("きゃく", ["1", "6", "8", "10", "100"]) },
+  { s: "組", r: "くみ", special: (value) => (value === 1 ? "ひとくみ" : value === 2 ? "ふたくみ" : undefined) },
   { s: "冊", r: "さつ", by: gemRow("さつ", ["1", "8", "10", "100"]) },
   { s: "足", r: "そく", by: gemRow("そく", ["1", "8", "10", "100"], { ends: ["3", "nan"], r: "ぞく" }) },
   { s: "缶", r: "かん", by: gemRow("かん", GEMINATE_ENDS) },
