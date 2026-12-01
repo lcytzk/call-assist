@@ -1,7 +1,8 @@
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs"
 import { join } from "node:path"
 import { Decimator48to16 } from "./downsample.ts"
-import type { SessionRecord, SessionSummary, SourceId } from "./types.ts"
+import type { ProviderId } from "./stt/types.ts"
+import type { SessionRecord, SessionSummary, SourceId, TranscriptEntry } from "./types.ts"
 import { planTrim } from "./voice-activity.ts"
 import { copyWavRange, patchWavSizes, WAV_HEADER_BYTES, wavFrameLevels, wavHeader } from "./wav.ts"
 
@@ -10,6 +11,7 @@ const FRAME_SAMPLES = 320 // 20 ms
 const FRAME_SECONDS = FRAME_SAMPLES / RECORDING_SAMPLE_RATE
 const AUDIO_FILE = "audio.wav"
 const META_FILE = "session.json"
+const TRANSCRIPT_FILE = "transcript.jsonl"
 const MIN_RECORDING_SECONDS = 0.5
 const SESSION_ID = /^\d{4}-\d{2}-\d{2}_\d{6}(-\d+)?$/
 
@@ -17,11 +19,16 @@ export interface RecordingStart {
   source: SourceId
   serial?: string
   autoGain: boolean
+  topic?: string
+  keyterms?: string[]
+  provider?: ProviderId
 }
 
 export interface RecordingEnd {
   reconnects: number
   error?: string
+  /** Entries with times counted from the start of the untrimmed recording. */
+  transcript?: TranscriptEntry[]
 }
 
 function localStamp(date: Date): string {
@@ -38,6 +45,26 @@ function readRecord(dir: string): SessionRecord | undefined {
     return JSON.parse(readFileSync(join(dir, META_FILE), "utf8")) as SessionRecord
   } catch {
     return undefined
+  }
+}
+
+function shiftEntry(entry: TranscriptEntry, offsetMs: number): TranscriptEntry {
+  return { ...entry, startMs: Math.max(0, Math.round(entry.startMs - offsetMs)), endMs: Math.max(0, Math.round(entry.endMs - offsetMs)) }
+}
+
+function writeTranscript(dir: string, entries: TranscriptEntry[], offsetMs: number): void {
+  const ordered = [...entries].sort((a, b) => a.startMs - b.startMs)
+  writeFileSync(join(dir, TRANSCRIPT_FILE), ordered.map((entry) => JSON.stringify(shiftEntry(entry, offsetMs))).join("\n") + (ordered.length ? "\n" : ""))
+}
+
+export function readTranscriptFile(dir: string): TranscriptEntry[] {
+  try {
+    return readFileSync(join(dir, TRANSCRIPT_FILE), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as TranscriptEntry)
+  } catch {
+    return []
   }
 }
 
@@ -152,6 +179,11 @@ export class SessionRecorder {
     const ended = this.endedRecord(end)
     writeRecord(this.dir, ended)
     const finalized = finalizeAudio(this.dir, ended)
+    const entries = end.transcript ?? []
+    if (entries.length) {
+      writeTranscript(this.dir, entries, (finalized.trim?.startSec ?? 0) * 1000)
+      finalized.transcript = { provider: finalized.provider, count: entries.length }
+    }
     writeRecord(this.dir, finalized)
     return finalized
   }
@@ -160,7 +192,15 @@ export class SessionRecorder {
   finishNow(end: RecordingEnd): void {
     this.closeFile()
     if (this.seconds < MIN_RECORDING_SECONDS) rmSync(this.dir, { recursive: true, force: true })
-    else writeRecord(this.dir, this.endedRecord(end))
+    else {
+      const ended = this.endedRecord(end)
+      if (end.transcript?.length) {
+        writeTranscript(this.dir, end.transcript, 0)
+        ended.transcript = { provider: ended.provider, count: end.transcript.length }
+        ended.transcriptRaw = true
+      }
+      writeRecord(this.dir, ended)
+    }
   }
 }
 
@@ -239,6 +279,11 @@ export class SessionStore {
     return record && this.summarize(record)
   }
 
+  transcript(id: string): TranscriptEntry[] | undefined {
+    if (!SessionStore.isValidId(id) || !existsSync(join(this.root, id))) return undefined
+    return readTranscriptFile(join(this.root, id))
+  }
+
   audioPath(id: string): string | undefined {
     if (!SessionStore.isValidId(id)) return undefined
     const path = join(this.root, id, AUDIO_FILE)
@@ -276,7 +321,12 @@ export class SessionStore {
         endedAt: record.endedAt ?? statSync(audioPath).mtime.toISOString(),
         durationSec: dataBytesOf(audioPath) / 2 / RECORDING_SAMPLE_RATE,
       }
-      writeRecord(dir, finalizeAudio(dir, ended))
+      const finalized = finalizeAudio(dir, ended)
+      if (finalized.transcriptRaw) {
+        writeTranscript(dir, readTranscriptFile(dir), (finalized.trim?.startSec ?? 0) * 1000)
+        delete finalized.transcriptRaw
+      }
+      writeRecord(dir, finalized)
       recovered++
     }
     return recovered

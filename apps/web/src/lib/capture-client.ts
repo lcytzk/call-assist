@@ -1,4 +1,4 @@
-import type { ServerMessage, SessionSummary, SourceId } from "@api/types"
+import type { ServerMessage, SessionSummary, SourceId, TranscriptEntry } from "@api/types"
 import { SAMPLE_RATE } from "./pcm"
 
 type Of<T extends ServerMessage["type"]> = Extract<ServerMessage, { type: T }>
@@ -9,6 +9,15 @@ export interface LinkOptions {
   autoGain: boolean
   /** Start saving at once (a restart after the link was lost). */
   record: boolean
+  config?: BeginConfig
+}
+
+/** What 开始 carries to the backend: the call's topic and key words, and which recogniser to use. */
+export interface BeginConfig {
+  topic?: string
+  keyterms?: string[]
+  provider?: string
+  translate?: boolean
 }
 
 export interface LinkCallbacks {
@@ -19,12 +28,15 @@ export interface LinkCallbacks {
   onLog(line: string): void
   onError(message: string, details: string[]): void
   onRecorded(session: SessionSummary): void
+  /** Transcript messages: partial, final, entry_update, stt_status, stt_error. */
+  onTranscript(message: ServerMessage): void
   /** Fired once however the link ends; `byUser` is false when it ended without us asking. */
   onClosed(byUser: boolean): void
 }
 
 export interface LinkHandle {
-  begin(): void
+  begin(config?: BeginConfig): void
+  sendEntry(patch: Partial<TranscriptEntry> & { id: string }): void
   stop(): void
   setAutoGain(on: boolean): void
   close(): void
@@ -34,9 +46,15 @@ const WORKLET_URL = `${import.meta.env.BASE_URL}pcm-worklet.js`
 
 export function openLink(options: LinkOptions, callbacks: LinkCallbacks): LinkHandle {
   const scheme = location.protocol === "https:" ? "wss" : "ws"
-  const query = new URLSearchParams({ source: options.source, agc: options.autoGain ? "1" : "0" })
+  const query = new URLSearchParams({
+    source: options.source,
+    agc: options.autoGain ? "1" : "0",
+  })
   if (options.serial) query.set("serial", options.serial)
-  if (options.record) query.set("record", "1")
+  if (options.record) {
+    query.set("record", "1")
+    if (options.config) query.set("config", JSON.stringify(options.config))
+  }
   const socket = new WebSocket(`${scheme}://${location.host}/api/stream?${query}`)
   socket.binaryType = "arraybuffer"
 
@@ -72,6 +90,13 @@ export function openLink(options: LinkOptions, callbacks: LinkCallbacks): LinkHa
       case "recorded":
         callbacks.onRecorded(message.session)
         break
+      case "partial":
+      case "final":
+      case "entry_update":
+      case "stt_status":
+      case "stt_error":
+        callbacks.onTranscript(message)
+        break
       case "error":
         reportedError = true
         callbacks.onError(message.message, message.details)
@@ -85,7 +110,8 @@ export function openLink(options: LinkOptions, callbacks: LinkCallbacks): LinkHa
   socket.onclose = () => callbacks.onClosed(closedByUser || reportedError)
 
   return {
-    begin: () => send("begin"),
+    begin: (config) => send(config ? `begin:${JSON.stringify(config)}` : "begin"),
+    sendEntry: (patch) => send(`entry:${JSON.stringify(patch)}`),
     stop: () => send("stop"),
     setAutoGain: (on) => send(on ? "agc:1" : "agc:0"),
     close() {
@@ -104,10 +130,16 @@ export class MonitorPlayer {
   private node?: AudioWorkletNode
 
   async start(): Promise<void> {
-    this.context = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: "interactive" })
+    this.context = new AudioContext({
+      sampleRate: SAMPLE_RATE,
+      latencyHint: "interactive",
+    })
     await this.context.resume()
     await loadWorklet(this.context)
-    this.node = new AudioWorkletNode(this.context, "pcm-player", { numberOfInputs: 0, outputChannelCount: [1] })
+    this.node = new AudioWorkletNode(this.context, "pcm-player", {
+      numberOfInputs: 0,
+      outputChannelCount: [1],
+    })
     this.node.connect(this.context.destination)
   }
 

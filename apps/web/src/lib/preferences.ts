@@ -7,6 +7,13 @@ export interface Preferences {
   source?: string
   serial?: string
   autoGain?: boolean
+  sttProvider?: string
+  translate?: boolean
+  keyterms?: string
+  topic?: string
+  replyProvider?: string
+  deepseekModel?: string
+  difficulty?: string
 }
 
 export function loadPreferences(): Preferences {
@@ -27,4 +34,11 @@ export function savePreferences(preferences: Preferences): void {
 
 export function savedSource(preferences: Preferences): SourceId {
   return preferences.source === ORDINARY_CALL ? ORDINARY_CALL : PHONE_SOUND
+}
+
+export function parseKeyterms(text: string): string[] {
+  return text
+    .split(/[,，、\n]/)
+    .map((term) => term.trim())
+    .filter(Boolean)
 }

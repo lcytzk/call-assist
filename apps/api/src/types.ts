@@ -1,3 +1,6 @@
+import type { Reading } from "./kana/types.ts"
+import type { ProviderId } from "./stt/types.ts"
+
 export const SAMPLE_RATE = 48000
 
 /** `android-media-dup` is the app's one real source; `android-call` is experimental and `test-tone` is for scripts. */
@@ -48,6 +51,55 @@ export interface SessionTrim {
   originalDurationSec: number
 }
 
+export interface ReplyBody {
+  ja: string
+  zh: string
+  note?: string
+  /** What the model understood of the user's terse Chinese, shown so a misread is visible. */
+  intent?: string
+  /** The reply's reading, computed by code, never taken from the model. */
+  reading: Reading
+  /** The reply is longer than a beginner should say in one go. */
+  long?: boolean
+  model?: string
+  effort?: string
+  durationMs?: number
+}
+
+/**
+ * One turn of the call. `other` is what the other party said (from speech recognition or typed by
+ * hand); `me` is what the user typed in Chinese, with the Japanese reply that came out of it.
+ */
+export interface TranscriptEntry {
+  id: string
+  speaker: "other" | "me"
+  source: "stt" | "manual" | "typed"
+  /** For `me`: an intent to turn into a reply, or a standing note for the next replies. */
+  kind?: "intent" | "note"
+  provider?: ProviderId
+  /** Japanese for `other`, the user's Chinese for `me`. */
+  text: string
+  reading?: Reading
+  startMs: number
+  endMs: number
+  timing: "provider" | "estimated" | "manual"
+  firstPartialMs?: number
+  finalMs?: number
+  /** Final to reply ready, as the page measured it. */
+  replyMs?: number
+  /** The provider's own translation (Soniox, when asked for). */
+  translation?: string
+  /** The model's Chinese for what the other party said. */
+  zh?: string
+  reply?: ReplyBody
+  replyError?: string
+}
+
+export interface TranscriptMeta {
+  provider?: ProviderId
+  count: number
+}
+
 export interface SessionRecord {
   id: string
   source: SourceId
@@ -64,6 +116,13 @@ export interface SessionRecord {
   speech?: boolean
   trim?: SessionTrim
   error?: string
+  /** 「本次通话主题」, the user's goal in Chinese. */
+  topic?: string
+  keyterms?: string[]
+  provider?: ProviderId
+  transcript?: TranscriptMeta
+  /** The transcript was saved before the audio was trimmed; its times still count from the untrimmed start. */
+  transcriptRaw?: boolean
 }
 
 export interface SessionSummary extends SessionRecord {
@@ -96,3 +155,14 @@ export type ServerMessage =
       speaking: boolean
     }
   | { type: "recorded"; session: SessionSummary }
+  | {
+      type: "stt_status"
+      provider?: ProviderId
+      state: "off" | "unconfigured" | "connecting" | "live" | "reconnecting" | "closed" | "error"
+      message?: string
+      reconnects?: number
+    }
+  | { type: "stt_error"; message: string; fatal: boolean }
+  | { type: "partial"; text: string }
+  | { type: "final"; entry: TranscriptEntry }
+  | { type: "entry_update"; id: string; patch: Partial<TranscriptEntry> }

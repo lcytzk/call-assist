@@ -32,3 +32,4 @@ dist-ssr
 # typescript
 *.tsbuildinfo
 data/
+!.env.local.example

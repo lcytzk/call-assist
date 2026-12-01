@@ -1,0 +1,63 @@
+import { Hono } from "hono"
+import type { SecretReader } from "../secrets.ts"
+import { finalizeAnswer, ReplyError, type ReplyResult } from "./answer.ts"
+import { callDeepSeek, DEFAULT_DEEPSEEK_MODEL } from "./deepseek.ts"
+import { buildReplyRequest, type ReplyInput } from "./prompt.ts"
+
+export interface ReplyServiceOptions {
+  secrets: SecretReader
+  fetchImpl?: typeof fetch
+}
+
+function failure(error: unknown): { ok: false; error: { code: string; message: string } } {
+  if (error instanceof ReplyError) return { ok: false, error: { code: error.code, message: error.message } }
+  return { ok: false, error: { code: "failed", message: error instanceof Error ? error.message : String(error) } }
+}
+
+function validInput(value: unknown): value is ReplyInput {
+  const input = value as ReplyInput | undefined
+  return Boolean(input && typeof input === "object" && Array.isArray(input.turns) && input.target && typeof input.target.text === "string" && input.target.text.trim())
+}
+
+/**
+ * The model calls for replies. DeepSeek is called from here so the key stays on this machine;
+ * for the OS's Claude the page makes the call and sends the answer to /finalize, which does the
+ * same checking and reading.
+ */
+export function replyRoutes({ secrets, fetchImpl }: ReplyServiceOptions): Hono {
+  const routes = new Hono()
+
+  routes.get("/status", (c) => c.json({ deepseek: { configured: Boolean(secrets.get("DEEPSEEK_API_KEY")), model: secrets.get("DEEPSEEK_MODEL") || DEFAULT_DEEPSEEK_MODEL } }))
+
+  routes.post("/", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { input?: unknown; model?: unknown } | null
+    if (!validInput(body?.input)) return c.json({ ok: false, error: { code: "bad_request", message: "请求里缺少对话内容" } }, 400)
+    const apiKey = secrets.get("DEEPSEEK_API_KEY")
+    if (!apiKey) return c.json({ ok: false, error: { code: "not_configured", message: "DeepSeek 未配置：在 .env.local 里填 DEEPSEEK_API_KEY" } }, 503)
+    const model = typeof body?.model === "string" && body.model.trim() ? body.model.trim() : secrets.get("DEEPSEEK_MODEL")
+    try {
+      const answer = await callDeepSeek(buildReplyRequest(body!.input as ReplyInput), { apiKey, model, url: secrets.get("DEEPSEEK_URL"), fetchImpl })
+      const result: ReplyResult = finalizeAnswer(answer.text, { model: answer.model, durationMs: answer.durationMs })
+      return c.json({ ok: true, result })
+    } catch (error) {
+      return c.json(failure(error), 502)
+    }
+  })
+
+  routes.post("/prompt", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { input?: unknown } | null
+    if (!validInput(body?.input)) return c.json({ ok: false, error: { code: "bad_request", message: "请求里缺少对话内容" } }, 400)
+    return c.json({ ok: true, request: buildReplyRequest(body!.input as ReplyInput) })
+  })
+
+  routes.post("/finalize", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { raw?: unknown; meta?: { model?: string; effort?: string; durationMs?: number } } | null
+    try {
+      return c.json({ ok: true, result: finalizeAnswer(body?.raw, body?.meta ?? {}) })
+    } catch (error) {
+      return c.json(failure(error), 502)
+    }
+  })
+
+  return routes
+}

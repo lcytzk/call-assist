@@ -4,11 +4,15 @@ import type { DeviceStates } from "./device-watcher.ts"
 import { AutoGain, FRAME_SECONDS, type GainResult, LevelAccumulator, passThrough } from "./gain.ts"
 import { int16ToBuffer } from "./pcm.ts"
 import { ResilientCapture } from "./resilient-capture.ts"
+import type { SecretReader } from "./secrets.ts"
 import { SCRCPY_AUDIO_SOURCES } from "./scrcpy.ts"
+import { SttSession, type SttSessionConfig } from "./stt-session.ts"
+import { isProviderId, type ProviderId } from "./stt/types.ts"
 import type { SessionRecorder, SessionStore } from "./session-store.ts"
 import { ToneCapture } from "./test-tone.ts"
 import { locateAdb, locateScrcpy } from "./tools.ts"
-import { SAMPLE_RATE, type ServerMessage, type SourceId } from "./types.ts"
+import { SAMPLE_RATE, type ServerMessage, type SourceId, type TranscriptEntry } from "./types.ts"
+import { SpeechTracker } from "./utterance-metrics.ts"
 import { VoiceActivityDetector } from "./voice-activity.ts"
 
 const STALL_MS = 250
@@ -26,11 +30,41 @@ export interface LinkOptions {
   autoGain: boolean
   /** Start saving as soon as the capture runs, instead of waiting for `begin()`. */
   record: boolean
+  /** What 开始 would have carried, when the recording starts at connect. */
+  config?: BeginConfig
 }
 
 export interface LinkDependencies {
   store: SessionStore
   devices: DeviceStates
+  secrets: SecretReader
+  /** Replaces the real providers in tests. */
+  startProvider?: SttSessionDependenciesStart
+}
+
+type SttSessionDependenciesStart = NonNullable<ConstructorParameters<typeof SttSession>[1]["start"]>
+
+/** What the page sends with 开始: the call's topic and key words, and which recogniser to use. */
+export interface BeginConfig {
+  topic?: string
+  keyterms?: string[]
+  provider?: string
+  translate?: boolean
+}
+
+export function parseBeginConfig(text: string): BeginConfig {
+  try {
+    const parsed = JSON.parse(text) as BeginConfig
+    return parsed && typeof parsed === "object" ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function sttConfigOf(config: BeginConfig): SttSessionConfig {
+  const provider: ProviderId | undefined = config.provider && isProviderId(config.provider) ? config.provider : undefined
+  const keyterms = (config.keyterms ?? []).map((term) => String(term).trim()).filter(Boolean)
+  return { provider, topic: config.topic?.trim() || undefined, keyterms, translate: Boolean(config.translate) }
 }
 
 type Phase = "starting" | "streaming" | "reconnecting"
@@ -49,7 +83,9 @@ export class CaptureLink {
   private readonly gain = new AutoGain()
   private readonly voice = new VoiceActivityDetector(FRAME_SECONDS)
   private readonly levels = new LevelAccumulator()
+  private readonly speech = new SpeechTracker(FRAME_SECONDS * 1000)
   private recorder?: SessionRecorder
+  private stt?: SttSession
   private firstStreamingAt?: number
   private totalBytes = 0
   private bytesThisSecond = 0
@@ -67,7 +103,7 @@ export class CaptureLink {
     options: LinkOptions,
   ) {
     this.autoGain = options.autoGain
-    if (options.record) this.begin()
+    if (options.record) this.begin(options.config)
   }
 
   get recording(): boolean {
@@ -130,9 +166,19 @@ export class CaptureLink {
     this.autoGain = on
   }
 
-  begin(): void {
+  begin(config: BeginConfig = {}): void {
     if (this.recorder || this.ended) return
-    this.recorder = this.dependencies.store.start({ source: this.source, serial: this.serial, autoGain: this.autoGain })
+    const stt = sttConfigOf(config)
+    this.recorder = this.dependencies.store.start({ source: this.source, serial: this.serial, autoGain: this.autoGain, topic: stt.topic, keyterms: stt.keyterms, provider: stt.provider })
+    this.stt = new SttSession(stt, {
+      secrets: this.dependencies.secrets,
+      send: (message) => {
+        if (!this.ended) this.sink.sendJson(message)
+      },
+      spans: () => this.speech.spans,
+      start: this.dependencies.startProvider,
+    })
+    this.stt.start()
     this.totalBytes = this.bytesThisSecond = this.stalls = this.droppedFrames = this.reconnects = 0
     this.lastFrameAt = 0
     this.levels.take()
@@ -145,15 +191,30 @@ export class CaptureLink {
     if (!recorder) return
     this.recorder = undefined
     this.status()
-    const session = await this.dependencies.store.finish(recorder, { reconnects: this.reconnects, error: this.lastError })
+    const transcript = await this.stopStt()
+    const session = await this.dependencies.store.finish(recorder, { reconnects: this.reconnects, error: this.lastError, transcript })
     this.lastError = undefined
     if (session && !this.ended) this.sink.sendJson({ type: "recorded", session })
+  }
+
+  private async stopStt(): Promise<TranscriptEntry[]> {
+    const stt = this.stt
+    this.stt = undefined
+    if (!stt) return []
+    const entries = await stt.stop()
+    this.sink.sendJson({ type: "stt_status", provider: stt.config.provider, state: "off" })
+    return entries
+  }
+
+  /** The page's own turns and the model's answers join the transcript here. */
+  upsertEntry(patch: Partial<TranscriptEntry> & { id: string }): void {
+    this.stt?.upsert(patch)
   }
 
   private forward(samples: Int16Array): void {
     if (this.ended) return
     const result: GainResult = this.autoGain ? this.gain.process(samples) : passThrough(samples)
-    this.voice.push(result.out.rmsDb)
+    this.speech.push(this.voice.push(result.out.rmsDb), Date.now())
     const recorder = this.recorder
     if (!recorder) return
 
@@ -162,6 +223,7 @@ export class CaptureLink {
     this.lastFrameAt = now
     this.levels.add(result)
     recorder.write(result.samples)
+    this.stt?.push(result.samples)
 
     if (this.sink.bufferedBytes() > MAX_BUFFERED_BYTES) {
       this.droppedFrames++
@@ -220,7 +282,8 @@ export class CaptureLink {
     const recorder = this.recorder
     this.recorder = undefined
     await this.capture?.stop()
-    if (recorder) await this.dependencies.store.finish(recorder, { reconnects: this.reconnects, error: this.lastError })
+    const transcript = await this.stopStt()
+    if (recorder) await this.dependencies.store.finish(recorder, { reconnects: this.reconnects, error: this.lastError, transcript })
     this.status(reason, "stopped")
     this.sink.close()
   }
@@ -230,7 +293,10 @@ export class CaptureLink {
     clearInterval(this.statsTimer)
     clearInterval(this.levelsTimer)
     this.capture?.stopNow()
-    this.recorder?.finishNow({ reconnects: this.reconnects, error: this.lastError })
+    const transcript = this.stt?.entries
+    this.stt?.abort()
+    this.stt = undefined
+    this.recorder?.finishNow({ reconnects: this.reconnects, error: this.lastError, transcript })
     this.recorder = undefined
   }
 }

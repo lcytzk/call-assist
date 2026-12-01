@@ -33,21 +33,50 @@
 
 结论：楽天 Link 等网络电话和手机里的视频用「手机声音」；声音偏小，所以后端必须做自动放大，再交给语音识别。
 
+## 已做（第 2 批：实时日语识别、假名、中文与建议回复）
+
+- [x] 后端流式识别层（与服务商无关）：接口 `start({sampleRate:16000, language:'ja', keyterms, topic, translate}) → {push(pcm), stop()}`，事件 `partial / final / timing / translation / status / reconnect / error`。录音链路里放大后的 PCM 同时降到 16 kHz 送给选中的服务商；音频不经浏览器，key 只在这台 Mac 上。
+- [x] 三家适配器：ElevenLabs Scribe v2 Realtime、阿里 Qwen3-ASR-Flash-Realtime（新加坡）、Soniox（stt-rt-v6，翻译默认关）。断线、服务端限时（ElevenLabs 约 10 分钟、Soniox 413）自动重连并接上时间线；错误原文显示。没配置的服务商显示「未配置」，录音照常。
+- [x] 每次录音存 `transcript.jsonl`（时间已换算成裁剪后的音频时间，带 出字 / 定稿 / 回复 延迟、读音、中文、建议回复）；录音列表里可展开文字记录，点一行跳到那句音频。
+- [x] 「本次通话主题」（多行中文，回复的唯一事实依据）与「关键词」（逗号分隔，传给支持偏置的服务商）；每次录音的 `session.json` 记着它们。
+- [x] 假名：全部由代码算，不用模型。UniDic 形态分析（lindera）+ 数字和量词读法表（いっぽん／さんぼん／ろっぽん／はっぷん／ひとり／ついたち／よじ／しちじ／くじ／はたち／さんぜんごひゃくえん …）+ 领域词典（`apps/api/src/kana/user-dict.tsv`）+ 多音词表（`heteronyms.tsv`，≥ 60 条）。读音随上下文变的词用点状下划线标出并给出其他读法，词典没有读音的词原样显示并标「读音未知」，从不猜。
+- [x] 对话区：对方每句的日语、大字假名、中文；灰色的正在说的那句；每句 出字 / 定稿 / 回复 用时。手动输入「输入对方说的日语」走同一条路（标「手动」），没有识别 key 也能用整套流程。
+- [x] 建议回复：对方每句定稿后调用一次模型（DeepSeek 由后端调用，默认；或 OS 的 Claude，页面调 `/_os/llm`），给出 `their_zh / reply_ja / reply_zh / note_zh`；大面板里是超大假名，下面是带注音的日语和中文，「重新生成」，以及始终可见的四张救场卡。回复难度默认「最简单」（N5，最多 2 句、每句约 20 个假名），可选「简单」（N4）。
+- [x] 「我想说…」：通话中随时用中文敲几个关键词（晚10分／包间?／2人 7点），模型结合主题和最近几轮补全成完整意思（`intent_zh`，「理解为：…」显示在回复上方）并给出日语；「说明」模式是给之后回复加的一条要求。按 `/` 聚焦。
+- [x] 基准：`pnpm --filter api bench -- <wav…>` 三家同台比出字 / 定稿延迟、CER（含假名 CER）、重连与错误；`pnpm --filter api reply-bench` 比回复模型的 p50 / p95。
+
+## 密钥放哪里
+
+应用目录（`data/apps/call-assist/`）下的 `.env.local`（已在 `.gitignore`，样板是 `.env.local.example`），格式 `名字=值`，改完不用重启：
+
+| 名字 | 用途 |
+|---|---|
+| `ELEVENLABS_API_KEY` | ElevenLabs Scribe v2 Realtime |
+| `DASHSCOPE_API_KEY` | 阿里 Model Studio **国际站（新加坡）**的 key，不同地域的 key 不通用 |
+| `SONIOX_API_KEY` | Soniox |
+| `DEEPSEEK_API_KEY` | 回复建议（DeepSeek）；`DEEPSEEK_MODEL` 可选，默认 `deepseek-flash` |
+
+可选：`ELEVENLABS_VAD_SILENCE_SECS`、`QWEN_SILENCE_MS`、`SONIOX_MAX_ENDPOINT_DELAY_MS` 调断句；`DASHSCOPE_WS_URL`（新的 `<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com` 域名）、`ELEVENLABS_WS_URL`、`SONIOX_WS_URL`、`DEEPSEEK_URL` 改地址。Key 不进日志、不发给页面。
+
 ## 待验证（需要用户实测）
 
 - 先按「开始」再拨号：`playback` 采集要在通话把音频模式从 MODE_NORMAL 切到 MODE_IN_COMMUNICATION、并创建 VoIP AudioTrack 之后仍然拿得到声音，通话结束、再打下一通也不用重新开始。做成了应该可以，但手上没法打电话，**需要用户实测：先开始，再拨号**。
 - 普通电话 + `voice-call-downlink` 是否可用（CA-2 的遗留项）。
 
+## 还没验证（需要 key 或真实通话）
+
+- 三家真实服务的实际表现（协议按官方文档写、用本地假服务器测过消息序列，但没有真 key）：任务「三家识别实测选型」。
+- DeepSeek 的真实延迟与回复质量：拿到 key 后 `pnpm --filter api reply-bench`。
+- OS 的 Claude 回复路径：OS 的大模型调用目前关着（503 `disabled`），页面会显示「大模型未开启（OS 设置）」。
+
 ## Later
 
-- 第 2 批：语音识别。接入点是前端 `PcmBus` 的 `PcmConsumer.onPcm(Int16Array, sampleRate)` 与后端每条录音的 `session.json`（裁剪偏移已存，转写时间可换算回通话时间）。候选：ElevenLabs Scribe realtime / Soniox / Deepgram；先比速度，再比价格。
-- 第 3 批：日语 → 假名 + 中文，并用 OS 的 `/_os/llm`（带 ModelSettings）给出简短日语回复建议，大号假名展示。每次用户操作只调一次模型。
 - Mac 上其他 app 的声音：Core Audio process tap（macOS 14.4+），作为新的来源。
 - 翻译手机上任何正在播放的视频（来源同「手机声音」，下游不变）。
 
 ## Data
 
-录音存在 app 目录的 `data/sessions/`（已 git 忽略）：16 kHz 单声道 16 位 WAV（约 1.9 MB / 分钟，够语音识别，比 48 kHz 小三倍）和 `session.json`（开始 / 结束时间、来源、时长、重连次数、裁剪偏移）。偏好（手机、是否用普通电话、自动放大）存 localStorage。没有数据库。
+录音存在 app 目录的 `data/sessions/`（已 git 忽略）：16 kHz 单声道 16 位 WAV（约 1.9 MB / 分钟，够语音识别，比 48 kHz 小三倍）、`session.json`（开始 / 结束时间、来源、时长、重连次数、裁剪偏移、主题、关键词、识别服务）和 `transcript.jsonl`（每个回合一行）。偏好（手机、是否用普通电话、自动放大）存 localStorage。没有数据库。
 
 ## Stack
 
@@ -55,7 +84,7 @@
 
 为什么要进程：后端要派生 `adb` / `adb shell`（app_process 跑 scrcpy-server）子进程，管理 `adb forward`，把 PCM 从本地 TCP 转成 WebSocket，并把录音写到磁盘；isolate / static 做不到。
 
-目前不用大模型，不涉及 `/_os/llm`。
+回复建议用大模型：默认 DeepSeek（后端 `POST /api/reply` 调用，key 在 `.env.local`，非思考模型 `deepseek-flash`、JSON 模式），备选 OS 的 Claude（页面调 `/_os/llm`，默认 sonnet + 最低思考强度，在设置里可换）；每次用户操作只调一次模型，校验在代码里做，不为校验再调一次。假名不由模型给。
 
 ## Assumptions
 

@@ -1,0 +1,93 @@
+import type { ReplyInput, ReplyResult } from "@api/reply/types"
+import { ask, LlmError } from "./llm"
+
+export type ReplyProvider = "deepseek" | "claude-os"
+
+export interface ReplySettings {
+  provider: ReplyProvider
+  /** DeepSeek's model id; empty uses the backend's default. */
+  deepseekModel: string
+}
+
+export interface ReplyOutcome {
+  result: ReplyResult
+  /** Wall time of the whole call as the page saw it. */
+  roundTripMs: number
+}
+
+/** What the page shows when a reply cannot be had; `blocked` ones are shown once, not on every line. */
+export class ReplyFailure extends Error {
+  readonly code: string
+
+  constructor(code: string, message: string) {
+    super(message)
+    this.code = code
+  }
+
+  get blocked(): boolean {
+    return (
+      this.code === "disabled" || this.code === "not_configured" || this.code === "unauthorized" || this.code === "cli_missing" || this.code === "not_logged_in"
+    )
+  }
+}
+
+export const OS_MODEL_OFF = "大模型未开启（OS 设置）"
+
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    })
+  } catch (error) {
+    throw new ReplyFailure("failed", `连不上后端：${error instanceof Error ? error.message : String(error)}`)
+  }
+  const json = (await response.json().catch(() => null)) as ({ ok: true } & T) | { ok: false; error: { code: string; message: string } } | null
+  if (!json) throw new ReplyFailure("failed", `后端返回了无法解析的内容（HTTP ${response.status}）`)
+  if (!json.ok) throw new ReplyFailure(json.error.code, json.error.message)
+  return json as T
+}
+
+function fromLlmError(error: unknown): ReplyFailure {
+  if (error instanceof ReplyFailure) return error
+  if (error instanceof LlmError) return new ReplyFailure(error.code, error.code === ("disabled" as string) ? OS_MODEL_OFF : error.message)
+  return new ReplyFailure("failed", error instanceof Error ? error.message : String(error))
+}
+
+export async function requestReply(settings: ReplySettings, input: ReplyInput): Promise<ReplyOutcome> {
+  const started = performance.now()
+  try {
+    if (settings.provider === "deepseek") {
+      const { result } = await postJson<{ result: ReplyResult }>("/api/reply", {
+        input,
+        model: settings.deepseekModel || undefined,
+      })
+      return { result, roundTripMs: Math.round(performance.now() - started) }
+    }
+    const { request } = await postJson<{
+      request: {
+        system: string
+        prompt: string
+        schema: Record<string, unknown>
+      }
+    }>("/api/reply/prompt", { input })
+    const answer = await ask(request.prompt, {
+      system: request.system,
+      schema: request.schema,
+      timeoutSeconds: 30,
+    })
+    const { result } = await postJson<{ result: ReplyResult }>("/api/reply/finalize", {
+      raw: answer.json ?? answer.text,
+      meta: {
+        model: answer.model,
+        effort: answer.effort,
+        durationMs: answer.durationMs,
+      },
+    })
+    return { result, roundTripMs: Math.round(performance.now() - started) }
+  } catch (error) {
+    throw fromLlmError(error)
+  }
+}

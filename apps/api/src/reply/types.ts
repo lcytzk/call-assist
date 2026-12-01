@@ -1,0 +1,29 @@
+import type { ReplyBody } from "../types.ts"
+
+export type Difficulty = "n5" | "n4"
+
+/** One earlier turn of the call, for the model's context. */
+export interface ReplyTurn {
+  speaker: "other" | "me"
+  /** Japanese for the other party, the user's own Chinese for `me`. */
+  text: string
+  /** The Japanese reply that was suggested after this turn. */
+  replyJa?: string
+}
+
+export type ReplyTarget = { kind: "other"; text: string } | { kind: "intent"; text: string }
+
+export interface ReplyInput {
+  topic?: string
+  keyterms?: string[]
+  /** Standing instructions the user typed during the call (「告诉对方我会晚 10 分钟」). */
+  notes?: string[]
+  turns: ReplyTurn[]
+  target: ReplyTarget
+  difficulty?: Difficulty
+}
+
+export interface ReplyResult {
+  their_zh: string
+  reply: ReplyBody
+}

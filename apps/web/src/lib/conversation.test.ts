@@ -1,0 +1,257 @@
+import type { Reading } from "@api/kana/types"
+import type { ReplyInput } from "@api/reply/types"
+import type { ServerMessage, TranscriptEntry } from "@api/types"
+import { describe, expect, it, vi } from "vitest"
+import { Conversation, currentReplyEntry } from "./conversation"
+import { ReplyFailure, type ReplyOutcome } from "./reply-client"
+
+const reading = (kana: string): Reading => ({
+  chunks: [{ t: kana, k: kana, source: "kana" }],
+  kana,
+})
+const outcome = (ja: string, zh: string, extra: { their_zh?: string; intent?: string } = {}): ReplyOutcome => ({
+  roundTripMs: 100,
+  result: {
+    their_zh: extra.their_zh ?? "",
+    reply: {
+      ja,
+      zh,
+      intent: extra.intent,
+      reading: reading(ja),
+      model: "deepseek-flash",
+      durationMs: 90,
+    },
+  },
+})
+
+function setup(requestReply: (input: ReplyInput) => Promise<ReplyOutcome>) {
+  let clock = 1000
+  const sent: unknown[] = []
+  const conversation = new Conversation({
+    requestReply,
+    readKana: async (text) => reading(`kana:${text}`),
+    sendEntry: (patch) => void sent.push(patch),
+    context: () => ({
+      topic: "预约明天晚上 7 点 2 个人",
+      keyterms: ["ヤマダ電機"],
+    }),
+    now: () => (clock += 500),
+  })
+  const final = (id: string, text: string): ServerMessage => ({
+    type: "final",
+    entry: {
+      id,
+      speaker: "other",
+      source: "stt",
+      text,
+      startMs: 0,
+      endMs: 1,
+      timing: "provider",
+      reading: reading(text),
+    } as TranscriptEntry,
+  })
+  return { conversation, sent, final }
+}
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+describe("Conversation", () => {
+  it("asks the model once per final line and keeps the answer, the Chinese and the time from final to reply", async () => {
+    const calls: ReplyInput[] = []
+    const { conversation, final, sent } = setup(async (input) => (calls.push(input), outcome("ふたりです。", "两位。", { their_zh: "问几位" })))
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    expect(Object.keys(conversation.getSnapshot().pending)).toEqual(["s1"])
+    await settle()
+    const entry = conversation.getSnapshot().entries[0]
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({
+      topic: "预约明天晚上 7 点 2 个人",
+      keyterms: ["ヤマダ電機"],
+      turns: [],
+      target: { kind: "other", text: "何名様でしょうか" },
+    })
+    expect(entry).toMatchObject({ zh: "问几位", replyMs: 500 })
+    expect(entry.reply?.ja).toBe("ふたりです。")
+    expect(sent).toContainEqual(expect.objectContaining({ id: "s1", zh: "问几位", replyMs: 500 }))
+    expect(conversation.getSnapshot().pending).toEqual({})
+    expect(currentReplyEntry(conversation.getSnapshot())?.id).toBe("s1")
+  })
+
+  it("the manual input works like a final from speech recognition, marked manual, with no key anywhere", async () => {
+    const { conversation, sent } = setup(async () => outcome("はい、そうです。", "是的。", { their_zh: "问是不是预约" }))
+    await conversation.addManual("ご予約でしょうか")
+    await settle()
+    const [entry] = conversation.getSnapshot().entries
+    expect(entry).toMatchObject({
+      id: "m1",
+      source: "manual",
+      speaker: "other",
+      text: "ご予約でしょうか",
+      zh: "问是不是预约",
+    })
+    expect(entry.reading?.kana).toBe("kana:ご予約でしょうか")
+    expect(entry.reply?.reading.kana).toBe("はい、そうです。")
+    expect(sent[0]).toMatchObject({
+      id: "m1",
+      source: "manual",
+      text: "ご予約でしょうか",
+    })
+  })
+
+  it("passes the earlier turns, with the replies suggested, and the user's notes to later calls", async () => {
+    const calls: ReplyInput[] = []
+    const { conversation, final } = setup(async (input) => (calls.push(input), outcome("はい。", "好。")))
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    await settle()
+    conversation.addNote("告诉对方我会晚 10 分钟")
+    conversation.handleServer(final("s2", "お名前をお願いします"))
+    await settle()
+    expect(calls[1].turns).toEqual([{ speaker: "other", text: "何名様でしょうか", replyJa: "はい。" }])
+    expect(calls[1].notes).toEqual(["告诉对方我会晚 10 分钟"])
+    expect(calls[1].target).toEqual({
+      kind: "other",
+      text: "お名前をお願いします",
+    })
+  })
+
+  it("turns the user's terse Chinese into one call and shows the understood intent; the turn is saved as the user's", async () => {
+    const calls: ReplyInput[] = []
+    const { conversation, final, sent } = setup(
+      async (input) => (
+        calls.push(input),
+        outcome("じゅっぷん おくれます。", "我会晚 10 分钟。", {
+          intent: "理解为：告诉对方我会晚 10 分钟",
+        })
+      ),
+    )
+    conversation.handleServer(final("s1", "何時にお越しですか"))
+    await settle()
+    conversation.submitIntent("晚10分")
+    await settle()
+    expect(calls[1].target).toEqual({ kind: "intent", text: "晚10分" })
+    expect(calls[1].turns).toHaveLength(1)
+    const mine = conversation.getSnapshot().entries.find((entry) => entry.speaker === "me")!
+    expect(mine).toMatchObject({
+      source: "typed",
+      kind: "intent",
+      text: "晚10分",
+    })
+    expect(mine.reply?.intent).toBe("理解为：告诉对方我会晚 10 分钟")
+    expect(sent).toContainEqual(expect.objectContaining({ speaker: "me", kind: "intent", text: "晚10分" }))
+    expect(currentReplyEntry(conversation.getSnapshot())?.id).toBe(mine.id)
+  })
+
+  it("when the OS model is off (503 disabled) says so once, makes no more calls, and everything else keeps working", async () => {
+    const requestReply = vi.fn(async () => {
+      throw new ReplyFailure("disabled", "大模型未开启（OS 设置）")
+    })
+    const { conversation, final } = setup(requestReply)
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    await settle()
+    expect(conversation.getSnapshot().blocked).toEqual({
+      code: "disabled",
+      message: "大模型未开启（OS 设置）",
+    })
+    conversation.handleServer(final("s2", "お名前をお願いします"))
+    await conversation.addManual("電話番号は？")
+    await settle()
+    expect(requestReply).toHaveBeenCalledTimes(1)
+    expect(conversation.getSnapshot().entries.map((entry) => entry.id)).toEqual(["s1", "s2", "m1"])
+    expect(conversation.getSnapshot().entries.every((entry) => entry.replyError === undefined)).toBe(true)
+  })
+
+  it("trying again (重新生成) lifts the block and calls once more", async () => {
+    let fail = true
+    const requestReply = vi.fn(async () => {
+      if (fail) throw new ReplyFailure("disabled", "大模型未开启（OS 设置）")
+      return outcome("はい。", "好。")
+    })
+    const { conversation, final } = setup(requestReply)
+    conversation.handleServer(final("s1", "どうぞ"))
+    await settle()
+    fail = false
+    conversation.regenerate("s1")
+    await settle()
+    expect(conversation.getSnapshot().blocked).toBeUndefined()
+    expect(conversation.getSnapshot().entries[0].reply?.ja).toBe("はい。")
+  })
+
+  it.each([
+    ["busy", "DeepSeek 429（请求太快，被限流）：slow"],
+    ["timeout", "DeepSeek 超时没有回答"],
+    ["bad_output", "模型返回的不是 JSON：xx"],
+    ["failed", "连不上 DeepSeek：ECONNREFUSED"],
+  ])("shows a %s failure verbatim on the line and keeps asking for later lines", async (code, message) => {
+    const requestReply = vi.fn(async () => {
+      if (requestReply.mock.calls.length === 1) throw new ReplyFailure(code, message)
+      return outcome("はい。", "好。")
+    })
+    const { conversation, final } = setup(requestReply)
+    conversation.handleServer(final("s1", "一つ目"))
+    await settle()
+    expect(conversation.getSnapshot().entries[0].replyError).toBe(message)
+    expect(conversation.getSnapshot().blocked).toBeUndefined()
+    conversation.handleServer(final("s2", "二つ目"))
+    await settle()
+    expect(conversation.getSnapshot().entries[1].reply?.ja).toBe("はい。")
+  })
+
+  it("not configured is one notice, like the model being off", async () => {
+    const { conversation, final } = setup(async () => {
+      throw new ReplyFailure("not_configured", "DeepSeek 未配置：在 .env.local 里填 DEEPSEEK_API_KEY")
+    })
+    conversation.handleServer(final("s1", "どうぞ"))
+    await settle()
+    expect(conversation.getSnapshot().blocked?.message).toContain("DEEPSEEK_API_KEY")
+  })
+
+  it("shows the recogniser's state and its errors, and takes late timing and the provider's translation", () => {
+    const { conversation, final } = setup(async () => outcome("はい。", "好。"))
+    conversation.handleServer({
+      type: "stt_status",
+      state: "unconfigured",
+      provider: "soniox",
+      message: "未配置：在 .env.local 里填 SONIOX_API_KEY",
+    })
+    expect(conversation.getSnapshot().stt).toMatchObject({
+      state: "unconfigured",
+      provider: "soniox",
+    })
+    conversation.handleServer({
+      type: "stt_error",
+      message: "Soniox 429 rate_limit：Too many",
+      fatal: false,
+    })
+    expect(conversation.getSnapshot().stt.error).toBe("Soniox 429 rate_limit：Too many")
+    conversation.handleServer({
+      type: "stt_status",
+      state: "live",
+      provider: "soniox",
+    })
+    expect(conversation.getSnapshot().stt.error).toBeUndefined()
+    conversation.handleServer({ type: "partial", text: "予約" })
+    expect(conversation.getSnapshot().partial).toBe("予約")
+    conversation.handleServer(final("s1", "予約金は不要です"))
+    expect(conversation.getSnapshot().partial).toBe("")
+    conversation.handleServer({
+      type: "entry_update",
+      id: "s1",
+      patch: { translation: "不需要预约金" },
+    })
+    expect(conversation.getSnapshot().entries[0].translation).toBe("不需要预约金")
+  })
+
+  it("never has more than two calls at once", async () => {
+    let running = 0
+    let peak = 0
+    const { conversation, final } = setup(async () => {
+      peak = Math.max(peak, ++running)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      running--
+      return outcome("はい。", "好。")
+    })
+    for (const id of ["s1", "s2", "s3", "s4"]) conversation.handleServer(final(id, id))
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(peak).toBe(2)
+    expect(conversation.getSnapshot().entries.every((entry) => entry.reply)).toBe(true)
+  })
+})

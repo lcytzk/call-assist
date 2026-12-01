@@ -5,12 +5,13 @@
 ```
 手机 ──scrcpy-server──► 后端：下混 + 20 ms 切帧 ──► 自动增益 ──┬─► 说话检测（噪声底 + 持续超过 0.3 s）
                                                               ├─► 录音（降到 16 kHz，边收边写 audio.wav）
+                                                              ├─► 降到 16 kHz ──► 语音识别（仅「开始」之后，见「语音识别」）
                                                               └─► WebSocket（仅「开始」之后）──► 前端 PcmBus
                                                                                                 ├ LevelMeter（电平，放大后）
                                                                                                 ├ WaveformBuffer（波形）
                                                                                                 ├ SessionStats（时长 / 速率 / 断流）
                                                                                                 ├ MonitorPlayer（监听，AudioWorklet）
-                                                                                                └ （以后）语音识别
+                                                                                                └ （识别在后端做，见下）
 ```
 
 `PcmConsumer { onPcm(samples: Int16Array, sampleRate: number); onReset?() }` 是下游唯一要实现的接口（`apps/web/src/lib/pcm.ts`），收到的是放大之后的音频。
@@ -30,8 +31,8 @@
 一个页面一条 WebSocket（`/api/stream`），连接即启动采集（预热）：
 
 - 页面开着且有一台已授权手机时前端自动连接；换来源（设置里的实验开关）就断开重连；关页面 / 停掉 app 即拆掉。同一时刻后端只有一条链路，新的会替换旧的。
-- 预热时后端照常读 PCM、跑增益和说话检测，但不发送、不录音。文本消息 `begin` 之后才开始发送并写一个新录音；`stop` 结束录音但保持预热，下一次「开始」同样立刻生效。`agc:1|0` 实时切换自动放大。查询参数：`source`、`serial`、`agc`、`record=1`（连上就开始，脚本和冷启动测量用）。
-- 状态消息：`status { state: starting | streaming | reconnecting | stopped, recording, sessionId? }`；`levels`（每 250 ms：原始 / 放大后 RMS 与峰值、增益、`speaking`，只在录音时发）；`stats`（每秒：字节、速率、断流、重连）；`recorded`（录音存好并裁剪后的摘要）；`error`、`log`。
+- 预热时后端照常读 PCM、跑增益和说话检测，但不发送、不录音。文本消息 `begin`（或 `begin:{topic, keyterms, provider, translate}`）之后才开始发送并写一个新录音、并按选中的服务商启动识别；页面的回合和模型答案用 `entry:{json}` 补进转写；`stop` 结束录音但保持预热，下一次「开始」同样立刻生效。`agc:1|0` 实时切换自动放大。查询参数：`source`、`serial`、`agc`、`record=1`（连上就开始，脚本和冷启动测量用）。
+- 转写消息（识别开着时）：`stt_status`、`stt_error`、`partial`、`final{entry}`、`entry_update`。状态消息：`status { state: starting | streaming | reconnecting | stopped, recording, sessionId? }`；`levels`（每 250 ms：原始 / 放大后 RMS 与峰值、增益、`speaking`，只在录音时发）；`stats`（每秒：字节、速率、断流、重连）；`recorded`（录音存好并裁剪后的摘要）；`error`、`log`。
 - 为了启动快：采集前先用 `sha1sum` 比对手机上的 scrcpy-server，一致就不 push；`adb forward` 与这一步并行；连接重试间隔 50 ms。
 
 ## 自动增益（`apps/api/src/gain.ts`）
@@ -56,7 +57,7 @@
 
 - `data/sessions/<YYYY-MM-DD_HHMMSS>/audio.wav` + `session.json`，目录在 `.gitignore` 里；环境变量 `SESSIONS_DIR` 可改。
 - 16 kHz 单声道 16 位（48 kHz 经 33 阶加窗 sinc 低通后三抽一）。边收边写，头部大小先写 0，停止时回填；进程被杀后下次启动时发现 `finalized: false` 的目录会补头、裁剪、补完 `session.json`。不足 0.5 秒的录音直接丢弃。
-- API：`GET /api/sessions`、`GET /api/sessions/:id`、`GET /api/sessions/:id/audio`（支持 Range；`?download=1` 下载）、`DELETE /api/sessions/:id`（录音中 409）。id 严格匹配时间戳格式，防路径穿越。浏览器请求的 Origin 必须是本机或同源。
+- API：`GET /api/sessions`、`GET /api/sessions/:id`、`GET /api/sessions/:id/transcript`（每行一个回合）、`GET /api/sessions/:id/audio`（支持 Range；`?download=1` 下载）、`DELETE /api/sessions/:id`（录音中 409）。id 严格匹配时间戳格式，防路径穿越。浏览器请求的 Origin 必须是本机或同源。
 
 ## 断线重连与手机状态
 
@@ -86,9 +87,49 @@
 
 `apps/web`：App（页面）、`hooks/use-capture`（链路、预热状态与各消费者）、`hooks/use-devices`（SSE + 轮询）、`hooks/use-sessions`、`lib/capture-client`（WebSocket 链路与监听播放）、`components/status-panel`（大状态与说话指示）、`components/sessions-list`、`public/pcm-worklet.js`（监听播放）。主界面没有来源选择：手机状态、一个大的开始 / 停止、状态、电平、自动放大与监听开关、录音列表；设置里折叠着实验选项。
 
+## 语音识别（`apps/api/src/stt/`、`stt-session.ts`）
+
+- **接口**（`stt/types.ts`）：`start(options, emit, settings) → { push(pcm16k), stop(), reconnects }`；事件 `partial / final{segmentId, text, startMs, endMs, timing} / timing / translation / status / reconnect / notice / error{fatal}`。`startMs/endMs` 是从「开始」起的毫秒（发给服务商的样本数），所以和录音在同一条时间线上；写进 `transcript.jsonl` 时减去裁剪偏移。
+- **基类**（`base-adapter.ts`）：一条 WebSocket 一直开着；音频切成 100 ms 块，服务商还没就绪时排队（最多 30 秒）；握手被拒（401/403 等致命，429/5xx 重试）、断线、服务商报错按「致命 / 重试 / 只显示」处理，退避 0.5 s 起至 5 s，连续 8 次失败放弃；到服务商的会话时限（ElevenLabs 10 分钟，在一句话刚结束时换）先让旧连接收尾再开新连接，时间线接着走，不算重连。错误原文一律上报，页面显示。
+- **ElevenLabs**（`elevenlabs.ts`，<https://elevenlabs.io/docs/api-reference/speech-to-text/v-1-speech-to-text-realtime>）：`wss://api.elevenlabs.io/v1/speech-to-text/realtime?model_id=scribe_v2_realtime&audio_format=pcm_16000&language_code=ja&commit_strategy=vad&include_timestamps=true&vad_silence_threshold_secs=0.6`，`xi-api-key` 头，关键词是重复的 `keyterms=` 参数（≤ 50 个、每个 ≤ 20 字，超出的丢掉并提示）。`session_started` 后发 `{message_type:"input_audio_chunk", audio_base_64, commit:false, sample_rate:16000}`；`partial_transcript` → 灰字，`committed_transcript` → 定稿（先到先用），`committed_transcript_with_timestamps` 给词级时间补成准确的 `startMs/endMs`（和同文本的定稿合并，不重复）；`auth_error / quota_exceeded / unaccepted_terms / invalid_request` 致命，`rate_limited` 退避重试，`session_time_limit_exceeded` 静默换连接。停止时发一个 `commit:true`。
+- **阿里 Qwen3-ASR**（`qwen.ts`，<https://www.alibabacloud.com/help/en/model-studio/qwen-asr-realtime-api> 及其 client / server events 页）：国际站 `wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime?model=qwen3-asr-flash-realtime`（文档现在写的新域名 `<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com` 用 `DASHSCOPE_WS_URL` 改；旧域名文档说仍可用），`Authorization: Bearer`。连上发 `session.update`（`input_audio_format:"pcm"`、`sample_rate:16000`、语言 `ja`、`corpus.text` = 主题 + 关键词、`turn_detection:{type:"server_vad", threshold:0.2, silence_duration_ms:500}`），收到 `session.updated` 才发 `input_audio_buffer.append`（base64）。`…transcription.text` 的 `text + stash` 是灰字，`…completed` 的 `transcript` 是定稿，`speech_started/stopped` 的 `audio_start_ms/audio_end_ms` 是时间；停止发 `session.finish` 等 `session.finished`。该模型没有词级时间。
+- **Soniox**（`soniox.ts`，<https://docs.soniox.com/stt/api-reference/websocket-api>、`/stt/rt/endpoint-detection`、`/stt/rt/real-time-translation`、`/stt/concepts/context>）：`wss://stt-rt.soniox.com/transcribe-websocket`，`Authorization: Bearer`；第一条是配置 JSON（`model:"stt-rt-v6"`、`audio_format:"s16le"`、16000、1 声道、`language_hints:["ja"]`、`enable_endpoint_detection`、`max_endpoint_delay_ms:800`、`context:{text, terms}`，开了翻译再加 `translation:{type:"one_way", target_language:"zh"}`），之后是二进制音频，结束发空文本帧并等 `finished`。非 final token 是灰字，final token 累积，`<end>` 时发出一句（token 自带 `start_ms/end_ms`）。翻译 token 按到达顺序归到前一句（文档说两路不保证对齐，所以是尽力而为）。`413` 静默换连接，`401/402/403/400` 致命，`408/429/5xx` 重试。
+- **SttSession**（`stt-session.ts`）：每次录音一个。把放大后的 48 kHz 帧降到 16 kHz 送给服务商；把事件变成回合（`TranscriptEntry`）发给页面；`出字` = 这一句的第一个 partial 相对我们自己的说话检测（`SpeechTracker`）的开始，`定稿` = final 相对我们检测到的说话结束（`utterance-metrics.ts`，实时界面和基准用同一个函数）；页面发来的回合和模型答案（`entry:{json}`）也并进来。
+- **密钥**（`secrets.ts`）：从 `.env.local` 读，文件一变就重读，没有再退到环境变量；不进日志、不发给页面。`GET /api/stt/providers` 只回「已配置 / 未配置」。
+
+## 假名（`apps/api/src/kana/`，全部由代码计算）
+
+1. **分析器**：`lindera-wasm-nodejs-unidic`（lindera 的 WebAssembly 版，内嵌 UniDic，格栅 + 连接成本，纯 Node；选它而不是 kuromoji 是因为 kuromoji 只带 IPADIC，今日 / 一日中 这类要看上下文的读音差）。词典给的是原形读音，活用形用「词干读音 + 文本里的送り仮名」还原（言っ → いっ），汉字独立的不规则活用（来）用发音形。
+2. **数字与量词**（`numbers.ts`）：表驱动，覆盖 円 時 分 秒 日 月 年 人 名 様 個 回 階 枚 台 件 軒 本 杯 匹 泊 歳 冊 足 缶 倍 割 番 号 丁目 つ ％ 与单位（kg km cm …），含 3,500 / 十七時半 / 17:30 / 03-1234-5678 / 一万二千 等写法和音变（いっぽん さんぼん ろっぽん はっぷん じゅっぷん ひとり ふたり よにん ついたち はつか よじ しちじ くじ さんぜんごひゃくえん …）。`何` + 量词读 なん。数字写法完全由它读，分析器不参与。
+3. **用户词典**（`user-dict.tsv`）：店铺电话词汇与固定说法（予約金 少々 恐れ入りますが 承知いたしました …），最长匹配，盖过分析器。
+4. **多音词表**（`heteronyms.tsv`）：词 → 所有合法读音。凡是出现在表里、又没有被数字规则或用户词典定下来的词，显示分析器的读音并标记（点状下划线，点开看其他读法）。1日 / 7人 / 十分 这类数字规则里本身有歧义的也标记。
+5. **未知词**：分析器没有读音（含拉丁字母词）原样显示并标「读音未知」，不猜。
+6. 整句一起分析，数字和词典命中只在结果上覆盖，不切断上下文。输出 `Reading { chunks[{t,k,source,mark?,alts?,space?}], kana }`；假名行按词分隔（助词单独，助动词跟动词，标点跟前一词）。
+- **金标准**：`apps/api/test/fixtures/kana-gold.tsv`（124 句店铺电话常见句，逐句手写读音）。测试要求：数字读法 100%；金标准里每一处读错的句子都带标记（没有未标记的错读）；总体精确率 > 90%。当前结果见下「测试」。
+
+## 回复建议（`apps/api/src/reply/`）
+
+- 一次用户操作一次模型调用：对方一句定稿，或「我想说…」一条输入。输入 = 主题、关键词、用户的说明、最近 6 轮（对方的话 + 已建议的回复，总长受限）、这一句。
+- `prompt.ts`：系统提示（中文）说明用户是初学者、主题是唯一事实依据、难度规则（默认「最简单」N5：≤ 2 句、每句约 ≤ 20 假名、です/ます、不用条件/使役/被动；「简单」N4）、把简略中文补全成完整意思（结尾问号 = 要问对方）、多音词表里的词和不能确定读音唯一的汉字词写成平假名、数字只在时间/金额/人数/个数/日期里用；带 9 个少样本例子。输出 JSON：`their_zh / intent_zh / reply_ja（≤ 40 字符）/ reply_zh / note_zh`。
+- `deepseek.ts`：`POST https://api.deepseek.com/chat/completions`，`deepseek-flash`，`thinking:{type:"disabled"}`（文档说默认开着思考）、`response_format:{type:"json_object"}`、`max_tokens:500`、20 秒超时，不流式（JSON 要完整才有用）；401/402/429/5xx 原文显示（<https://api-docs.deepseek.com/quick_start/error_codes>）；空内容、被截断、不是 JSON 都报错，**不重试**。
+- `answer.ts`：解析与校验（缺字段报错）、去掉模型写进日语里的空格、假名由 `readJapanese` 算；`reply_ja` 里残留的多音词汉字（今日）按多音词显示并标记；假名超过 50 字标「偏长」。
+- 路由：`POST /api/reply`（DeepSeek，后端调用）、`POST /api/reply/prompt`（给页面拿提示去调 OS 的 Claude）、`POST /api/reply/finalize`（校验 + 读音 + 标记，OS Claude 的答案也走这里）、`GET /api/reply/status`。
+- 页面 `lib/conversation.ts`：同时最多 2 个调用；`disabled / not_configured / unauthorized` 等「整体不可用」只在回复面板提示一次并停止自动调用（「重新生成」解除），其他失败（`busy / timeout / bad_output / failed`）原文显示在那一句上、不影响后面的句子。
+
+## 页面（第 2 批）
+
+主界面左列：通话主题（多行）、关键词、开始 / 停止、自动放大、监听、设置（折叠：语音识别服务与各家配置状态、Soniox 翻译、回复用的模型与难度）。右列是监视（电平、波形、统计）。监视下面是「对话」：识别状态、每句（时间、手动标记、出字 / 定稿 / 回复用时、日语、大号假名、中文）、灰色的正在说的一句、两个输入框（对方说的日语 / 我想说…）、粘在视口底部的「建议回复」面板（超大假名、带注音的日语、中文、理解为…、提示、偏长、重新生成）和四张救场卡。录音列表里每条可展开文字记录。
+
+## 基准
+
+- `pnpm --filter api bench -- <a.wav> | --dir <文件夹> | --session <id>`：按真实速度（`--speed` 可加快，延迟只能互相比）把 WAV 喂给每家已配置的服务商，输出表格与 JSON：出字 / 定稿延迟 p50 / p90（说话边界来自我们自己的检测，对文件逐帧算）、CER 与假名 CER（NFKC 归一、去标点空格，假名 CER 用同一个读音代码，汉字 / 假名写法差异不计）、定稿数 / 说话段数、重连与错误。参考文本：同名 `.ref.txt`（一行一句）或 `--ref lines.json`。
+- `pnpm --filter api reply-bench -- [--runs 5]`：同样 5 条真实提示（含「包间?」「晚10分」「2人 7点」）各跑 N 次，打印 p50 / p95 与回复。
+
+
 ## 测试
 
 - 后端 Vitest：增益（目标、慢升、+40 上限、底噪不放大、突发不削波）、说话检测与裁剪、三抽一降采样、录音存储（裁剪、无声音、崩溃恢复、删除）与 HTTP 接口（Range、409、404）、`adb track-devices` 帧解析与设备状态、`ResilientCapture`（掉线重连、静音不重连、拒绝不重试、遗留清理）、下混与切帧、`adb devices -l` 解析、scrcpy 参数与流头、Origin、以及用假 adb 与假 scrcpy socket 跑完整条 `AndroidCapture`（含跳过 push、重试、报错原文、清理）。
-- 前端 Vitest：电平、波形、格式化。
+- 后端新增：三家适配器（对本地假 WebSocket 服务器回放各家文档里的消息序列：partial → final、错误、会话到期重连、握手 401 / 429）、`SttSession`（事件 → 回合、延迟、未配置）、录音里的转写持久化（含裁剪偏移）、读音（数字表 170 例 100%、金标准、多音词标记）、说话区间与延迟、CER / 重采样、提示构造（主题、历史裁剪、难度、简略输入）、答案校验、DeepSeek 调用（对假 fetch）、回复路由。
+- 前端 Vitest：电平、波形、格式化、对话状态（手动输入端到端、大模型关闭的 503、各类失败、并发上限）。
 - 整合：`node apps/api/scripts/fake-phone-e2e.cjs`（在 apps/api 下运行）用假 adb（`track-devices`、offline、absent）和假 scrcpy socket 跑真实后端：预热、开始、手机掉线、回来、再消失再回来，检查重连状态、出帧与清理调用。
 - 链路：`node apps/api/scripts/check-stream.mjs <port> test-tone 4`（`MODE=cold` 测冷启动；手机用 `node ... <port> android-media-dup 10 <serial>`，量出开始到第一帧的时间与原始 / 放大电平）。

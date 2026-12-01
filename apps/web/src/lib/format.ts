@@ -35,3 +35,12 @@ export function formatSessionTime(iso: string): string {
   const pad = (value: number) => String(value).padStart(2, "0")
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
+
+export function formatSeconds(ms: number): string {
+  return `${(ms / 1000).toFixed(1)} s`
+}
+
+/** Wall-clock time for lines that were typed, mm:ss into the recording for the rest. */
+export function formatEntryTime(entry: { startMs: number; timing: string }): string {
+  return entry.timing === "manual" ? formatTimeOfDay(new Date(entry.startMs)) : formatClock(entry.startMs)
+}

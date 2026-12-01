@@ -9,7 +9,12 @@ import { DeviceWatcher } from "./device-watcher.ts"
 import { isAllowedOrigin } from "./origin.ts"
 import { sessionRoutes } from "./session-routes.ts"
 import { SessionStore } from "./session-store.ts"
-import { SessionManager } from "./sessions.ts"
+import { initAnalyzer } from "./kana/index.ts"
+import { SessionManager, parseBeginConfig } from "./sessions.ts"
+import { EnvFileSecrets } from "./secrets.ts"
+import { replyRoutes } from "./reply/service.ts"
+import { providerStatuses } from "./stt/registry.ts"
+import { readingOf } from "./stt-session.ts"
 import { locateAdb, locateScrcpy } from "./tools.ts"
 import { type DevicesResponse, type DevicesStatus, isSourceId } from "./types.ts"
 
@@ -32,7 +37,10 @@ const deviceStates = {
   onChange: (listener: () => void) => watcher?.onChange(listener) ?? (() => {}),
 }
 
-const sessions = new SessionManager({ store, devices: deviceStates })
+const appRoot = join(import.meta.dirname, "..", "..", "..")
+const secrets = new EnvFileSecrets(process.env.CALL_ASSIST_ENV_FILE ?? join(appRoot, ".env.local"))
+initAnalyzer()
+const sessions = new SessionManager({ store, devices: deviceStates, secrets })
 const app = new Hono()
 
 app.use("/api/*", async (c, next) => {
@@ -84,6 +92,15 @@ app.get("/api/devices/events", (c) =>
   }),
 )
 
+app.get("/api/stt/providers", (c) => c.json(providerStatuses(secrets)))
+
+app.post("/api/kana", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { texts?: unknown } | null
+  const texts = Array.isArray(body?.texts) ? body.texts.filter((text): text is string => typeof text === "string").slice(0, 50) : []
+  return c.json({ readings: texts.map((text) => readingOf(text.slice(0, 2000)) ?? null) })
+})
+
+app.route("/api/reply", replyRoutes({ secrets }))
 app.route("/api/sessions", sessionRoutes(store))
 
 const webDist = process.env.WEB_DIST
@@ -107,8 +124,8 @@ server.on("upgrade", (request: IncomingMessage, socket, head) => {
 })
 
 /**
- * `source`, `serial`, `agc=0|1`, `record=1` (begin saving at once). Text messages from the page:
- * `begin`, `stop` (stop saving, stay warm), `agc:1|0`. Closing the socket ends the capture.
+ * `source`, `serial`, `agc=0|1`, `record=1` (begin saving at once, with `config=<json>`). Text messages from the page:
+ * `begin` or `begin:<json {topic, keyterms, provider, translate}>`, `entry:<json>` (a turn or an answer of the page's), `stop` (stop saving, stay warm), `agc:1|0`. Closing the socket ends the capture.
  */
 function handleStream(ws: import("ws").WebSocket, url: URL): void {
   const source = url.searchParams.get("source") ?? ""
@@ -132,12 +149,21 @@ function handleStream(ws: import("ws").WebSocket, url: URL): void {
   const linkReady = sessions.start(source, serial, sink, {
     autoGain: url.searchParams.get("agc") !== "0",
     record: url.searchParams.get("record") === "1",
+    config: parseBeginConfig(url.searchParams.get("config") ?? "{}"),
   })
   ws.on("message", (raw: RawData) => {
     const text = raw.toString()
     void linkReady.then((link) => {
       if (text === "begin") link.begin()
-      else if (text === "stop") void link.endRecording()
+      else if (text.startsWith("begin:")) link.begin(parseBeginConfig(text.slice("begin:".length)))
+      else if (text.startsWith("entry:")) {
+        try {
+          const patch = JSON.parse(text.slice("entry:".length)) as { id?: unknown }
+          if (typeof patch.id === "string") link.upsertEntry(patch as { id: string })
+        } catch {
+          /* a malformed message from the page is dropped */
+        }
+      } else if (text === "stop") void link.endRecording()
       else if (text === "agc:1" || text === "agc:0") link.setAutoGain(text === "agc:1")
     })
   })

@@ -1,0 +1,96 @@
+import { readingOf } from "../stt-session.ts"
+import type { ReplyResult } from "./types.ts"
+import { LONG_REPLY_KANA_CHARS, MAX_REPLY_JA_CHARS } from "./prompt.ts"
+
+export interface ModelAnswer {
+  their_zh: string
+  intent_zh: string
+  reply_ja: string
+  reply_zh: string
+  note_zh?: string
+}
+
+export class ReplyError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+export interface CallMeta {
+  model?: string
+  effort?: string
+  durationMs?: number
+}
+
+export type { ReplyResult } from "./types.ts"
+
+/** The page spaces the words itself; spaces a model puts between Japanese characters would only confuse the reader. */
+export function stripWordSpaces(text: string): string {
+  return text.replace(/(?<=[^\x00-\x7f])\s+(?=[^\x00-\x7f])/g, "")
+}
+
+const JSON_IN_TEXT = /\{[\s\S]*\}/
+
+/** The model's JSON, from an already-parsed value or from text that may carry words around the object. */
+export function extractJson(raw: unknown): unknown {
+  if (raw && typeof raw === "object") return raw
+  if (typeof raw !== "string" || !raw.trim()) throw new ReplyError("bad_output", "模型没有返回内容")
+  try {
+    return JSON.parse(raw)
+  } catch {
+    const found = JSON_IN_TEXT.exec(raw)?.[0]
+    if (!found) throw new ReplyError("bad_output", `模型返回的不是 JSON：${raw.slice(0, 120)}`)
+    try {
+      return JSON.parse(found)
+    } catch {
+      throw new ReplyError("bad_output", `模型返回的 JSON 无法解析：${raw.slice(0, 120)}`)
+    }
+  }
+}
+
+function text(value: unknown, field: string, required: boolean): string {
+  if (value === undefined || value === null) {
+    if (required) throw new ReplyError("bad_output", `模型的 JSON 缺少 ${field}`)
+    return ""
+  }
+  if (typeof value !== "string") throw new ReplyError("bad_output", `模型的 JSON 里 ${field} 不是文字`)
+  return value.trim()
+}
+
+export function validateAnswer(value: unknown): ModelAnswer {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new ReplyError("bad_output", "模型返回的 JSON 不是对象")
+  const object = value as Record<string, unknown>
+  const answer: ModelAnswer = {
+    their_zh: text(object.their_zh, "their_zh", false),
+    intent_zh: text(object.intent_zh, "intent_zh", false),
+    reply_ja: stripWordSpaces(text(object.reply_ja, "reply_ja", true)),
+    reply_zh: text(object.reply_zh, "reply_zh", true),
+    note_zh: text(object.note_zh, "note_zh", false) || undefined,
+  }
+  if (!answer.reply_ja) throw new ReplyError("bad_output", "模型的 JSON 里 reply_ja 是空的")
+  return answer
+}
+
+/** The reply as the page shows it: the kana comes from our own reader, whatever the model wrote. */
+export function finalizeAnswer(raw: unknown, meta: CallMeta = {}): ReplyResult {
+  const answer = validateAnswer(extractJson(raw))
+  const reading = readingOf(answer.reply_ja) ?? { chunks: [], kana: answer.reply_ja }
+  const kanaLength = [...reading.kana.replace(/\s/g, "")].length
+  return {
+    their_zh: answer.their_zh,
+    reply: {
+      ja: answer.reply_ja,
+      zh: answer.reply_zh,
+      note: answer.note_zh,
+      intent: answer.intent_zh || undefined,
+      reading,
+      long: kanaLength > LONG_REPLY_KANA_CHARS || [...answer.reply_ja].length > MAX_REPLY_JA_CHARS * 2 ? true : undefined,
+      model: meta.model,
+      effort: meta.effort,
+      durationMs: meta.durationMs,
+    },
+  }
+}

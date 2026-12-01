@@ -13,6 +13,11 @@ export function sessionRoutes(store: SessionStore): Hono {
     return session ? c.json(session) : c.json({ error: "not found" }, 404)
   })
 
+  routes.get("/:id/transcript", (c) => {
+    const entries = store.transcript(c.req.param("id"))
+    return entries ? c.json(entries) : c.json({ error: "not found" }, 404)
+  })
+
   routes.get("/:id/audio", (c) => {
     const id = c.req.param("id")
     const session = store.get(id)

@@ -1,6 +1,7 @@
-import type { ServerMessage, SessionSummary, SourceId } from "@api/types"
+import type { ServerMessage, SessionSummary, SourceId, TranscriptEntry } from "@api/types"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { type LinkHandle, MonitorPlayer, openLink } from "@/lib/capture-client"
+import { type BeginConfig, type LinkHandle, MonitorPlayer, openLink } from "@/lib/capture-client"
+import type { Conversation } from "@/lib/conversation"
 import { LevelMeter } from "@/lib/level-meter"
 import { PcmBus, SAMPLE_RATE } from "@/lib/pcm"
 import { SessionStats, type SessionStatsSnapshot } from "@/lib/session-stats"
@@ -33,10 +34,22 @@ type StatusMessage = Extract<ServerMessage, { type: "status" }>
 type LevelsMessage = Extract<ServerMessage, { type: "levels" }>
 type ServerStats = Pick<Extract<ServerMessage, { type: "stats" }>, "stalls" | "reconnects">
 
-const EMPTY_STATS: SessionStatsSnapshot = { elapsedMs: 0, bytesPerSec: 0, totalBytes: 0, gaps: 0, stalled: false }
+const EMPTY_STATS: SessionStatsSnapshot = {
+  elapsedMs: 0,
+  bytesPerSec: 0,
+  totalBytes: 0,
+  gaps: 0,
+  stalled: false,
+}
 const NO_SERVER_STATS: ServerStats = { stalls: 0, reconnects: 0 }
 
-export function useCapture(target: CaptureTarget | undefined, autoGain: boolean, onRecorded: (session: SessionSummary) => void) {
+export function useCapture(
+  target: CaptureTarget | undefined,
+  autoGain: boolean,
+  onRecorded: (session: SessionSummary) => void,
+  conversation: Conversation,
+  getBeginConfig: () => BeginConfig,
+) {
   const [linkState, setLinkState] = useState<StatusMessage["state"] | "none">("none")
   const [recording, setRecording] = useState(false)
   const [error, setError] = useState<CaptureError>()
@@ -64,6 +77,7 @@ export function useCapture(target: CaptureTarget | undefined, autoGain: boolean,
   const beganAt = useRef<number>(undefined)
   const autoGainRef = useRef(autoGain)
   const onRecordedRef = useRef(onRecorded)
+  const configRef = useRef(getBeginConfig)
 
   useEffect(() => {
     autoGainRef.current = autoGain
@@ -72,13 +86,17 @@ export function useCapture(target: CaptureTarget | undefined, autoGain: boolean,
 
   useEffect(() => {
     onRecordedRef.current = onRecorded
-  }, [onRecorded])
+    configRef.current = getBeginConfig
+  }, [onRecorded, getBeginConfig])
 
   useEffect(() => {
     const removers = [
       parts.bus.add(parts.meter),
       parts.bus.add(parts.stats),
-      parts.bus.add({ onPcm: (samples) => parts.waveform.push(samples), onReset: () => parts.waveform.clear() }),
+      parts.bus.add({
+        onPcm: (samples) => parts.waveform.push(samples),
+        onReset: () => parts.waveform.clear(),
+      }),
       parts.bus.add({ onPcm: (samples) => monitor.current?.push(samples) }),
     ]
     return () => removers.forEach((remove) => remove())
@@ -97,7 +115,13 @@ export function useCapture(target: CaptureTarget | undefined, autoGain: boolean,
       link.current?.close()
       setLinkState("starting")
       const handle: LinkHandle = openLink(
-        { source: target.source, serial: target.serial, autoGain: autoGainRef.current, record },
+        {
+          source: target.source,
+          serial: target.serial,
+          autoGain: autoGainRef.current,
+          record,
+          config: record ? configRef.current() : undefined,
+        },
         {
           onStatus: (status) => setLinkState(status.state),
           onPcm: (samples) => {
@@ -111,10 +135,15 @@ export function useCapture(target: CaptureTarget | undefined, autoGain: boolean,
             parts.bus.push(samples, SAMPLE_RATE)
           },
           onLevels: setLevels,
-          onStats: (serverStat) => setServerStats({ stalls: serverStat.stalls, reconnects: serverStat.reconnects }),
+          onStats: (serverStat) =>
+            setServerStats({
+              stalls: serverStat.stalls,
+              reconnects: serverStat.reconnects,
+            }),
           onLog: appendLog,
           onError: (message, details) => setError({ message, details }),
           onRecorded: (session) => onRecordedRef.current(session),
+          onTranscript: (message) => conversation.handleServer(message),
           onClosed: (finalClose) => {
             if (link.current !== handle) return
             link.current = undefined
@@ -140,7 +169,7 @@ export function useCapture(target: CaptureTarget | undefined, autoGain: boolean,
     }
     // the target is compared by value through targetKey
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetKey, parts, appendLog])
+  }, [targetKey, parts, appendLog, conversation])
 
   const begin = useCallback(() => {
     parts.bus.reset()
@@ -152,9 +181,12 @@ export function useCapture(target: CaptureTarget | undefined, autoGain: boolean,
     setServerStats(NO_SERVER_STATS)
     setLevels(undefined)
     setStartLatencyMs(undefined)
-    if (link.current) link.current.begin()
+    conversation.reset()
+    if (link.current) link.current.begin(configRef.current())
     else openRef.current(true)
-  }, [parts])
+  }, [parts, conversation])
+
+  const sendEntry = useCallback((patch: Partial<TranscriptEntry> & { id: string }) => link.current?.sendEntry(patch), [])
 
   const stop = useCallback(() => {
     recordingRef.current = false
@@ -223,6 +255,7 @@ export function useCapture(target: CaptureTarget | undefined, autoGain: boolean,
     bus: parts.bus,
     begin,
     stop,
+    sendEntry,
     setMonitoring,
   }
 }

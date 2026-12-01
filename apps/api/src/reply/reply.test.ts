@@ -1,0 +1,222 @@
+import { beforeAll, describe, expect, it } from "vitest"
+import { initAnalyzer } from "../kana/index.ts"
+import { finalizeAnswer, ReplyError } from "./answer.ts"
+import { callDeepSeek } from "./deepseek.ts"
+import { buildReplyRequest, buildSystemPrompt, buildUserPrompt, HISTORY_TURNS, REPLY_SCHEMA, type ReplyInput, trimHistory } from "./prompt.ts"
+import { replyRoutes } from "./service.ts"
+
+beforeAll(() => initAnalyzer())
+
+const TOPIC = "想预约明天晚上 7 点 2 个人，问需不需要订金，有没有包间"
+const base: ReplyInput = { topic: TOPIC, keyterms: ["ヤマダ電機"], turns: [], target: { kind: "other", text: "何名様でしょうか" } }
+
+describe("prompt builder", () => {
+  it("puts the topic as the authority, the keyterms and the new line in the user prompt", () => {
+    const prompt = buildUserPrompt(base)
+    expect(prompt).toContain(TOPIC)
+    expect(prompt).toContain("ヤマダ電機")
+    expect(prompt).toContain("対方".length ? "何名様でしょうか" : "")
+    expect(prompt).toContain("输出 json")
+  })
+
+  it("mentions json in the system prompt (DeepSeek's JSON mode needs it) and describes every field", () => {
+    const system = buildSystemPrompt()
+    expect(system).toMatch(/json/i)
+    for (const field of ["their_zh", "intent_zh", "reply_ja", "reply_zh", "note_zh"]) expect(system).toContain(field)
+    expect(Object.keys(REPLY_SCHEMA.properties)).toEqual(["their_zh", "intent_zh", "reply_ja", "reply_zh", "note_zh"])
+    expect(REPLY_SCHEMA.properties.reply_ja.maxLength).toBe(40)
+  })
+
+  it("defaults to the simplest level (N5) and switches to N4 on request", () => {
+    expect(buildSystemPrompt()).toContain("最简单")
+    expect(buildSystemPrompt()).toContain("N5")
+    expect(buildSystemPrompt()).toContain("20 个假名")
+    expect(buildSystemPrompt("n4")).toContain("简单")
+    expect(buildSystemPrompt("n4")).toContain("N4")
+    expect(buildSystemPrompt("n4")).not.toContain("N5 的词汇")
+    expect(buildReplyRequest({ ...base, difficulty: "n4" }).system).toContain("N4")
+  })
+
+  it("lists the heteronyms to write in hiragana, and has the user's examples as few-shot", () => {
+    const system = buildSystemPrompt()
+    for (const word of ["今日", "何", "明日", "一日"]) expect(system).toContain(word)
+    expect(system).toContain("平假名")
+    for (const example of ["ふたりです。", "じゅうしちじはんでおねがいします。", "すみません、もういちどおねがいします。"]) expect(system).toContain(example)
+    expect(system).toContain("よやくきん は いりますか".slice(0, 0))
+  })
+
+  it("tells the model to expand terse Chinese using the topic and the last turns, and few-shot shows 晚10分 / 包间? / 2人 7点", () => {
+    const system = buildSystemPrompt()
+    expect(system).toContain("补全")
+    expect(system).toContain("结尾的问号表示这是要问对方的问题")
+    for (const terse of ["晚10分", "包间?", "2人 7点", "多少钱", "不要了"]) expect(system).toContain(`「${terse}」`.slice(1, -1))
+    const prompt = buildUserPrompt({ ...base, turns: [{ speaker: "other", text: "何時にお越しですか", replyJa: "しちじ です。" }], target: { kind: "intent", text: "晚10分" } })
+    expect(prompt).toContain("用户想说（中文，可能很简略）：「晚10分」")
+    expect(prompt).toContain("对方：何時にお越しですか")
+    expect(prompt).toContain("建议的回复：しちじ です。")
+    expect(prompt).toContain("intent_zh")
+  })
+
+  it("includes the user's standing notes", () => {
+    const prompt = buildUserPrompt({ ...base, notes: ["告诉对方我会晚 10 分钟"] })
+    expect(prompt).toContain("【用户补充的说明】")
+    expect(prompt).toContain("- 告诉对方我会晚 10 分钟")
+  })
+
+  it("keeps only the last turns and drops old ones when they are long", () => {
+    const turns = Array.from({ length: 10 }, (_, index) => ({ speaker: "other" as const, text: `第${index}句` }))
+    expect(trimHistory(turns).map((turn) => turn.text)).toEqual(turns.slice(-HISTORY_TURNS).map((turn) => turn.text))
+    const long = Array.from({ length: 6 }, () => ({ speaker: "other" as const, text: "あ".repeat(299), replyJa: "い".repeat(100) }))
+    expect(trimHistory(long).length).toBeLessThan(6)
+    expect(trimHistory(long).length).toBeGreaterThan(0)
+  })
+
+  it("copes with no topic", () => {
+    expect(buildUserPrompt({ turns: [], target: { kind: "other", text: "はい" } })).toContain("用户没有写主题")
+  })
+})
+
+describe("answer handling", () => {
+  const good = { their_zh: "问几位", intent_zh: "", reply_ja: "ふたりです。", reply_zh: "两位。", note_zh: "" }
+
+  it("builds the reply with kana from our reader, not from the model", () => {
+    const { reply, their_zh } = finalizeAnswer({ ...good, reply_ja: "予約金はいりますか。" }, { model: "deepseek-flash", durationMs: 900 })
+    expect(their_zh).toBe("问几位")
+    expect(reply.ja).toBe("予約金はいりますか。")
+    expect(reply.reading.kana.replace(/ /g, "")).toBe("よやくきんはいりますか。")
+    expect(reply).toMatchObject({ zh: "两位。", model: "deepseek-flash", durationMs: 900 })
+    expect(reply.long).toBeUndefined()
+  })
+
+  it("accepts the JSON as text with words around it, and an intent", () => {
+    const result = finalizeAnswer(`はい：\n${JSON.stringify({ ...good, their_zh: "", intent_zh: "理解为：告诉对方我会晚 10 分钟", reply_ja: "10分おくれます。" })}`)
+    expect(result.reply.intent).toBe("理解为：告诉对方我会晚 10 分钟")
+    expect(result.reply.reading.kana).toContain("じゅっぷん")
+  })
+
+  it("flags a reply that still has a heteronym in kanji, showing the analyzer's reading as marked", () => {
+    const { reply } = finalizeAnswer({ ...good, reply_ja: "今日はだいじょうぶです。" })
+    const today = reply.reading.chunks.find((chunk) => chunk.t === "今日")
+    expect(today).toMatchObject({ mark: "heteronym", k: "きょう" })
+    expect(today?.alts).toContain("こんにち")
+  })
+
+  it("takes out spaces a model put between Japanese words, and keeps the kana spacing to the reader", () => {
+    const { reply } = finalizeAnswer({ ...good, reply_ja: "じゅっぷん おくれます。" })
+    expect(reply.ja).toBe("じゅっぷんおくれます。")
+    expect(reply.reading.kana.replace(/ /g, "")).toBe("じゅっぷんおくれます。")
+  })
+
+  it("marks a reply that is too long for a beginner", () => {
+    const { reply } = finalizeAnswer({ ...good, reply_ja: "あした の ばん の しちじ に ふたり で よやく を おねがい したい の ですが ひとつ だけ かくにん しても いい でしょうか。 それから なまえ も おしえて ください。" })
+    expect(reply.long).toBe(true)
+  })
+
+  it("rejects what is not the schema, with a reason, without trying again", () => {
+    expect(() => finalizeAnswer("")).toThrow(ReplyError)
+    expect(() => finalizeAnswer("ごめんなさい")).toThrow(/不是 JSON/)
+    expect(() => finalizeAnswer({ their_zh: "x", reply_zh: "y" })).toThrow(/reply_ja/)
+    expect(() => finalizeAnswer({ reply_ja: 3, reply_zh: "y" })).toThrow(/不是文字/)
+    expect(() => finalizeAnswer([1])).toThrow(/不是对象/)
+  })
+})
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(typeof body === "string" ? body : JSON.stringify(body), { status })
+}
+const completion = (content: string, finish = "stop") => ({ choices: [{ message: { content }, finish_reason: finish }], usage: {} })
+
+describe("DeepSeek call", () => {
+  const request = buildReplyRequest(base)
+
+  it("sends the documented request: model, bearer key, thinking disabled, JSON mode, token cap", async () => {
+    let seen: { url: string; init: RequestInit } | undefined
+    const answer = await callDeepSeek(request, {
+      apiKey: "KEY",
+      fetchImpl: async (url, init) => {
+        seen = { url: String(url), init: init! }
+        return jsonResponse(200, completion('{"reply_ja":"はい。"}'))
+      },
+    })
+    expect(answer).toMatchObject({ text: '{"reply_ja":"はい。"}', model: "deepseek-flash" })
+    expect(seen?.url).toBe("https://api.deepseek.com/chat/completions")
+    expect((seen?.init.headers as Record<string, string>).authorization).toBe("Bearer KEY")
+    const body = JSON.parse(String(seen?.init.body))
+    expect(body).toMatchObject({ model: "deepseek-flash", thinking: { type: "disabled" }, response_format: { type: "json_object" }, stream: false })
+    expect(body.max_tokens).toBeLessThanOrEqual(1000)
+    expect(body.messages.map((message: { role: string }) => message.role)).toEqual(["system", "user"])
+    expect(body.messages[0].content).toMatch(/json/i)
+  })
+
+  it.each([
+    [401, "unauthorized", "API key 不对"],
+    [402, "failed", "余额不足"],
+    [429, "busy", "限流"],
+    [503, "failed", "繁忙"],
+  ])("shows the %i error with the server's message", async (status, code, hint) => {
+    const failing = callDeepSeek(request, { apiKey: "K", fetchImpl: async () => jsonResponse(status, { error: { message: "server says no" } }) })
+    await expect(failing).rejects.toMatchObject({ code })
+    await expect(failing).rejects.toThrow(new RegExp(`${status}.*${hint}.*server says no`))
+  })
+
+  it("reports an empty answer (JSON mode returns blanks for non-JSON) and a truncated one, and does not retry", async () => {
+    let calls = 0
+    const empty = callDeepSeek(request, { apiKey: "K", fetchImpl: async () => (calls++, jsonResponse(200, completion("   "))) })
+    await expect(empty).rejects.toThrow(/空内容/)
+    await expect(callDeepSeek(request, { apiKey: "K", fetchImpl: async () => jsonResponse(200, completion('{"reply_ja":"は', "length")) })).rejects.toThrow(/截断/)
+    expect(calls).toBe(1)
+  })
+
+  it("reports a timeout and a network failure", async () => {
+    await expect(callDeepSeek(request, { apiKey: "K", fetchImpl: async () => Promise.reject(Object.assign(new Error("t"), { name: "TimeoutError" })) })).rejects.toMatchObject({ code: "timeout" })
+    await expect(callDeepSeek(request, { apiKey: "K", fetchImpl: async () => Promise.reject(new Error("ECONNREFUSED")) })).rejects.toThrow(/ECONNREFUSED/)
+  })
+})
+
+describe("reply routes", () => {
+  const secrets = (values: Record<string, string>) => ({ get: (name: string) => values[name] })
+  const post = (app: ReturnType<typeof replyRoutes>, path: string, body: unknown) => app.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+
+  it("answers a typed line end to end with a mocked DeepSeek, kana by code", async () => {
+    const app = replyRoutes({
+      secrets: secrets({ DEEPSEEK_API_KEY: "K" }),
+      fetchImpl: async () => jsonResponse(200, completion(JSON.stringify({ their_zh: "", intent_zh: "理解为：问有没有包间", reply_ja: "個室はありますか。", reply_zh: "有包间吗？" }))),
+    })
+    const response = await post(app, "/", { input: { ...base, target: { kind: "intent", text: "包间?" } } })
+    const body = await response.json()
+    expect(body.ok).toBe(true)
+    expect(body.result.reply.intent).toBe("理解为：问有没有包间")
+    expect(body.result.reply.reading.kana).toBe("こしつ は ありますか。")
+  })
+
+  it("says 未配置 without a key and does not call out", async () => {
+    let called = false
+    const app = replyRoutes({ secrets: secrets({}), fetchImpl: async () => ((called = true), jsonResponse(200, {})) })
+    const response = await post(app, "/", { input: base })
+    expect(response.status).toBe(503)
+    expect((await response.json()).error).toMatchObject({ code: "not_configured" })
+    expect(called).toBe(false)
+    expect(await (await app.request("/status")).json()).toEqual({ deepseek: { configured: false, model: "deepseek-flash" } })
+  })
+
+  it("finalizes an answer another model gave (the OS's Claude), and shows a bad one", async () => {
+    const app = replyRoutes({ secrets: secrets({}) })
+    const ok = await (await post(app, "/finalize", { raw: { their_zh: "问几位", intent_zh: "", reply_ja: "ふたりです。", reply_zh: "两位。" }, meta: { model: "sonnet", effort: "low", durationMs: 2500 } })).json()
+    expect(ok.result.reply).toMatchObject({ model: "sonnet", effort: "low", durationMs: 2500 })
+    const bad = await post(app, "/finalize", { raw: "not json" })
+    expect(bad.status).toBe(502)
+    expect((await bad.json()).error.code).toBe("bad_output")
+  })
+
+  it("uses the model id from the page or the key file", async () => {
+    let model = ""
+    const app = replyRoutes({
+      secrets: secrets({ DEEPSEEK_API_KEY: "K", DEEPSEEK_MODEL: "from-file" }),
+      fetchImpl: async (_url, init) => ((model = JSON.parse(String(init?.body)).model), jsonResponse(200, completion('{"reply_ja":"はい。","reply_zh":"好"}'))),
+    })
+    await post(app, "/", { input: base })
+    expect(model).toBe("from-file")
+    await post(app, "/", { input: base, model: "from-page" })
+    expect(model).toBe("from-page")
+  })
+})

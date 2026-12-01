@@ -1,0 +1,120 @@
+import { heteronyms } from "../kana/lexicon.ts"
+import type { Difficulty, ReplyInput, ReplyTurn } from "./types.ts"
+
+export type { Difficulty, ReplyInput, ReplyTarget, ReplyTurn } from "./types.ts"
+
+export const DEFAULT_DIFFICULTY: Difficulty = "n5"
+export const DIFFICULTY_LABELS: Record<Difficulty, string> = { n5: "最简单", n4: "简单" }
+
+export const MAX_REPLY_JA_CHARS = 40
+export const LONG_REPLY_KANA_CHARS = 50
+export const HISTORY_TURNS = 6
+const MAX_HISTORY_CHARS = 1800
+const MAX_TOPIC_CHARS = 1200
+const MAX_NOTES = 8
+
+export const REPLY_SCHEMA = {
+  type: "object",
+  properties: {
+    their_zh: { type: "string", description: "对方这句话的中文意思，提炼核心结论；用户自己输入意图时留空字符串" },
+    intent_zh: { type: "string", description: "用户想说的意思，用一句完整的中文表达；对方的话触发的回复时留空字符串" },
+    reply_ja: { type: "string", maxLength: MAX_REPLY_JA_CHARS },
+    reply_zh: { type: "string" },
+    note_zh: { type: "string", description: "可选：一句话提示" },
+  },
+  required: ["their_zh", "intent_zh", "reply_ja", "reply_zh"],
+  additionalProperties: false,
+} as const
+
+const LEVELS: Record<Difficulty, string> = {
+  n5: `难度「最简单」：只用日语能力测试 N5 的词汇和语法。最多 2 句，每句尽量不超过 20 个假名，用普通的「です・ます」；除了固定说法（おねがいします、ありがとうございます、すみません、だいじょうぶです）以外不用敬语；不用条件句、使役、被动；能用「はい／いいえ」回答或一句短问句就不要多说；一次只说一件事。`,
+  n4: `难度「简单」：只用日语能力测试 N4 及以下的词汇和语法。最多 2 句，每句尽量不超过 30 个假名，用「です・ます」；固定说法以外不用复杂敬语；不用使役、被动；一次只说一到两件事。`,
+}
+
+const FEW_SHOT = `例子（输入 → 输出）：
+- 对方说「何名様でしょうか」，主题「预约明天晚上 7 点 2 个人」→ {"their_zh":"问几位","intent_zh":"","reply_ja":"ふたりです。","reply_zh":"两位。","note_zh":""}
+- 对方说「十七時半からでしたら空いております」，主题同上 → {"their_zh":"17:30 以后有位子","intent_zh":"","reply_ja":"じゅうしちじはんでおねがいします。","reply_zh":"17:30 可以，拜托了。","note_zh":"主题里要的是 19:00，对方给的是 17:30，先确认能不能晚一点"}
+- 对方说「ご予約金は1,000円いただいております」→ {"their_zh":"要付 1000 日元预约金","intent_zh":"","reply_ja":"はい、わかりました。","reply_zh":"好的，明白了。","note_zh":""}
+- 对方说「すみません、聞き取れませんでした」→ {"their_zh":"对方没听清","intent_zh":"","reply_ja":"すみません、もういちどおねがいします。","reply_zh":"不好意思，请再说一遍。","note_zh":""}
+- 用户输入「晚10分」，对方刚问「何時にお越しですか」→ {"their_zh":"","intent_zh":"理解为：告诉对方我会晚 10 分钟","reply_ja":"じゅっぷんおくれます。","reply_zh":"我会晚 10 分钟。","note_zh":""}
+- 用户输入「包间?」→ {"their_zh":"","intent_zh":"理解为：问有没有包间","reply_ja":"こしつはありますか。","reply_zh":"有包间吗？","note_zh":""}
+- 用户输入「2人 7点」，主题里有明天 → {"their_zh":"","intent_zh":"理解为：预约明天 19:00，两个人","reply_ja":"あした、しちじにふたりです。","reply_zh":"明天 7 点，两个人。","note_zh":""}
+- 用户输入「多少钱」→ {"their_zh":"","intent_zh":"理解为：问费用是多少","reply_ja":"いくらですか。","reply_zh":"多少钱？","note_zh":""}
+- 用户输入「不要了」→ {"their_zh":"","intent_zh":"理解为：告诉对方不需要了","reply_ja":"だいじょうぶです。","reply_zh":"不用了。","note_zh":""}`
+
+function heteronymList(): string {
+  return [...heteronyms.keys()].join("、")
+}
+
+export function buildSystemPrompt(difficulty: Difficulty = DEFAULT_DIFFICULTY): string {
+  return `你是一个打日语电话时的实时助手。用户是日语初学者（只会读假名），正在给日本的店铺打电话，只想把「本次通话主题」里的事办成。
+你的任务：根据对方刚说的话（或用户用中文敲的很简略的意思），给出用户下一句要说的日语，并让用户看懂对方的话。
+只输出一个 json 对象，不要输出任何别的文字。字段：
+- their_zh：对方这句话的中文意思，提炼核心结论，一句话（用户自己输入意图时留空字符串）。
+- intent_zh：用户想说的意思，补全成一句完整的中文，以「理解为：」开头（对方的话触发的回复时留空字符串）。
+- reply_ja：用户下一句要说的日语，不超过 ${MAX_REPLY_JA_CHARS} 个字符。
+- reply_zh：reply_ja 的中文意思。
+- note_zh：可选，一句话提示（例如「对方在问人数」「对方给的时间和主题不一致」），没有就留空字符串。
+
+规则：
+1. 「本次通话主题」是用户自己写的目标、要问的问题和愿意透露的信息（人数、日期、名字等），是回复的唯一依据。主题和对话里没有的信息（姓名、人数、日期、电话、预算）不要编造；缺信息时说「かくにんします。」或反问对方。
+2. ${LEVELS[difficulty]}
+3. 回复要把通话推向主题的目标：对方问什么就直接回答什么，问完再带出用户要问的事，不要闲聊。
+4. 用户在通话中会用中文敲很简略的关键词（如「晚10分」「2人 7点」「包间?」「多少钱」「不要了」「刷卡?」「名字 李」「再说慢点」）。要结合主题、主题里的事实和最近几轮对话（尤其是对方刚问了什么）补全成用户真正想说的完整意思，写进 intent_zh，再给出日语回复。结尾的问号表示这是要问对方的问题。
+5. 「用户补充的说明」是用户随时加的要求，之后的回复都要遵守。
+6. 读音有歧义的词必须写成平假名，例如：${heteronymList()}。其他你不能百分之百确定读音唯一的汉字词也写成平假名，不用生僻汉字。数字只在时间、金额、人数、个数、日期里用阿拉伯数字（程序会读成对应的假名），其他数字写假名。
+7. reply_ja 是正常的日语书写，词与词之间不要加空格（程序会自己分词、加空格和注音）；不要写读音注释、括号、罗马字。
+
+${FEW_SHOT}`
+}
+
+function clip(text: string, limit: number): string {
+  return text.length > limit ? `${text.slice(0, limit)}…` : text
+}
+
+/** The last turns that fit: older ones are dropped first. */
+export function trimHistory(turns: readonly ReplyTurn[]): ReplyTurn[] {
+  const recent = turns.slice(-HISTORY_TURNS)
+  let budget = MAX_HISTORY_CHARS
+  const kept: ReplyTurn[] = []
+  for (const turn of [...recent].reverse()) {
+    const size = turn.text.length + (turn.replyJa?.length ?? 0)
+    if (kept.length && size > budget) break
+    budget -= size
+    kept.push({ ...turn, text: clip(turn.text, 300), replyJa: turn.replyJa && clip(turn.replyJa, 120) })
+  }
+  return kept.reverse()
+}
+
+export function buildUserPrompt(input: ReplyInput): string {
+  const lines: string[] = []
+  lines.push(`【本次通话主题】\n${input.topic?.trim() ? clip(input.topic.trim(), MAX_TOPIC_CHARS) : "（用户没有写主题）"}`)
+  const keyterms = (input.keyterms ?? []).filter(Boolean)
+  if (keyterms.length) lines.push(`【关键词】${keyterms.join("、")}`)
+  const notes = (input.notes ?? []).filter(Boolean).slice(-MAX_NOTES)
+  if (notes.length) lines.push(`【用户补充的说明】\n${notes.map((note) => `- ${clip(note, 200)}`).join("\n")}`)
+  const history = trimHistory(input.turns)
+  if (history.length) {
+    const rendered = history.map((turn) => {
+      const head = turn.speaker === "other" ? `对方：${turn.text}` : `用户（中文）：${turn.text}`
+      return turn.replyJa ? `${head}\n建议的回复：${turn.replyJa}` : head
+    })
+    lines.push(`【最近的对话】\n${rendered.join("\n")}`)
+  }
+  lines.push(
+    input.target.kind === "other"
+      ? `【现在要处理】对方刚说：「${clip(input.target.text, 400)}」\n请给出用户的回复（intent_zh 留空字符串）。输出 json。`
+      : `【现在要处理】用户想说（中文，可能很简略）：「${clip(input.target.text, 200)}」\n请补全成完整意思写进 intent_zh，并给出日语回复（their_zh 留空字符串）。输出 json。`,
+  )
+  return lines.join("\n\n")
+}
+
+export interface ReplyRequest {
+  system: string
+  prompt: string
+  schema: typeof REPLY_SCHEMA
+}
+
+export function buildReplyRequest(input: ReplyInput): ReplyRequest {
+  return { system: buildSystemPrompt(input.difficulty), prompt: buildUserPrompt(input), schema: REPLY_SCHEMA }
+}
