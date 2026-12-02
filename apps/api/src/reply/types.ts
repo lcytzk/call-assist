@@ -8,8 +8,10 @@ export type ReplyMode = "reply" | "translate"
 /** One earlier turn of the call, for the model's context. */
 export interface ReplyTurn {
   speaker: "other" | "me"
-  /** Japanese for the other party, the user's own Chinese for `me`. */
+  /** Japanese for the other party, the user's own Chinese (or spoken Japanese when `spoken`) for `me`. */
   text: string
+  /** True when `me` came from speech recognition rather than typed Chinese intent. */
+  spoken?: boolean
   /** The Japanese reply that was suggested after this turn. */
   replyJa?: string
 }

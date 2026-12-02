@@ -12,6 +12,10 @@ export interface SttSessionConfig {
   topic?: string
   keyterms: string[]
   translate: boolean
+  speaker?: "other" | "me"
+  /** Input PCM rate pushed to `push()`; 48 kHz is decimated to 16 kHz, 16 kHz is forwarded as-is. */
+  sampleRate?: 48000 | 16000
+  idPrefix?: string
 }
 
 export interface SttSessionDependencies {
@@ -40,6 +44,7 @@ export class SttSession {
   private stream?: SttStream
   private readonly decimator = new Decimator48to16()
   private firstPartialAt?: number
+  private readonly finalReceivedAt = new Map<number, number>()
   private pushedSamples = 0
   private fatal = false
 
@@ -52,13 +57,25 @@ export class SttSession {
     return this.stream?.reconnects ?? 0
   }
 
+  private get speaker(): "other" | "me" {
+    return this.config.speaker ?? "other"
+  }
+
+  private entryId(segmentId: number): string {
+    return `${this.config.idPrefix ?? "s"}${segmentId}`
+  }
+
+  private tagSpeaker<T extends object>(message: T): T & { speaker?: "other" | "me" } {
+    return this.speaker === "me" ? { ...message, speaker: "me" } : message
+  }
+
   get streamMs(): number {
     return (this.pushedSamples * 1000) / STT_SAMPLE_RATE
   }
 
   start(): void {
     const { provider } = this.config
-    if (!provider) return this.deps.send({ type: "stt_status", state: "off" })
+    if (!provider) return this.deps.send(this.tagSpeaker({ type: "stt_status", state: "off" }))
     const start = this.deps.start ?? startProvider
     const stream = start(
       provider,
@@ -68,15 +85,15 @@ export class SttSession {
     )
     if (!stream) {
       const status = providerStatuses(this.deps.secrets).find((candidate) => candidate.id === provider)
-      this.deps.send({ type: "stt_status", provider, state: "unconfigured", message: `未配置：在 .env.local 里填 ${status?.keyName ?? PROVIDERS[provider].keyName}` })
+      this.deps.send(this.tagSpeaker({ type: "stt_status", provider, state: "unconfigured", message: `未配置：在 .env.local 里填 ${status?.keyName ?? PROVIDERS[provider].keyName}` }))
       return
     }
     this.stream = stream
   }
 
-  /** Post-gain 48 kHz mono, the same frames the recording gets. */
-  push(samples48k: Int16Array): void {
-    const samples = this.decimator.push(samples48k)
+  /** Post-gain 48 kHz mono (or 16 kHz when `sampleRate: 16000`), the same timeline the recording gets. */
+  push(samplesIn: Int16Array): void {
+    const samples = this.config.sampleRate === 16000 ? samplesIn : this.decimator.push(samplesIn)
     this.pushedSamples += samples.length
     if (!this.fatal) this.stream?.push(samples)
   }
@@ -108,14 +125,16 @@ export class SttSession {
     switch (event.type) {
       case "partial":
         this.firstPartialAt ??= event.receivedAt
-        this.deps.send({ type: "partial", text: event.text })
+        this.deps.send(this.tagSpeaker({ type: "partial", text: event.text }))
         return
       case "final": {
         const latency = segmentLatency(this.firstPartialAt, event.receivedAt, this.deps.spans())
         this.firstPartialAt = undefined
+        this.finalReceivedAt.set(event.segmentId, event.receivedAt)
+        if (this.finalReceivedAt.size > 100) this.finalReceivedAt.delete(this.finalReceivedAt.keys().next().value!)
         const entry: TranscriptEntry = {
-          id: `s${event.segmentId}`,
-          speaker: "other",
+          id: this.entryId(event.segmentId),
+          speaker: this.speaker,
           source: "stt",
           provider,
           text: event.text,
@@ -130,21 +149,24 @@ export class SttSession {
         return
       }
       case "timing":
-        return this.patch(`s${event.segmentId}`, { startMs: event.startMs, endMs: event.endMs, timing: "provider" })
-      case "translation":
-        return this.patch(`s${event.segmentId}`, { translation: event.text })
+        return this.patch(this.entryId(event.segmentId), { startMs: event.startMs, endMs: event.endMs, timing: "provider" })
+      case "translation": {
+        const finalAt = this.finalReceivedAt.get(event.segmentId)
+        const zhMs = finalAt !== undefined ? Math.max(0, Date.now() - finalAt) : undefined
+        return this.patch(this.entryId(event.segmentId), zhMs !== undefined ? { translation: event.text, zhMs } : { translation: event.text })
+      }
       case "status":
-        return this.deps.send({ type: "stt_status", provider, state: event.state, message: event.reason, reconnects: this.reconnects })
+        return this.deps.send(this.tagSpeaker({ type: "stt_status", provider, state: event.state, message: event.reason, reconnects: this.reconnects }))
       case "reconnect":
-        return this.deps.send({ type: "stt_status", provider, state: "reconnecting", message: event.reason, reconnects: event.count })
+        return this.deps.send(this.tagSpeaker({ type: "stt_status", provider, state: "reconnecting", message: event.reason, reconnects: event.count }))
       case "notice":
         return this.deps.send({ type: "log", line: event.message })
       case "error":
         if (event.fatal) {
           this.fatal = true
-          this.deps.send({ type: "stt_status", provider, state: "error", message: event.message })
+          this.deps.send(this.tagSpeaker({ type: "stt_status", provider, state: "error", message: event.message }))
         }
-        return this.deps.send({ type: "stt_error", message: event.message, fatal: event.fatal })
+        return this.deps.send(this.tagSpeaker({ type: "stt_error", message: event.message, fatal: event.fatal }))
     }
   }
 

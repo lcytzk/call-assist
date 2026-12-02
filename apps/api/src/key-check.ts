@@ -4,13 +4,13 @@ import { QWEN_MODEL, qwenSessionConfig } from "./stt/qwen.ts"
 import { LIVETRANSLATE_MODEL, livetranslateSessionConfig } from "./stt/qwen-livetranslate.ts"
 
 /** One model of a key that serves several, since an account can be blocked for one and fine for another. */
-export type ModelCheck = { ok: true; detail: string } | { ok: false; reason: string; short: string }
+export type ModelCheck = { ok: true; detail: string; latencyMs?: number } | { ok: false; reason: string; short: string }
 
 export type KeyCheckResult =
-  | { ok: true; detail: string; region?: DashscopeRegion; models?: Record<string, ModelCheck> }
+  | { ok: true; detail: string; region?: DashscopeRegion; latencyMs?: number; models?: Record<string, ModelCheck> }
   | { ok: false; reason: string; configured: boolean; models?: Record<string, ModelCheck> }
 
-export type RealtimeProbe = { kind: "ready" } | ({ kind: "refused" } & DashscopeErrorDetail) | { kind: "rejected"; status: number; body: string } | { kind: "failed"; message: string }
+export type RealtimeProbe = { kind: "ready"; latencyMs?: number } | ({ kind: "refused" } & DashscopeErrorDetail) | { kind: "rejected"; status: number; body: string } | { kind: "failed"; message: string }
 
 export interface KeyCheckDeps {
   fetch: typeof fetch
@@ -49,10 +49,14 @@ type DashscopeModel = (typeof DASHSCOPE_MODELS)[number]
 const probeModel = (deps: KeyCheckDeps, apiKey: string, region: DashscopeRegion, { model, session }: DashscopeModel) =>
   deps.probeRealtime(`${DASHSCOPE_REGIONS[region].url}?model=${model}`, apiKey, deps.timeoutMs, { type: "session.update", session })
 
+function formatLatency(latencyMs: number | undefined): string {
+  return latencyMs !== undefined ? ` · ${latencyMs} ms` : ""
+}
+
 function modelResult(probe: RealtimeProbe, region: DashscopeRegion): ModelCheck {
   switch (probe.kind) {
     case "ready":
-      return { ok: true, detail: `可用 · ${DASHSCOPE_REGIONS[region].label}` }
+      return { ok: true, detail: `可用 · ${DASHSCOPE_REGIONS[region].label}${formatLatency(probe.latencyMs)}`, latencyMs: probe.latencyMs }
     case "refused": {
       const { text, short } = classifyDashscopeError(probe)
       return { ok: false, reason: text, short }
@@ -87,9 +91,11 @@ async function checkDashscope(apiKey: string, deps: KeyCheckDeps): Promise<KeyCh
 function summarizeModels(region: DashscopeRegion, models: Record<string, ModelCheck>): KeyCheckResult {
   const checks = DASHSCOPE_MODELS.map((model) => ({ name: model.name, check: models[model.id] }))
   const usable = checks.some(({ check }) => check.ok)
-  if (checks.every(({ check }) => check.ok)) return { ok: true, detail: `可用 · ${DASHSCOPE_REGIONS[region].label}`, region, models }
+  const latencies = checks.map(({ check }) => (check.ok ? check.latencyMs : undefined)).filter((ms): ms is number => ms !== undefined)
+  const latencyMs = latencies.length > 0 ? Math.round(latencies.reduce((sum, ms) => sum + ms, 0) / latencies.length) : undefined
+  if (checks.every(({ check }) => check.ok)) return { ok: true, detail: `可用 · ${DASHSCOPE_REGIONS[region].label}${formatLatency(latencyMs)}`, region, latencyMs, models }
   const line = checks.map(({ name, check }) => `${name} ${check.ok ? "可用" : check.short}`).join(" · ")
-  return usable ? { ok: true, detail: `${line} · ${DASHSCOPE_REGIONS[region].label}`, region, models } : { ok: false, reason: line, configured: true, models }
+  return usable ? { ok: true, detail: `${line} · ${DASHSCOPE_REGIONS[region].label}${formatLatency(latencyMs)}`, region, latencyMs, models } : { ok: false, reason: line, configured: true, models }
 }
 
 async function checkDeepseek(apiKey: string, deps: KeyCheckDeps): Promise<KeyCheckResult> {
@@ -101,7 +107,7 @@ async function checkDeepseek(apiKey: string, deps: KeyCheckDeps): Promise<KeyChe
   const body = outcome.json as { is_available?: boolean; balance_infos?: { currency?: string; total_balance?: string }[] } | undefined
   const amount = formatBalances(body?.balance_infos ?? [])
   if (body?.is_available === false) return failure(`余额不足${amount ? `（${amount}）` : ""}`)
-  return { ok: true, detail: amount ? `可用 · 余额 ${amount}` : "可用" }
+  return { ok: true, detail: `${amount ? `可用 · 余额 ${amount}` : "可用"}${formatLatency(outcome.latencyMs)}`, latencyMs: outcome.latencyMs }
 }
 
 /** DeepSeek lists one entry per currency in no fixed order, and most accounts hold only one of them. */
@@ -114,12 +120,12 @@ function formatBalances(infos: { currency?: string; total_balance?: string }[]):
 async function checkElevenLabs(apiKey: string, deps: KeyCheckDeps): Promise<KeyCheckResult> {
   const outcome = await request(deps, "https://api.elevenlabs.io/v1/user", { "xi-api-key": apiKey })
   if (outcome.kind === "failed") return failure(outcome.message)
-  if (outcome.status === 200) return { ok: true, detail: "可用" }
+  if (outcome.status === 200) return { ok: true, detail: `可用${formatLatency(outcome.latencyMs)}`, latencyMs: outcome.latencyMs }
   const status = elevenLabsStatus(outcome.json)
   if (status === "invalid_api_key") return failure("key 无效")
   if (status === "quota_exceeded") return failure(`额度用完（quota_exceeded）${providerMessage(outcome.body)}`)
   if ((outcome.status === 401 || outcome.status === 403) && /missing_permissions?/.test(outcome.body)) {
-    return { ok: true, detail: "key 有效（无读取账户权限，识别权限以实际使用为准）" }
+    return { ok: true, detail: `key 有效（无读取账户权限，识别权限以实际使用为准）${formatLatency(outcome.latencyMs)}`, latencyMs: outcome.latencyMs }
   }
   return failure(`ElevenLabs 返回 HTTP ${outcome.status}${providerMessage(outcome.body)}`)
 }
@@ -127,19 +133,20 @@ async function checkElevenLabs(apiKey: string, deps: KeyCheckDeps): Promise<KeyC
 async function checkSoniox(apiKey: string, deps: KeyCheckDeps): Promise<KeyCheckResult> {
   const outcome = await request(deps, "https://api.soniox.com/v1/models", { Authorization: `Bearer ${apiKey}` })
   if (outcome.kind === "failed") return failure(outcome.message)
-  if (outcome.status === 200) return { ok: true, detail: "可用" }
+  if (outcome.status === 200) return { ok: true, detail: `可用${formatLatency(outcome.latencyMs)}`, latencyMs: outcome.latencyMs }
   if (outcome.status === 401) return failure("key 无效")
   if (outcome.status === 402) return failure(`余额或预算用完（${sonioxErrorType(outcome.json) ?? "HTTP 402"}）${providerMessage(outcome.body)}`)
   return failure(`Soniox 返回 HTTP ${outcome.status}${providerMessage(outcome.body)}`)
 }
 
-type RequestOutcome = { kind: "response"; status: number; body: string; json: unknown } | { kind: "failed"; message: string }
+type RequestOutcome = { kind: "response"; status: number; body: string; json: unknown; latencyMs: number } | { kind: "failed"; message: string }
 
 async function request(deps: KeyCheckDeps, url: string, headers: Record<string, string>): Promise<RequestOutcome> {
+  const startedAt = Date.now()
   try {
     const response = await deps.fetch(url, { headers, signal: AbortSignal.timeout(deps.timeoutMs) })
     const body = (await response.text()).slice(0, 2000)
-    return { kind: "response", status: response.status, body, json: parseJson(body) }
+    return { kind: "response", status: response.status, body, json: parseJson(body), latencyMs: Math.max(0, Date.now() - startedAt) }
   } catch (error) {
     return { kind: "failed", message: unreachable(new URL(url).host, errorText(error)) }
   }
@@ -195,6 +202,8 @@ const SILENCE_100_MS_BASE64 = Buffer.alloc(3200).toString("base64")
  */
 export function probeRealtime(url: string, apiKey: string, timeoutMs: number, sessionUpdate: object, acceptanceWindowMs = ACCEPTANCE_WINDOW_MS): Promise<RealtimeProbe> {
   return new Promise((resolve) => {
+    const startedAt = Date.now()
+    let latencyMs: number | undefined
     let ws: WebSocket | undefined
     let timer = setTimeout(() => settle({ kind: "failed", message: "超时" }), timeoutMs)
     const settle = (probe: RealtimeProbe) => {
@@ -212,10 +221,11 @@ export function probeRealtime(url: string, apiKey: string, timeoutMs: number, se
     }
     const socket = ws
     const startSilentSession = () => {
+      latencyMs = Math.max(0, Date.now() - startedAt)
       clearTimeout(timer)
       socket.send(JSON.stringify(sessionUpdate))
       socket.send(JSON.stringify({ type: "input_audio_buffer.append", audio: SILENCE_100_MS_BASE64 }))
-      timer = setTimeout(() => settle({ kind: "ready" }), acceptanceWindowMs)
+      timer = setTimeout(() => settle({ kind: "ready", latencyMs }), acceptanceWindowMs)
     }
     socket.on("message", (data) => {
       const frame = parseJson(data.toString())

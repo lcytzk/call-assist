@@ -4,7 +4,7 @@ import { checkSecret, type ModelCheckResponse } from "./secrets-client"
 type ModelChecks = Record<string, ModelCheckResponse>
 export type KeyCheckState =
   | { status: "checking" }
-  | { status: "ok"; detail: string; models?: ModelChecks }
+  | { status: "ok"; detail: string; latencyMs?: number; models?: ModelChecks }
   | { status: "failed"; reason: string; short?: string; models?: ModelChecks }
 export type KeyChecks = Readonly<Record<string, KeyCheckState | undefined>>
 
@@ -22,7 +22,7 @@ export async function runKeyCheck(name: string): Promise<void> {
   setCheck(name, { status: "checking" })
   try {
     const result = await checkSecret(name)
-    setCheck(name, result.ok ? { status: "ok", detail: result.detail, models: result.models } : { status: "failed", reason: result.reason, models: result.models })
+    setCheck(name, result.ok ? { status: "ok", detail: result.detail, latencyMs: result.latencyMs, models: result.models } : { status: "failed", reason: result.reason, models: result.models })
   } catch (caught) {
     setCheck(name, { status: "failed", reason: `检测失败：${caught instanceof Error ? caught.message : String(caught)}` })
   }
@@ -32,7 +32,7 @@ export async function runKeyCheck(name: string): Promise<void> {
 export function checkOfModel(check: KeyCheckState | undefined, modelId: string | undefined): KeyCheckState | undefined {
   const model = modelId && check && check.status !== "checking" ? check.models?.[modelId] : undefined
   if (!model) return check
-  return model.ok ? { status: "ok", detail: model.detail } : { status: "failed", reason: model.reason, short: model.short }
+  return model.ok ? { status: "ok", detail: model.detail, latencyMs: model.latencyMs } : { status: "failed", reason: model.reason, short: model.short }
 }
 
 const subscribe = (listener: () => void) => {

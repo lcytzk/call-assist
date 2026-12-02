@@ -176,7 +176,12 @@ function handleStream(ws: import("ws").WebSocket, url: URL): void {
     record: url.searchParams.get("record") === "1",
     config: parseBeginConfig(url.searchParams.get("config") ?? "{}"),
   })
-  ws.on("message", (raw: RawData) => {
+  ws.on("message", (raw: RawData, isBinary: boolean) => {
+    if (isBinary) {
+      const buf = Buffer.isBuffer(raw) ? raw : Array.isArray(raw) ? Buffer.concat(raw) : Buffer.from(raw)
+      void linkReady.then((link) => link.pushMicPcm(buf))
+      return
+    }
     const text = raw.toString()
     void linkReady.then((link) => {
       if (text === "begin") link.begin()

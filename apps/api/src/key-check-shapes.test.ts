@@ -29,7 +29,7 @@ describe("key check against each provider's documented answers", () => {
   describe("deepseek", () => {
     it("balance 200 with money is usable", async () => {
       const result = await checkKey("DEEPSEEK_API_KEY", "KEY", httpDeps(respondWith(200, { is_available: true, balance_infos: [{ currency: "CNY", total_balance: "8.80" }] })))
-      expect(result).toEqual({ ok: true, detail: "可用 · 余额 ¥8.80" })
+      expect(result).toMatchObject({ ok: true, detail: expect.stringMatching(/^可用 · 余额 ¥8\.80 · \d+ ms$/), latencyMs: expect.any(Number) })
     })
 
     it.each(DEEPSEEK_FAILURES)("$name", async ({ status, body, keyCheck }) => {

@@ -73,10 +73,10 @@ describe("SttSession", () => {
   it("applies later timing and translation to the entry and tells the page", () => {
     const { session, sent, emit } = setup()
     session.start()
-    emit({ type: "final", segmentId: 1, text: "はい", startMs: 0, endMs: 100, timing: "estimated", receivedAt: 1 })
+    emit({ type: "final", segmentId: 1, text: "はい", startMs: 0, endMs: 100, timing: "estimated", receivedAt: Date.now() - 250 })
     emit({ type: "timing", segmentId: 1, startMs: 300, endMs: 800 })
     emit({ type: "translation", segmentId: 1, text: "好的" })
-    expect(session.entries[0]).toMatchObject({ startMs: 300, endMs: 800, timing: "provider", translation: "好的" })
+    expect(session.entries[0]).toMatchObject({ startMs: 300, endMs: 800, timing: "provider", translation: "好的", zhMs: expect.any(Number) })
     expect(sent.filter((message) => message.type === "entry_update")).toHaveLength(2)
   })
 

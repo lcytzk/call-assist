@@ -105,10 +105,11 @@ export function KeyRow({ keyName, configured, check, onSaved }: KeyRowProps) {
 
 function CheckStatus({ check, onRecheck }: { check: KeyCheckState; onRecheck: () => void }) {
   const checking = check.status === "checking"
+  const slow = check.status === "ok" && check.latencyMs !== undefined && check.latencyMs >= 1000
   return (
     <span role="status" className="flex min-w-0 items-center gap-1 text-xs">
       {checking && <span className="text-muted-foreground">检测中…</span>}
-      {check.status === "ok" && <span className="text-emerald-600 dark:text-emerald-400">{check.detail}</span>}
+      {check.status === "ok" && <span className={slow ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400"}>{check.detail}</span>}
       {check.status === "failed" && <span className="text-destructive">{check.reason}</span>}
       <Button type="button" variant="ghost" size="icon-xs" aria-label="重新检测" disabled={checking} onClick={onRecheck}>
         <RefreshCw className={checking ? "animate-spin" : undefined} aria-hidden />

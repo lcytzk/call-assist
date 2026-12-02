@@ -159,12 +159,13 @@ export type ServerMessage =
   | { type: "recorded"; session: SessionSummary }
   | {
       type: "stt_status"
+      speaker?: "other" | "me"
       provider?: ProviderId
       state: "off" | "unconfigured" | "connecting" | "live" | "reconnecting" | "closed" | "error"
       message?: string
       reconnects?: number
     }
-  | { type: "stt_error"; message: string; fatal: boolean }
-  | { type: "partial"; text: string }
+  | { type: "stt_error"; speaker?: "other" | "me"; message: string; fatal: boolean }
+  | { type: "partial"; speaker?: "other" | "me"; text: string }
   | { type: "final"; entry: TranscriptEntry }
   | { type: "entry_update"; id: string; patch: Partial<TranscriptEntry> }

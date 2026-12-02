@@ -72,17 +72,24 @@ describe("DashScope with two models", () => {
     expect(sent[0]).toMatchObject({ type: "session.update", session: { output_modalities: ["text"], translation: { language: "zh" } } })
     expect(sent[1]).toMatchObject({ type: "session.update", session: { input_audio_transcription: { language: "ja" } } })
   })
+  it("includes measured latency in the summary detail", async () => {
+    const result = await checkKey("DASHSCOPE_API_KEY", "k", deps({ probeRealtime: async () => ({ kind: "ready", latencyMs: 240 }) }))
+    expect(result).toMatchObject({ ok: true, detail: "可用 · 国际（新加坡） · 240 ms", latencyMs: 240, region: "intl" })
+  })
 })
 
 describe("DeepSeek", () => {
   it("shows the balance with its currency", async () => {
     const result = await checkKey("DEEPSEEK_API_KEY", "k", withFetch(reply(200, { is_available: true, balance_infos: [{ currency: "CNY", total_balance: "12.34" }] })))
-    expect(result).toEqual({ ok: true, detail: "可用 · 余额 ¥12.34" })
+    expect(result).toMatchObject({ ok: true, detail: expect.stringMatching(/^可用 · 余额 ¥12\.34 · \d+ ms$/), latencyMs: expect.any(Number) })
   })
 
   it("lists only the currencies that hold money, whatever order they come in", async () => {
     const infos = [{ currency: "USD", total_balance: "0.00" }, { currency: "CNY", total_balance: "9.90" }]
-    expect(await checkKey("DEEPSEEK_API_KEY", "k", withFetch(reply(200, { is_available: true, balance_infos: infos })))).toEqual({ ok: true, detail: "可用 · 余额 ¥9.90" })
+    expect(await checkKey("DEEPSEEK_API_KEY", "k", withFetch(reply(200, { is_available: true, balance_infos: infos })))).toMatchObject({
+      ok: true,
+      detail: expect.stringMatching(/^可用 · 余额 ¥9\.90 · \d+ ms$/),
+    })
   })
 
   it("says so when the balance is used up", async () => {
@@ -99,13 +106,17 @@ describe("ElevenLabs", () => {
   const detail = (status: string, message: string) => ({ detail: { type: "authentication_error", code: "unauthorized", message, status } })
 
   it("200 is fine", async () => {
-    expect(await checkKey("ELEVENLABS_API_KEY", "k", withFetch(reply(200, { xi_api_key: "x" })))).toEqual({ ok: true, detail: "可用" })
+    expect(await checkKey("ELEVENLABS_API_KEY", "k", withFetch(reply(200, { xi_api_key: "x" })))).toMatchObject({
+      ok: true,
+      detail: expect.stringMatching(/^可用 · \d+ ms$/),
+      latencyMs: expect.any(Number),
+    })
   })
 
   it("tells an invalid key from one that only lacks the account permission", async () => {
     expect(await checkKey("ELEVENLABS_API_KEY", "k", withFetch(reply(401, detail("invalid_api_key", "Invalid API key"))))).toMatchObject({ ok: false, reason: "key 无效" })
     const limited = await checkKey("ELEVENLABS_API_KEY", "k", withFetch(reply(401, detail("missing_permissions", "The API key you used is missing the permission user_read."))))
-    expect(limited).toEqual({ ok: true, detail: "key 有效（无读取账户权限，识别权限以实际使用为准）" })
+    expect(limited).toMatchObject({ ok: true, detail: expect.stringMatching(/^key 有效（无读取账户权限，识别权限以实际使用为准） · \d+ ms$/), latencyMs: expect.any(Number) })
   })
 
   it("shows the provider's message when the answer is not recognised", async () => {
@@ -116,7 +127,11 @@ describe("ElevenLabs", () => {
 
 describe("Soniox", () => {
   it("200 is fine, 401 is an invalid key", async () => {
-    expect(await checkKey("SONIOX_API_KEY", "k", withFetch(reply(200, { models: [] })))).toEqual({ ok: true, detail: "可用" })
+    expect(await checkKey("SONIOX_API_KEY", "k", withFetch(reply(200, { models: [] })))).toMatchObject({
+      ok: true,
+      detail: expect.stringMatching(/^可用 · \d+ ms$/),
+      latencyMs: expect.any(Number),
+    })
     expect(await checkKey("SONIOX_API_KEY", "k", withFetch(reply(401, { status_code: 401 })))).toMatchObject({ ok: false, reason: "key 无效" })
   })
 })
@@ -161,7 +176,10 @@ describe("probeRealtime against a local server", () => {
 
   it("plays a short silent session before calling the key usable", async () => {
     const local = await server((accept) => accept())
-    expect(await probeRealtime(local.url, "k", 2000, { type: "session.update", session: { input_audio_format: "pcm" } }, 100)).toEqual({ kind: "ready" })
+    expect(await probeRealtime(local.url, "k", 2000, { type: "session.update", session: { input_audio_format: "pcm" } }, 100)).toEqual({
+      kind: "ready",
+      latencyMs: expect.any(Number),
+    })
     expect(local.sent.map((message) => JSON.parse(message).type)).toEqual(["session.update", "input_audio_buffer.append"])
     expect(JSON.parse(local.sent[0]).session).toEqual({ input_audio_format: "pcm" })
     expect(Buffer.from(JSON.parse(local.sent[1]).audio, "base64")).toHaveLength(3200)

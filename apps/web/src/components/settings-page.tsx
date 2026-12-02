@@ -49,7 +49,14 @@ interface Option<Id extends string> {
   summary: string
   tag?: string
   /** One short line about the option's current state, e.g. its key check. */
-  status?: { text: string; ok: boolean }
+  status?: { text: string; tone: "ok" | "slow" | "bad" | "muted" }
+}
+
+const STATUS_TONE: Record<NonNullable<Option<string>["status"]>["tone"], string> = {
+  ok: "text-xs text-emerald-600 dark:text-emerald-400",
+  slow: "text-xs text-amber-600 dark:text-amber-400",
+  bad: "text-xs text-destructive",
+  muted: "text-xs text-muted-foreground",
 }
 
 function OptionCards<Id extends string>({
@@ -87,7 +94,7 @@ function OptionCards<Id extends string>({
               {option.tag && <Badge variant="secondary">{option.tag}</Badge>}
             </span>
             <span className="text-xs text-muted-foreground">{option.summary}</span>
-            {option.status && <span className={option.status.ok ? "text-xs text-emerald-600 dark:text-emerald-400" : "text-xs text-destructive"}>{option.status.text}</span>}
+            {option.status && <span className={STATUS_TONE[option.status.tone]}>{option.status.text}</span>}
           </span>
         </label>
       ))}
@@ -99,7 +106,8 @@ export function SettingsPage(props: SettingsPageProps) {
   const recognizer = recognizerById(props.recognizer)
   const replyIsDeepseek = props.replyProvider === "deepseek"
   const use = modelUse(props)
-  const configuredKeys = [recognizer.keyName, ...(use !== "none" && replyIsDeepseek ? [DEEPSEEK_KEY] : [])].filter((keyName) => props.configured?.[keyName]).join(",")
+  const recognizerKeys = [...new Set(RECOGNIZERS.map((option) => option.keyName))]
+  const configuredKeys = [...recognizerKeys, ...(use !== "none" && replyIsDeepseek ? [DEEPSEEK_KEY] : [])].filter((keyName) => props.configured?.[keyName]).join(",")
 
   const recognizerOptions = RECOGNIZERS.map((option) => ({ ...option, status: cardStatus(option.keyName, option.modelId, props) }))
   const recognizerCheck = checkOfModel(props.keyChecks[recognizer.keyName], recognizer.modelId)
@@ -210,8 +218,12 @@ export function SettingsPage(props: SettingsPageProps) {
 function cardStatus(keyName: string, modelId: string | undefined, { configured, keyChecks }: SettingsPageProps): Option<string>["status"] {
   if (!configured?.[keyName]) return undefined
   const check = checkOfModel(keyChecks[keyName], modelId)
-  if (check?.status === "ok") return { text: "可用", ok: true }
-  if (check?.status === "failed") return { text: check.short ?? check.reason, ok: false }
+  if (check?.status === "checking") return { text: "检测中…", tone: "muted" }
+  if (check?.status === "ok") {
+    const text = check.latencyMs !== undefined ? `可用 · ${check.latencyMs} ms` : "可用"
+    return { text, tone: check.latencyMs !== undefined && check.latencyMs >= 1000 ? "slow" : "ok" }
+  }
+  if (check?.status === "failed") return { text: check.short ?? check.reason, tone: "bad" }
   return undefined
 }
 

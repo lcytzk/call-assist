@@ -114,7 +114,7 @@ export function buildUserPrompt(input: ReplyInput): string {
   const history = trimHistory(input.turns)
   if (history.length) {
     const rendered = history.map((turn) => {
-      const head = turn.speaker === "other" ? `对方：${turn.text}` : `用户（中文）：${turn.text}`
+      const head = turn.speaker === "other" ? `对方：${turn.text}` : turn.spoken ? `用户（刚才说）：${turn.text}` : `用户（中文）：${turn.text}`
       return turn.replyJa ? `${head}\n建议的回复：${turn.replyJa}` : head
     })
     lines.push(`【最近的对话】\n${rendered.join("\n")}`)

@@ -50,6 +50,7 @@ export interface BeginConfig {
   keyterms?: string[]
   provider?: string
   translate?: boolean
+  mic?: boolean
 }
 
 export function parseBeginConfig(text: string): BeginConfig {
@@ -86,6 +87,7 @@ export class CaptureLink {
   private readonly speech = new SpeechTracker(FRAME_SECONDS * 1000)
   private recorder?: SessionRecorder
   private stt?: SttSession
+  private micStt?: SttSession
   private firstStreamingAt?: number
   private totalBytes = 0
   private bytesThisSecond = 0
@@ -179,6 +181,20 @@ export class CaptureLink {
       start: this.dependencies.startProvider,
     })
     this.stt.start()
+    if (config.mic && stt.provider) {
+      this.micStt = new SttSession(
+        { ...stt, speaker: "me", sampleRate: 16000, idPrefix: "me" },
+        {
+          secrets: this.dependencies.secrets,
+          send: (message) => {
+            if (!this.ended) this.sink.sendJson(message)
+          },
+          spans: () => [],
+          start: this.dependencies.startProvider,
+        },
+      )
+      this.micStt.start()
+    }
     this.totalBytes = this.bytesThisSecond = this.stalls = this.droppedFrames = this.reconnects = 0
     this.lastFrameAt = 0
     this.levels.take()
@@ -199,20 +215,33 @@ export class CaptureLink {
 
   private async stopStt(): Promise<TranscriptEntry[]> {
     const stt = this.stt
+    const micStt = this.micStt
     this.stt = undefined
-    if (!stt) return []
-    const entries = await stt.stop()
-    this.sink.sendJson({ type: "stt_status", provider: stt.config.provider, state: "off" })
-    return entries
+    this.micStt = undefined
+    const [otherEntries, meEntries] = await Promise.all([stt ? stt.stop() : Promise.resolve([]), micStt ? micStt.stop() : Promise.resolve([])])
+    if (stt) this.sink.sendJson({ type: "stt_status", provider: stt.config.provider, state: "off" })
+    if (micStt) this.sink.sendJson({ type: "stt_status", speaker: "me", provider: micStt.config.provider, state: "off" })
+    return [...otherEntries, ...meEntries].sort((a, b) => a.startMs - b.startMs)
   }
 
   setTopic(topic: string): void {
     this.recorder?.updateTopic(topic)
   }
 
+  /** Receives 16 kHz mono s16le PCM from the browser microphone when dual-stream recognition is on. */
+  pushMicPcm(pcm16k: Buffer): void {
+    if (!this.recorder || this.ended || !this.micStt) return
+    const count = Math.floor(pcm16k.byteLength / 2)
+    if (!count) return
+    const samples = new Int16Array(count)
+    for (let i = 0; i < count; i++) samples[i] = pcm16k.readInt16LE(i * 2)
+    this.micStt.push(samples)
+  }
+
   /** The page's own turns and the model's answers join the transcript here. */
   upsertEntry(patch: Partial<TranscriptEntry> & { id: string }): void {
-    this.stt?.upsert(patch)
+    if (patch.id.startsWith("me") && this.micStt) this.micStt.upsert(patch)
+    else this.stt?.upsert(patch)
   }
 
   private forward(samples: Int16Array): void {
@@ -297,9 +326,11 @@ export class CaptureLink {
     clearInterval(this.statsTimer)
     clearInterval(this.levelsTimer)
     this.capture?.stopNow()
-    const transcript = this.stt?.entries
+    const transcript = [...(this.stt?.entries ?? []), ...(this.micStt?.entries ?? [])].sort((a, b) => a.startMs - b.startMs)
     this.stt?.abort()
+    this.micStt?.abort()
     this.stt = undefined
+    this.micStt = undefined
     this.recorder?.finishNow({ reconnects: this.reconnects, error: this.lastError, transcript })
     this.recorder = undefined
   }

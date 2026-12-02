@@ -13,8 +13,8 @@ export interface SegmentLatency {
   finalMs?: number
 }
 
-const MAX_PARTIAL_AFTER_END_MS = 3000
-const MAX_FINAL_AFTER_END_MS = 15000
+const MAX_PARTIAL_AFTER_END_MS = 10_000
+const MAX_FINAL_AFTER_END_MS = 30_000
 
 /**
  * 出字: the first partial against the onset of the speech it belongs to (the latest onset that is

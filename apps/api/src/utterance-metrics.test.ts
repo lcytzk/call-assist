@@ -16,7 +16,7 @@ describe("segmentLatency", () => {
   })
 
   it("ignores a partial that came long after the speech it would belong to", () => {
-    expect(segmentLatency(9000, 9100, [spans[0]]).firstPartialMs).toBeUndefined()
+    expect(segmentLatency(15_000, 15_100, [spans[0]]).firstPartialMs).toBeUndefined()
   })
 })
 

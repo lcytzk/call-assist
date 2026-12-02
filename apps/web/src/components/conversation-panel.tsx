@@ -4,7 +4,7 @@ import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
 import { ArrowDown, CornerDownLeft, Loader2, RefreshCw, TriangleAlert } from "lucide-react"
 import { type ReactNode, useEffect, useRef, useState } from "react"
-import { ReadingLine, RubyLine } from "@/components/reading-line"
+import { RubyLine } from "@/components/reading-line"
 import { type Conversation, type ConversationSnapshot, currentReplyEntry, type SttStatus } from "@/lib/conversation"
 import { formatEntryTime, formatSeconds } from "@/lib/format"
 
@@ -51,14 +51,30 @@ const TONE: Record<string, string> = {
   bad: "bg-destructive/15 text-destructive",
 }
 
-function Metrics({ entry }: { entry: TranscriptEntry }) {
-  const parts = [
-    entry.firstPartialMs !== undefined && `出字 ${formatSeconds(entry.firstPartialMs)}`,
-    entry.finalMs !== undefined && `定稿 ${formatSeconds(entry.finalMs)}`,
-    entry.zhMs !== undefined && `翻译 ${formatSeconds(entry.zhMs)}`,
-    entry.replyMs !== undefined && `回复 ${formatSeconds(entry.replyMs)}`,
-  ].filter(Boolean)
-  return parts.length ? <span className="tabular-nums">{parts.join(" · ")}</span> : null
+function latencyTone(ms: number): string | undefined {
+  if (ms >= 4000) return "font-medium text-destructive"
+  if (ms >= 2000) return "font-medium text-amber-600 dark:text-amber-400"
+  return undefined
+}
+
+function Metrics({ entry, prefix }: { entry: TranscriptEntry; prefix?: string }) {
+  const items: { label: string; ms: number }[] = []
+  if (entry.firstPartialMs !== undefined) items.push({ label: "出字", ms: entry.firstPartialMs })
+  if (entry.finalMs !== undefined) items.push({ label: "定稿", ms: entry.finalMs })
+  if (entry.zhMs !== undefined) items.push({ label: "翻译", ms: entry.zhMs })
+  if (entry.replyMs !== undefined) items.push({ label: "回复", ms: entry.replyMs })
+  if (!items.length) return null
+  return (
+    <span className="tabular-nums">
+      {prefix}
+      {items.map((item, index) => (
+        <span key={item.label} className={latencyTone(item.ms)}>
+          {index > 0 ? " · " : ""}
+          {item.label} {formatSeconds(item.ms)}
+        </span>
+      ))}
+    </span>
+  )
 }
 
 function ChineseSlot({ entry, pending, featured }: { entry: TranscriptEntry; pending: boolean; featured: boolean }) {
@@ -88,10 +104,9 @@ function OtherEntry({ entry, pending, featured }: { entry: TranscriptEntry; pend
         <span className="flex-1" />
         <Metrics entry={entry} />
       </div>
-      <p className="text-sm text-muted-foreground" lang="ja">
+      <p className={cn("leading-relaxed break-words", featured ? "text-xl font-semibold lg:text-2xl" : "text-base font-medium")} lang="ja">
         {entry.text}
       </p>
-      <ReadingLine reading={entry.reading} className={featured ? "text-3xl font-semibold lg:text-4xl" : "text-xl font-medium"} />
       <ChineseSlot entry={entry} pending={pending} featured={featured} />
       {entry.replyError && <p className="text-xs break-words text-destructive">模型调用失败：{entry.replyError}</p>}
     </li>
@@ -108,7 +123,7 @@ function MineEntry({ entry }: { entry: TranscriptEntry }) {
         <Metrics entry={entry} />
       </div>
       <p>{entry.text}</p>
-      {entry.reply && <p className="text-xs text-muted-foreground">{entry.reply.reading.kana}</p>}
+      {entry.reply && <RubyLine reading={entry.reply.reading} className="text-xs text-muted-foreground" />}
       {entry.replyError && <p className="text-xs break-words text-destructive">模型调用失败：{entry.replyError}</p>}
     </li>
   )
@@ -203,8 +218,7 @@ function ReplyPanel({ snapshot, conversation, suggestReply }: ReplyPanelProps) {
         ) : reply ? (
           <>
             {reply.intent && <p className="text-sm text-primary">{reply.intent}</p>}
-            <ReadingLine reading={reply.reading} className="text-2xl font-semibold lg:text-4xl" />
-            <RubyLine reading={reply.reading} className="text-base text-muted-foreground max-lg:order-last" />
+            <RubyLine reading={reply.reading} className="text-2xl font-semibold lg:text-4xl" />
             <p className="text-base">{reply.zh}</p>
             {reply.note && <p className="text-sm text-amber-700 dark:text-amber-400">{reply.note}</p>}
             {reply.long && (
@@ -265,6 +279,9 @@ export function ConversationPanel({ snapshot, conversation, suggestReply, manual
   const mineRef = useRef<HTMLInputElement>(null)
   const label = sttLabel(snapshot.stt)
   const latestOtherId = snapshot.entries.findLast((entry) => entry.speaker === "other")?.id
+  const latestTimed = snapshot.entries.findLast(
+    (entry) => entry.source === "stt" && (entry.firstPartialMs !== undefined || entry.finalMs !== undefined || entry.zhMs !== undefined),
+  )
 
   useEffect(() => {
     const list = listRef.current
@@ -316,6 +333,11 @@ export function ConversationPanel({ snapshot, conversation, suggestReply, manual
           </span>
         )}
         {snapshot.stt.state === "unconfigured" && snapshot.stt.message && <span className="text-xs text-muted-foreground">{snapshot.stt.message}</span>}
+        {latestTimed && (
+          <span className="ml-auto text-xs text-muted-foreground">
+            <Metrics entry={latestTimed} prefix="最近 " />
+          </span>
+        )}
         {snapshot.stt.error && (
           <p role="alert" className="flex w-full items-start gap-1.5 text-xs break-words text-destructive">
             <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
