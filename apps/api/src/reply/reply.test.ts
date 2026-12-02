@@ -19,6 +19,14 @@ describe("prompt builder", () => {
     expect(prompt).toContain("输出 json")
   })
 
+  it("has no place for the tidy's preview words and phrases: whatever else rides along on the input stays out of the prompt", () => {
+    const smuggled = { ...base, prep: { words: [{ ja: "ヒミツノタンゴ" }], phrases: [] } } as ReplyInput
+    const { system, prompt } = buildReplyRequest(smuggled)
+    expect(prompt).not.toContain("ヒミツノタンゴ")
+    expect(system).not.toContain("ヒミツノタンゴ")
+    expect(system).not.toContain("预习")
+  })
+
   it("renders the lines the other side said in a row as one utterance, the target last", () => {
     const prompt = buildUserPrompt({ ...base, target: { kind: "other", text: "何名様でしょうか", earlier: ["いらっしゃいませ", "ご予約でしょうか"] } })
     expect(prompt).toContain("【现在要处理】对方刚连续说了：「いらっしゃいませ」「ご予約でしょうか」「何名様でしょうか」")

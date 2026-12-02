@@ -11,7 +11,7 @@ import type { TidyRequest } from "./tidy.ts"
 export const DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
 export const DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
 const MAX_TOKENS = 500
-export const TIDY_MAX_TOKENS = 1500
+export const TIDY_MAX_TOKENS = 3000
 const TIMEOUT_MS = 20_000
 
 export interface DeepSeekSettings {

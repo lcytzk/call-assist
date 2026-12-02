@@ -165,6 +165,18 @@ describe("Conversation with a recogniser that supplies the Chinese", () => {
 })
 
 describe("Conversation topic", () => {
+  it("never puts the preview words and phrases into what the reply model is given", async () => {
+    // @ts-expect-error the context has no place for prep
+    const withPrep: Partial<ConversationContext> = { prep: { words: [{ ja: "ヒミツノタンゴ" }], phrases: [] } }
+    const calls: ReplyInput[] = []
+    const { conversation, final } = setup(async (input) => (calls.push(input), outcome("はい。", "好。")), withPrep)
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    await settle()
+    expect(calls).toHaveLength(1)
+    expect(Object.keys(calls[0]).sort()).toEqual(["difficulty", "keyterms", "target", "topic", "turns"])
+    expect(JSON.stringify(calls)).not.toContain("ヒミツノタンゴ")
+  })
+
   it("uses the topic as it is when each call is made, so an edit during the call counts from the next reply", async () => {
     const topics: (string | undefined)[] = []
     const { conversation, final, switches } = setup(async (input) => (topics.push(input.topic), outcome("はい。", "好。")), { topic: "预约" })

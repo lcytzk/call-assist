@@ -1,4 +1,5 @@
 import type { Reading } from "@api/kana/types"
+import type { TidyPrep } from "@api/reply/types"
 import type { TranscriptEntry } from "@api/types"
 import { Conversation, type ConversationContext } from "./conversation"
 import { type ReplySettings, requestReply, requestTidy } from "./reply-client"
@@ -19,12 +20,13 @@ type Sender = (patch: Partial<TranscriptEntry> & { id: string }) => void
 /** The conversation with the page's current settings behind it; settings and the sender are handed in as they change. */
 export class ConversationHost {
   readonly conversation: Conversation
-  readonly topicTidy = new TopicTidy((topic, signal) => requestTidy(this.reply, topic, signal))
+  readonly topicTidy: TopicTidy
   private context: ConversationContext = { topic: "", keyterms: [], suggestReply: true, translateByModel: true, providerTranslates: false, replyPauseMs: DEFAULT_REPLY_PAUSE_MS }
   private reply: ReplySettings = { provider: "deepseek", deepseekModel: "" }
   private send: Sender = () => {}
 
-  constructor() {
+  constructor(initialPrep?: TidyPrep) {
+    this.topicTidy = new TopicTidy((topic, signal) => requestTidy(this.reply, topic, this.context.difficulty, signal), initialPrep)
     this.conversation = new Conversation({
       requestReply: (input, mode) => requestReply(this.reply, input, mode),
       readKana,

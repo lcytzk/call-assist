@@ -1,3 +1,4 @@
+import type { TidyPrep } from "@api/reply/types"
 import type { SourceId } from "@api/types"
 import { ORDINARY_CALL, PHONE_SOUND } from "./sources"
 
@@ -17,6 +18,8 @@ export interface Preferences {
   translate?: boolean
   keyterms?: string
   topic?: string
+  /** Words and phrases from the latest tidy of the topic; for the user to preview, never sent to the reply model. */
+  prep?: TidyPrep
   replyProvider?: string
   deepseekModel?: string
   difficulty?: string

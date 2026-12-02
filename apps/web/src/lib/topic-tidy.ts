@@ -1,3 +1,5 @@
+import type { TidyPrep, TidyResult } from "@api/reply/types"
+
 export type TidyPhase =
   | { name: "idle" }
   | { name: "working" }
@@ -8,6 +10,8 @@ export interface TidySnapshot {
   phase: TidyPhase
   /** The topic as it was before the last accepted tidy; gone at the next edit of the topic. */
   undoable: boolean
+  /** Words and phrases from the latest tidy, kept apart from the topic: accepting or discarding the tidy text does not touch it. */
+  prep: TidyPrep | undefined
 }
 
 type Listener = () => void
@@ -20,13 +24,16 @@ export class TopicTidy {
   private phase: TidyPhase = { name: "idle" }
   private undoText: string | undefined
   private running: AbortController | undefined
-  private snapshot: TidySnapshot = { phase: this.phase, undoable: false }
+  private prep: TidyPrep | undefined
+  private snapshot: TidySnapshot = { phase: this.phase, undoable: false, prep: undefined }
   private readonly listeners = new Set<Listener>()
 
-  private readonly request: (topic: string, signal: AbortSignal) => Promise<string>
+  private readonly request: (topic: string, signal: AbortSignal) => Promise<TidyResult>
 
-  constructor(request: (topic: string, signal: AbortSignal) => Promise<string>) {
+  constructor(request: (topic: string, signal: AbortSignal) => Promise<TidyResult>, initialPrep?: TidyPrep) {
     this.request = request
+    this.prep = initialPrep
+    this.snapshot = { phase: this.phase, undoable: false, prep: initialPrep }
   }
 
   subscribe = (listener: Listener): (() => void) => {
@@ -42,8 +49,11 @@ export class TopicTidy {
     this.running = controller
     this.set({ name: "working" })
     try {
-      const draft = await this.request(topic, controller.signal)
-      if (this.running === controller) this.set({ name: "review", original: topic, draft })
+      const { tidy, prep } = await this.request(topic, controller.signal)
+      if (this.running === controller) {
+        this.prep = prep.words.length || prep.phrases.length ? prep : undefined
+        this.set({ name: "review", original: topic, draft: tidy })
+      }
     } catch (error) {
       if (this.running === controller) this.set({ name: "failed", message: error instanceof Error ? error.message : String(error) })
     } finally {
@@ -55,6 +65,11 @@ export class TopicTidy {
     this.running?.abort()
     this.running = undefined
     this.set({ name: "idle" })
+  }
+
+  clearPrep(): void {
+    this.prep = undefined
+    this.publish()
   }
 
   editDraft(draft: string): void {
@@ -93,7 +108,7 @@ export class TopicTidy {
   }
 
   private publish(): void {
-    this.snapshot = { phase: this.phase, undoable: this.undoText !== undefined }
+    this.snapshot = { phase: this.phase, undoable: this.undoText !== undefined, prep: this.prep }
     this.listeners.forEach((listener) => listener())
   }
 }

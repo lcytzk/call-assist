@@ -10,6 +10,7 @@ import { CallContext } from "@/components/call-context"
 import { ConversationPanel } from "@/components/conversation-panel"
 import { CaptureErrorAlert, MetersCard } from "@/components/meters-card"
 import { PhoneStatus } from "@/components/phone-status"
+import { PrepCard } from "@/components/prep-card"
 import { SettingsPage } from "@/components/settings-page"
 import { SessionsList } from "@/components/sessions-list"
 import { StatusPanel } from "@/components/status-panel"
@@ -20,6 +21,7 @@ import { useProviders } from "@/hooks/use-providers"
 import { useSessions } from "@/hooks/use-sessions"
 import { ConversationHost } from "@/lib/conversation-host"
 import { applyLatencyDefaults } from "@/lib/os-model"
+import { savedPrep } from "@/lib/prep"
 import { loadPreferences, parseKeyterms, savedReplyPauseMs, savedSource, savePreferences } from "@/lib/preferences"
 import type { ReplyProvider } from "@/lib/reply-client"
 import { useKeyChecks } from "@/lib/key-check-store"
@@ -72,7 +74,8 @@ export function App() {
   const micSettings = useMemo(() => ({ enabled: micActive, deviceId: micDeviceId }), [micActive, micDeviceId])
   const currentModelUse = modelUse({ suggestReply, translateByModel, providerTranslates })
 
-  const [host] = useState(() => new ConversationHost())
+  const [host] = useState(() => new ConversationHost(savedPrep(loadPreferences().prep)))
+  const { prep } = useSyncExternalStore(host.topicTidy.subscribe, host.topicTidy.getSnapshot)
   const { conversation } = host
   const keyterms = useMemo(() => parseKeyterms(keytermsText), [keytermsText])
   const topicRef = useRef(topic)
@@ -119,6 +122,7 @@ export function App() {
       translateByModel,
       translate,
       topic,
+      prep,
       keyterms: keytermsText,
       replyProvider,
       deepseekModel,
@@ -130,7 +134,7 @@ export function App() {
       otherGate,
       micMode,
     })
-  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, keytermsText, replyProvider, deepseekModel, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode])
+  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, prep, keytermsText, replyProvider, deepseekModel, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -308,18 +312,21 @@ export function App() {
               docked={compactCall}
               className={compactCall ? "flex-1" : "min-h-[max(34rem,calc(100svh-5rem))]"}
               context={
-                <CallContext
-                  editing={topicEditing}
-                  onEditingChange={setTopicEditing}
-                  topic={topic}
-                  onTopicChange={setTopic}
-                  topicPlaceholder={TOPIC_PLACEHOLDER}
-                  keytermsText={keytermsText}
-                  onKeytermsChange={setKeytermsText}
-                  recording={recording}
-                  recognizer={recognize ? recognizer.id : undefined}
-                  tidy={host.topicTidy}
-                />
+                <div className="flex flex-col gap-2">
+                  <CallContext
+                    editing={topicEditing}
+                    onEditingChange={setTopicEditing}
+                    topic={topic}
+                    onTopicChange={setTopic}
+                    topicPlaceholder={TOPIC_PLACEHOLDER}
+                    keytermsText={keytermsText}
+                    onKeytermsChange={setKeytermsText}
+                    recording={recording}
+                    recognizer={recognize ? recognizer.id : undefined}
+                    tidy={host.topicTidy}
+                  />
+                  <PrepCard prep={prep} recording={recording} onClear={() => host.topicTidy.clearPrep()} />
+                </div>
               }
             />
           </div>

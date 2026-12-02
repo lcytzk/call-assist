@@ -1,4 +1,4 @@
-import type { ReplyInput, ReplyMode, ReplyResult } from "@api/reply/types"
+import type { Difficulty, ReplyInput, ReplyMode, ReplyResult, TidyResult } from "@api/reply/types"
 import { ask, LlmError } from "./llm"
 
 export type ReplyProvider = "deepseek" | "claude-os"
@@ -52,17 +52,17 @@ async function postJson<T>(url: string, body: unknown, signal?: AbortSignal): Pr
   return json as T
 }
 
-/** The user's rough topic as tidy bullet points; one model call, nothing is changed until the user accepts. */
-export async function requestTidy(settings: ReplySettings, topic: string, signal?: AbortSignal): Promise<string> {
+/** The user's rough topic as tidy bullet points, plus words and phrases to preview at the given difficulty; one model call, nothing is changed until the user accepts. */
+export async function requestTidy(settings: ReplySettings, topic: string, difficulty: Difficulty | undefined, signal?: AbortSignal): Promise<TidyResult> {
   try {
     if (settings.provider === "deepseek") {
-      const { tidy } = await postJson<{ tidy: string }>("/api/reply/tidy", { topic, model: settings.deepseekModel || undefined }, signal)
-      return tidy
+      const { tidy, prep } = await postJson<TidyResult>("/api/reply/tidy", { topic, difficulty, model: settings.deepseekModel || undefined }, signal)
+      return { tidy, prep }
     }
-    const { request } = await postJson<{ request: { system: string; prompt: string; schema: Record<string, unknown> } }>("/api/reply/tidy/prompt", { topic }, signal)
+    const { request } = await postJson<{ request: { system: string; prompt: string; schema: Record<string, unknown> } }>("/api/reply/tidy/prompt", { topic, difficulty }, signal)
     const answer = await ask(request.prompt, { system: request.system, schema: request.schema, timeoutSeconds: 60 }, signal)
-    const { tidy } = await postJson<{ tidy: string }>("/api/reply/tidy/finalize", { raw: answer.json ?? answer.text }, signal)
-    return tidy
+    const { tidy, prep } = await postJson<TidyResult>("/api/reply/tidy/finalize", { raw: answer.json ?? answer.text }, signal)
+    return { tidy, prep }
   } catch (error) {
     if (signal?.aborted) throw error
     throw fromLlmError(error)

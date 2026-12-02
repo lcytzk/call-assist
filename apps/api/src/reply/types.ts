@@ -1,3 +1,4 @@
+import type { Reading } from "../kana/types.ts"
 import type { HeardCorrection, ReplyBody } from "../types.ts"
 
 export type Difficulty = "n5" | "n4"
@@ -37,4 +38,26 @@ export interface ReplyResult {
   heard?: HeardCorrection
   /** Absent in translate mode. */
   reply?: ReplyBody
+}
+
+export interface PrepWord {
+  ja: string
+  zh: string
+  reading: Reading
+}
+
+export interface PrepPhrase extends PrepWord {
+  /** When in the call the phrase is useful. */
+  when: string
+}
+
+/** Words and phrases to read before the call; suggestions for the user, never part of the model's context for replies. */
+export interface TidyPrep {
+  words: PrepWord[]
+  phrases: PrepPhrase[]
+}
+
+export interface TidyResult {
+  tidy: string
+  prep: TidyPrep
 }

@@ -36,7 +36,7 @@ export const TRANSLATE_SCHEMA = {
   additionalProperties: false,
 } as const
 
-const LEVELS: Record<Difficulty, string> = {
+export const LEVELS: Record<Difficulty, string> = {
   n5: `难度「最简单」：只用日语能力测试 N5 的词汇和语法。最多 2 句，每句尽量不超过 20 个假名，用普通的「です・ます」；除了固定说法（おねがいします、ありがとうございます、すみません、だいじょうぶです）以外不用敬语；不用条件句、使役、被动；能用「はい／いいえ」回答或一句短问句就不要多说；一次只说一件事。`,
   n4: `难度「简单」：只用日语能力测试 N4 及以下的词汇和语法。最多 2 句，每句尽量不超过 30 个假名，用「です・ます」；固定说法以外不用复杂敬语；不用使役、被动；一次只说一到两件事。`,
 }
@@ -53,7 +53,7 @@ const FEW_SHOT = `例子（输入 → 输出）：
 - 用户输入「多少钱」→ {"their_zh":"","intent_zh":"理解为：问费用是多少","reply_ja":"いくらですか。","reply_zh":"多少钱？","note_zh":""}
 - 用户输入「不要了」→ {"their_zh":"","intent_zh":"理解为：告诉对方不需要了","reply_ja":"だいじょうぶです。","reply_zh":"不用了。","note_zh":""}`
 
-function heteronymList(): string {
+export function heteronymList(): string {
   return [...heteronyms.keys()].join("、")
 }
 
