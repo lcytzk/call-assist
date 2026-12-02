@@ -20,7 +20,7 @@ import { useSessions } from "@/hooks/use-sessions"
 import { ConversationHost } from "@/lib/conversation-host"
 import { applyLatencyDefaults } from "@/lib/os-model"
 import { savedPrep } from "@/lib/prep"
-import { loadPreferences, parseKeyterms, savedPinned, savedReplyPauseMs, savedSource, savePreferences } from "@/lib/preferences"
+import { loadPreferences, parseKeyterms, savedColumnSizes, savedPinned, savedReplyPauseMs, savedSource, savePreferences } from "@/lib/preferences"
 import type { ReplyProvider } from "@/lib/reply-client"
 import { useKeyChecks } from "@/lib/key-check-store"
 import { recognitionHealth, replyHealth } from "@/lib/health"
@@ -65,6 +65,7 @@ export function App() {
   const [micGate, setMicGate] = useState(() => loadPreferences().micGate ?? false)
   const [otherGate, setOtherGate] = useState(() => loadPreferences().otherGate ?? false)
   const [pinned, setPinned] = useState(() => savedPinned(loadPreferences()))
+  const [columnSizes, setColumnSizes] = useState(() => savedColumnSizes(loadPreferences()))
   const [micMode, setMicMode] = useState<"realtime" | "utterance">(() => (loadPreferences().micMode === "utterance" ? "utterance" : "realtime"))
   const providers = useProviders()
   const recognizer = recognizerById(recognizerChoice ?? defaultRecognizer(providers.configured))
@@ -135,8 +136,9 @@ export function App() {
       otherGate,
       micMode,
       conversationPinned: pinned,
+      columnSizes,
     })
-  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, prep, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode, pinned])
+  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, prep, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode, pinned, columnSizes])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -291,6 +293,8 @@ export function App() {
           }
           reply={reply}
           context={context}
+          columnSizes={columnSizes}
+          onColumnSizesChange={setColumnSizes}
         />
         <DetailsDialog
           open={detailsOpen}

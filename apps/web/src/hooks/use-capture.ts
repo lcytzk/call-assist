@@ -1,5 +1,6 @@
 import type { ServerMessage, SessionSummary, SourceId, TranscriptEntry } from "@api/types"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { captureDisabled } from "@/lib/capture-flag"
 import { type BeginConfig, type LinkHandle, MonitorPlayer, openLink } from "@/lib/capture-client"
 import type { Conversation } from "@/lib/conversation"
 import { LevelMeter } from "@/lib/level-meter"
@@ -16,6 +17,7 @@ const MAX_RELINK_DELAY_MS = 30_000
 const TRANSPORT_ERROR: CaptureError = { message: "无法连接到后端的音频通道，正在重试", details: [] }
 const REPLACED_ERROR: CaptureError = { message: "手机音频已被另一个页面接管，按「开始」可接回", details: [] }
 const OPEN_DEBOUNCE_MS = 150
+const CAPTURE_DISABLED = captureDisabled(location.search)
 
 /**
  * off: no link (no phone, or the link failed); warming: the capture is starting in the
@@ -131,7 +133,7 @@ export function useCapture(
 
   const targetKey = target ? `${target.source}|${target.serial}` : ""
   useEffect(() => {
-    if (!target) return
+    if (!target || CAPTURE_DISABLED) return
     let cancelled = false
     let relink: ReturnType<typeof setTimeout> | undefined
     let transportBackoffMs = RELINK_DELAY_MS

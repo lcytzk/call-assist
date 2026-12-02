@@ -1,5 +1,6 @@
 import type { TidyPrep } from "@api/reply/types"
 import type { SourceId } from "@api/types"
+import { type ColumnSizes, parseColumnSizes } from "./column-sizes"
 import { ORDINARY_CALL, PHONE_SOUND } from "./sources"
 
 const KEY = "call-assist.preferences"
@@ -36,6 +37,8 @@ export interface Preferences {
   replyPauseMs?: number
   /** The conversation fills the whole screen; everything else is hidden. */
   conversationPinned?: boolean
+  /** Column widths dragged by the user, as fractions of the row, per layout (2 or 3 columns). */
+  columnSizes?: ColumnSizes
 }
 
 export const REPLY_PAUSE_OPTIONS_MS = [800, 1200, 1500, 2000, 3000]
@@ -63,6 +66,10 @@ export function savePreferences(preferences: Preferences): void {
 
 export function savedPinned(preferences: Preferences): boolean {
   return preferences.conversationPinned === true
+}
+
+export function savedColumnSizes(preferences: Preferences): ColumnSizes {
+  return parseColumnSizes(preferences.columnSizes)
 }
 
 export function savedSource(preferences: Preferences): SourceId {
