@@ -41,9 +41,9 @@ describe("topic tidy", () => {
     await tidy.run(RAW)
     tidy.editDraft(`${TIDY}\n- 订金`)
     expect(tidy.accept(RAW)).toBe(`${TIDY}\n- 订金`)
-    expect(tidy.getSnapshot()).toEqual({ phase: { name: "idle" }, undoable: true, prep: PREP })
+    expect(tidy.getSnapshot()).toEqual({ phase: { name: "idle" }, undoable: true, original: RAW, prep: PREP })
     expect(tidy.undo()).toBe(RAW)
-    expect(tidy.getSnapshot().undoable).toBe(false)
+    expect(tidy.getSnapshot()).toMatchObject({ undoable: false, original: undefined })
     expect(tidy.undo()).toBeUndefined()
   })
 

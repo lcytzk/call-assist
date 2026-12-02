@@ -10,6 +10,8 @@ export interface TidySnapshot {
   phase: TidyPhase
   /** The topic as it was before the last accepted tidy; gone at the next edit of the topic. */
   undoable: boolean
+  /** The topic as it was before the last accepted tidy, for showing next to the tidied one; same lifetime as `undoable`. */
+  original: string | undefined
   /** Words and phrases from the latest tidy, kept apart from the topic: accepting or discarding the tidy text does not touch it. */
   prep: TidyPrep | undefined
 }
@@ -25,7 +27,7 @@ export class TopicTidy {
   private undoText: string | undefined
   private running: AbortController | undefined
   private prep: TidyPrep | undefined
-  private snapshot: TidySnapshot = { phase: this.phase, undoable: false, prep: undefined }
+  private snapshot: TidySnapshot = { phase: this.phase, undoable: false, original: undefined, prep: undefined }
   private readonly listeners = new Set<Listener>()
 
   private readonly request: (topic: string, signal: AbortSignal) => Promise<TidyResult>
@@ -33,7 +35,7 @@ export class TopicTidy {
   constructor(request: (topic: string, signal: AbortSignal) => Promise<TidyResult>, initialPrep?: TidyPrep) {
     this.request = request
     this.prep = initialPrep
-    this.snapshot = { phase: this.phase, undoable: false, prep: initialPrep }
+    this.snapshot = { phase: this.phase, undoable: false, original: undefined, prep: initialPrep }
   }
 
   subscribe = (listener: Listener): (() => void) => {
@@ -108,7 +110,7 @@ export class TopicTidy {
   }
 
   private publish(): void {
-    this.snapshot = { phase: this.phase, undoable: this.undoText !== undefined, prep: this.prep }
+    this.snapshot = { phase: this.phase, undoable: this.undoText !== undefined, original: this.undoText, prep: this.prep }
     this.listeners.forEach((listener) => listener())
   }
 }
