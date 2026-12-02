@@ -36,11 +36,11 @@ export function ModelSettings() {
   const osModel = settings.models.find((model) => model.id === settings.default.model)?.label ?? settings.default.model
 
   return (
-    <div className="flex flex-col gap-4">
-      <label className="flex flex-col gap-1.5 text-sm font-medium">
+    <div className="flex flex-col gap-2">
+      <label className="flex flex-col gap-1 text-sm font-medium">
         模型
         <Select value={settings.app.model ?? FOLLOW_OS} onValueChange={(value) => change({ model: value === FOLLOW_OS ? null : value })}>
-          <SelectTrigger className="w-full" aria-label="模型">
+          <SelectTrigger className="h-8 w-full" aria-label="模型">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -53,7 +53,7 @@ export function ModelSettings() {
           </SelectContent>
         </Select>
       </label>
-      <label className="flex flex-col gap-1.5 text-sm font-medium">
+      <label className="flex flex-col gap-1 text-sm font-medium">
         思考强度
         <Select
           value={settings.app.effort ?? FOLLOW_OS}
@@ -63,7 +63,7 @@ export function ModelSettings() {
             })
           }
         >
-          <SelectTrigger className="w-full" aria-label="思考强度">
+          <SelectTrigger className="h-8 w-full" aria-label="思考强度">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

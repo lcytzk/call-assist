@@ -36,7 +36,7 @@ export function KeyRow({ keyName, configured, check, onSaved }: KeyRowProps) {
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
         <span className="font-medium">{guide.label}</span>
         {configured && check ? (
@@ -77,7 +77,7 @@ export function KeyRow({ keyName, configured, check, onSaved }: KeyRowProps) {
         </p>
       )}
       <details className="text-xs">
-        <summary className="cursor-pointer text-muted-foreground">怎么申请</summary>
+        <summary className="cursor-pointer py-1 text-muted-foreground">怎么申请</summary>
         <ol className="mt-1.5 flex list-decimal flex-col gap-1 pl-4 leading-snug text-muted-foreground">
           {guide.steps.map((step) => (
             <li key={step}>{step}</li>

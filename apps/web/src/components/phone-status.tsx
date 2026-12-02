@@ -43,7 +43,7 @@ export function PhoneStatus({ devices, loading, fetchError, serial, onSerialChan
   const tooOld = current?.sdk !== undefined && current.sdk < 30
 
   return (
-    <div className="flex flex-col gap-1.5 rounded-xl border bg-card px-3 py-2.5 text-sm">
+    <div className="flex flex-col gap-1 rounded-xl border bg-card px-3 py-1 text-sm">
       <div className="flex min-h-8 items-center gap-2">
         <Smartphone className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         {ready.length > 1 ? (
@@ -77,7 +77,7 @@ export function PhoneStatus({ devices, loading, fetchError, serial, onSerialChan
             )}
           </div>
         )}
-        <Button variant="ghost" size="icon-xs" onClick={onRefresh} disabled={loading} aria-label="刷新手机状态" title="手机状态会自动刷新">
+        <Button variant="ghost" size="icon" onClick={onRefresh} disabled={loading} aria-label="刷新手机状态" title="手机状态会自动刷新">
           <RefreshCw className={loading ? "animate-spin" : ""} aria-hidden />
         </Button>
       </div>

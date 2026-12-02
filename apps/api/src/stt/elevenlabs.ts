@@ -1,6 +1,9 @@
 import type WebSocket from "ws"
 import { type FailureInfo, WsStreamAdapter } from "./base-adapter.ts"
+import { MAX_KEYTERM_LENGTH, MAX_KEYTERMS, usableKeyterms } from "./keyterm-limits.ts"
 import { STT_SAMPLE_RATE } from "./types.ts"
+
+export { MAX_KEYTERM_LENGTH, MAX_KEYTERMS, usableKeyterms }
 
 /**
  * Scribe v2 Realtime. Protocol: https://elevenlabs.io/docs/api-reference/speech-to-text/v-1-speech-to-text-realtime
@@ -8,25 +11,11 @@ import { STT_SAMPLE_RATE } from "./types.ts"
  */
 export const ELEVENLABS_URL = "wss://api.elevenlabs.io/v1/speech-to-text/realtime"
 export const ELEVENLABS_MODEL = "scribe_v2_realtime"
-export const MAX_KEYTERMS = 50
-export const MAX_KEYTERM_LENGTH = 20
 const SESSION_LIMIT_MS = 10 * 60 * 1000
 const DUPLICATE_WINDOW_MS = 2000
 
 const FATAL_ERRORS = new Set(["auth_error", "quota_exceeded", "unaccepted_terms", "invalid_request"])
 const RETRY_ERRORS = new Set(["rate_limited"])
-
-export function usableKeyterms(keyterms: string[] | undefined): { used: string[]; dropped: string[] } {
-  const used: string[] = []
-  const dropped: string[] = []
-  for (const term of keyterms ?? []) {
-    const trimmed = term.trim()
-    if (!trimmed) continue
-    if (trimmed.length > MAX_KEYTERM_LENGTH || used.length >= MAX_KEYTERMS) dropped.push(trimmed)
-    else if (!used.includes(trimmed)) used.push(trimmed)
-  }
-  return { used, dropped }
-}
 
 interface Word {
   type?: string

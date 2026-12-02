@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from "react"
 import { FIELD_CLASS } from "@/lib/field-class"
 
-const MIN_ROWS = 6
+const DEFAULT_MIN_ROWS = 6
 const MAX_ROWS = 16
 const FALLBACK_LINE_PX = 20
 
@@ -10,10 +10,11 @@ interface TopicFieldProps {
   onChange: (value: string) => void
   placeholder: string
   recording: boolean
+  minRows?: number
 }
 
 /** Grows with what is typed up to MAX_ROWS, then scrolls; still resizable by hand. */
-export function TopicField({ value, onChange, placeholder, recording }: TopicFieldProps) {
+export function TopicField({ value, onChange, placeholder, recording, minRows = DEFAULT_MIN_ROWS }: TopicFieldProps) {
   const ref = useRef<HTMLTextAreaElement>(null)
 
   useLayoutEffect(() => {
@@ -23,9 +24,9 @@ export function TopicField({ value, onChange, placeholder, recording }: TopicFie
     const line = parseFloat(style.lineHeight) || FALLBACK_LINE_PX
     const chrome = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth)
     field.style.height = "auto"
-    const wanted = Math.max(field.scrollHeight + (parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth)), line * MIN_ROWS + chrome)
+    const wanted = Math.max(field.scrollHeight + (parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth)), line * minRows + chrome)
     field.style.height = `${Math.min(wanted, line * MAX_ROWS + chrome)}px`
-  }, [value])
+  }, [value, minRows])
 
   return (
     <label className="flex flex-col gap-1 text-sm">
@@ -37,7 +38,7 @@ export function TopicField({ value, onChange, placeholder, recording }: TopicFie
         ref={ref}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        rows={MIN_ROWS}
+        rows={minRows}
         placeholder={placeholder}
         className={`${FIELD_CLASS} resize-y`}
       />

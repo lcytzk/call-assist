@@ -45,23 +45,25 @@ export function StatusPanel({ phase, speaking, phoneConnected }: Props) {
   const view = describe(phase, phoneConnected)
   const live = phase === "listening"
   return (
-    <div className="flex flex-col gap-2" role="status" aria-live="polite">
-      <div className="flex items-center gap-3">
-        <span className="relative grid size-4 shrink-0 place-items-center" aria-hidden>
-          {live && <span className="absolute inline-flex size-4 animate-ping rounded-full bg-emerald-500/40" />}
-          <span className={cn("relative size-3 rounded-full", DOT[view.tone])} />
+    <div className="flex flex-col gap-1.5" role="status" aria-live="polite">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+        <span className="flex items-center gap-2">
+          <span className="relative grid size-3.5 shrink-0 place-items-center" aria-hidden>
+            {live && <span className="absolute inline-flex size-3.5 animate-ping rounded-full bg-emerald-500/40" />}
+            <span className={cn("relative size-2.5 rounded-full", DOT[view.tone])} />
+          </span>
+          <h2 className="text-base leading-tight font-semibold">{view.title}</h2>
         </span>
-        <h2 className="text-2xl leading-tight font-semibold tracking-tight">{view.title}</h2>
+        <p className="min-w-0 text-xs leading-snug text-muted-foreground">{view.detail}</p>
       </div>
-      <p className="text-sm leading-snug text-muted-foreground">{view.detail}</p>
       {live && (
         <div
           className={cn(
-            "flex h-11 items-center gap-2 rounded-lg px-3 text-base font-medium transition-colors",
+            "flex h-8 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors",
             speaking ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-muted text-muted-foreground",
           )}
         >
-          {speaking ? <AudioLines className="size-5" aria-hidden /> : <Clock className="size-5" aria-hidden />}
+          {speaking ? <AudioLines className="size-4" aria-hidden /> : <Clock className="size-4" aria-hidden />}
           {speaking ? "对方在说话" : "等待对方说话"}
         </div>
       )}

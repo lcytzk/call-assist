@@ -70,7 +70,7 @@ function OptionCards<Id extends string>({
       {options.map((option) => (
         <label
           key={option.id}
-          className="flex cursor-pointer items-start gap-2 rounded-lg border bg-card px-2.5 py-2 has-checked:border-primary has-checked:bg-primary/5 has-focus-visible:ring-2 has-focus-visible:ring-ring has-disabled:cursor-not-allowed has-disabled:opacity-60"
+          className="flex cursor-pointer items-start gap-2 rounded-lg border bg-card px-2.5 py-1.5 has-checked:border-primary has-checked:bg-primary/5 has-focus-visible:ring-2 has-focus-visible:ring-ring has-disabled:cursor-not-allowed has-disabled:opacity-60"
         >
           <input
             type="radio"
@@ -109,7 +109,7 @@ export function SettingsPage(props: SettingsPageProps) {
   }, [configuredKeys])
 
   return (
-    <div className="mx-auto flex min-h-svh w-full max-w-2xl flex-col gap-4 px-4 py-4">
+    <div className="mx-auto flex min-h-svh w-full max-w-2xl flex-col gap-2 px-3 py-2">
       <header className="flex items-center gap-1">
         <Button variant="ghost" size="icon" aria-label="返回" onClick={props.onBack}>
           <ArrowLeft aria-hidden />
@@ -117,7 +117,7 @@ export function SettingsPage(props: SettingsPageProps) {
         <h1 className="text-base font-semibold tracking-tight">设置</h1>
       </header>
 
-      <section className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+      <section className="flex flex-col gap-2 rounded-xl border bg-card p-3">
         <h2 className="text-sm font-medium">识别</h2>
         <OptionCards name="识别服务" options={recognizerOptions} value={props.recognizer} disabled={props.recording} onChange={props.onRecognizerChange} />
         {props.recording && <p className="text-xs text-muted-foreground">正在录音，停止后才能换识别服务。</p>}
@@ -130,7 +130,7 @@ export function SettingsPage(props: SettingsPageProps) {
         )}
         <KeyRow keyName={recognizer.keyName} configured={props.configured?.[recognizer.keyName]} check={recognizerCheck} onSaved={props.onKeySaved} />
         {recognizer.translateOption && (
-          <label className="flex items-center justify-between gap-3 text-sm">
+          <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
             <span>
               同时翻译成中文
               <span className="ml-1.5 text-xs text-muted-foreground">默认关</span>
@@ -140,16 +140,16 @@ export function SettingsPage(props: SettingsPageProps) {
         )}
       </section>
 
-      <section className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+      <section className="flex flex-col gap-2 rounded-xl border bg-card p-3">
         <h2 className="text-sm font-medium">翻译与建议回复（模型）</h2>
-        <label className="flex items-center justify-between gap-3 text-sm">
+        <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
           <span>
             翻译
             {props.providerTranslates && <span className="ml-1.5 text-xs text-muted-foreground">{recognizer.alwaysTranslates ? "由识别服务翻译（同传）" : `由 ${recognizer.shortName} 翻译`}</span>}
           </span>
           <Switch checked={props.translateByModel && !props.providerTranslates} disabled={props.providerTranslates} onCheckedChange={props.onTranslateByModelChange} />
         </label>
-        <label className="flex items-center justify-between gap-3 text-sm">
+        <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
           <span>建议回复</span>
           <Switch checked={props.suggestReply} onCheckedChange={props.onSuggestReplyChange} />
         </label>
@@ -162,7 +162,7 @@ export function SettingsPage(props: SettingsPageProps) {
             {replyIsDeepseek ? (
               <>
                 <KeyRow keyName={DEEPSEEK_KEY} configured={props.configured?.[DEEPSEEK_KEY]} check={props.keyChecks[DEEPSEEK_KEY]} onSaved={props.onKeySaved} />
-                <label className="flex flex-col gap-1 text-sm">
+                <label className="flex flex-col gap-0.5 text-sm">
                   <span className="text-xs text-muted-foreground">DeepSeek 模型</span>
                   <input
                     value={props.deepseekModel}
@@ -178,7 +178,7 @@ export function SettingsPage(props: SettingsPageProps) {
             <ReplyStatusLine health={props.replyHealth} />
 
             {props.suggestReply && (
-              <label className="flex flex-col gap-1 text-sm">
+              <label className="flex flex-col gap-0.5 text-sm">
                 <span>回复难度</span>
                 <select value={props.difficulty} onChange={(event) => props.onDifficultyChange(event.target.value as "n5" | "n4")} className={FIELD_CLASS}>
                   <option value="n5">最简单（N5）</option>
@@ -190,9 +190,9 @@ export function SettingsPage(props: SettingsPageProps) {
         )}
       </section>
 
-      <section className="flex flex-col gap-1.5 rounded-xl border bg-card p-4">
+      <section className="flex flex-col gap-1 rounded-xl border bg-card p-3">
         <h2 className="text-sm font-medium">实验</h2>
-        <label className="flex items-center justify-between gap-3 text-sm">
+        <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
           <span>
             普通电话
             <span className="ml-1.5 text-xs text-muted-foreground">未验证</span>

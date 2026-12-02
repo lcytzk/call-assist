@@ -2,8 +2,8 @@ import type { TranscriptEntry } from "@api/types"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
-import { CornerDownLeft, Loader2, RefreshCw, TriangleAlert } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { ArrowDown, CornerDownLeft, Loader2, RefreshCw, TriangleAlert } from "lucide-react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { ReadingLine, RubyLine } from "@/components/reading-line"
 import { type Conversation, type ConversationSnapshot, currentReplyEntry, type SttStatus } from "@/lib/conversation"
 import { formatEntryTime, formatSeconds } from "@/lib/format"
@@ -20,7 +20,7 @@ const RESCUE_CARDS = [
 
 const SUGGESTION_PANEL_ID = "suggested-reply"
 const INPUT_CLASS =
-  "h-9 min-w-0 flex-1 rounded-lg border bg-background px-2.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+  "h-8 min-w-0 flex-1 rounded-lg border bg-background px-2.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
 
 function sttLabel(stt: SttStatus): { text: string; tone: "idle" | "ok" | "warn" | "bad" } | undefined {
   switch (stt.state) {
@@ -61,10 +61,10 @@ function Metrics({ entry }: { entry: TranscriptEntry }) {
   return parts.length ? <span className="tabular-nums">{parts.join(" · ")}</span> : null
 }
 
-function ChineseSlot({ entry, pending }: { entry: TranscriptEntry; pending: boolean }) {
+function ChineseSlot({ entry, pending, featured }: { entry: TranscriptEntry; pending: boolean; featured: boolean }) {
   const zh = entry.zh ?? entry.translation
   return (
-    <div className={cn("border-l-2 pl-2 text-sm", zh ? "border-primary/40" : "border-dashed border-border")}>
+    <div className={cn("border-l-2 pl-2", featured ? "text-lg lg:text-xl" : "text-sm", zh ? "border-primary/40" : "border-dashed border-border")}>
       {zh ? (
         <span>
           {zh}
@@ -79,7 +79,7 @@ function ChineseSlot({ entry, pending }: { entry: TranscriptEntry; pending: bool
   )
 }
 
-function OtherEntry({ entry, pending }: { entry: TranscriptEntry; pending: boolean }) {
+function OtherEntry({ entry, pending, featured }: { entry: TranscriptEntry; pending: boolean; featured: boolean }) {
   return (
     <li className="flex flex-col gap-1 border-b py-2 last:border-b-0">
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -91,8 +91,8 @@ function OtherEntry({ entry, pending }: { entry: TranscriptEntry; pending: boole
       <p className="text-sm text-muted-foreground" lang="ja">
         {entry.text}
       </p>
-      <ReadingLine reading={entry.reading} className="text-xl font-medium sm:text-2xl" />
-      <ChineseSlot entry={entry} pending={pending} />
+      <ReadingLine reading={entry.reading} className={featured ? "text-3xl font-semibold lg:text-4xl" : "text-xl font-medium"} />
+      <ChineseSlot entry={entry} pending={pending} featured={featured} />
       {entry.replyError && <p className="text-xs break-words text-destructive">模型调用失败：{entry.replyError}</p>}
     </li>
   )
@@ -147,9 +147,9 @@ function ReplyPanel({ snapshot, conversation, suggestReply }: ReplyPanelProps) {
     <section
       id={SUGGESTION_PANEL_ID}
       aria-label="建议回复"
-      className="grid gap-3 rounded-xl border bg-card p-3 shadow-sm lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]"
+      className="flex max-h-[36svh] min-h-0 flex-col gap-2 rounded-xl border bg-card p-3 shadow-sm lg:h-full lg:max-h-none"
     >
-      <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex min-h-0 min-w-0 flex-auto flex-col gap-1.5 overflow-y-auto">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <h3 className="shrink-0 text-sm font-medium whitespace-nowrap text-foreground">建议回复</h3>
           {pinnedCard ? (
@@ -172,7 +172,7 @@ function ReplyPanel({ snapshot, conversation, suggestReply }: ReplyPanelProps) {
 
         {pinnedCard ? (
           <>
-            <p className="text-3xl leading-snug font-semibold break-words sm:text-4xl" lang="ja">
+            <p className="text-2xl leading-snug font-semibold break-words lg:text-4xl" lang="ja">
               {pinnedCard.kana}
             </p>
             <p className="text-base text-muted-foreground">{pinnedCard.zh}</p>
@@ -203,7 +203,7 @@ function ReplyPanel({ snapshot, conversation, suggestReply }: ReplyPanelProps) {
         ) : reply ? (
           <>
             {reply.intent && <p className="text-sm text-primary">{reply.intent}</p>}
-            <ReadingLine reading={reply.reading} className="text-3xl font-semibold sm:text-4xl lg:text-5xl" />
+            <ReadingLine reading={reply.reading} className="text-2xl font-semibold lg:text-4xl" />
             <RubyLine reading={reply.reading} className="text-base text-muted-foreground" />
             <p className="text-base">{reply.zh}</p>
             {reply.note && <p className="text-sm text-amber-700 dark:text-amber-400">{reply.note}</p>}
@@ -219,14 +219,14 @@ function ReplyPanel({ snapshot, conversation, suggestReply }: ReplyPanelProps) {
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5 lg:grid-cols-1" aria-label="救场用语">
+      <div className="flex shrink-0 gap-1.5 overflow-x-auto lg:grid lg:grid-cols-2 lg:overflow-visible" aria-label="救场用语">
         {RESCUE_CARDS.map((card, index) => (
           <button
             key={card.kana}
             type="button"
             onClick={() => setPinned(pinned === index ? undefined : index)}
             className={cn(
-              "flex flex-col rounded-lg border px-2.5 py-1.5 text-left transition-colors hover:bg-muted",
+              "flex w-44 shrink-0 flex-col rounded-lg border px-2.5 py-1.5 text-left transition-colors hover:bg-muted lg:w-auto",
               pinned === index && "border-primary bg-primary/5",
             )}
           >
@@ -247,15 +247,22 @@ interface Props {
   suggestReply: boolean
   /** Recognition is off: the other side's lines are typed in as a test aid. */
   manualInput: boolean
+  /** The call's topic and key words, shown above the suggested reply (top of the section on a phone). */
+  context: ReactNode
+  className?: string
 }
 
-export function ConversationPanel({ snapshot, conversation, suggestReply, manualInput }: Props) {
+const AT_BOTTOM_PX = 24
+
+export function ConversationPanel({ snapshot, conversation, suggestReply, manualInput, context, className }: Props) {
   const listRef = useRef<HTMLUListElement>(null)
   const stickToBottom = useRef(true)
+  const [awayFromLatest, setAwayFromLatest] = useState(false)
   const [otherText, setOtherText] = useState("")
   const [mineText, setMineText] = useState("")
   const mineRef = useRef<HTMLInputElement>(null)
   const label = sttLabel(snapshot.stt)
+  const latestOtherId = snapshot.entries.findLast((entry) => entry.speaker === "other")?.id
 
   useEffect(() => {
     const list = listRef.current
@@ -275,6 +282,13 @@ export function ConversationPanel({ snapshot, conversation, suggestReply, manual
     return () => window.removeEventListener("keydown", onKey)
   }, [])
 
+  const jumpToLatest = () => {
+    const list = listRef.current
+    if (!list) return
+    stickToBottom.current = true
+    setAwayFromLatest(false)
+    list.scrollTo({ top: list.scrollHeight, behavior: "smooth" })
+  }
   const submitOther = () => {
     void conversation.addManual(otherText)
     setOtherText("")
@@ -285,8 +299,14 @@ export function ConversationPanel({ snapshot, conversation, suggestReply, manual
   }
 
   return (
-    <section className="flex flex-col gap-2 rounded-xl border bg-card p-3" aria-label="对话">
-      <div className="flex flex-wrap items-center gap-2">
+    <section
+      className={cn(
+        "flex min-h-0 flex-col gap-2 rounded-xl border bg-card p-2.5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:grid-rows-[auto_auto_minmax(0,1fr)_auto] lg:gap-x-3",
+        className,
+      )}
+      aria-label="对话"
+    >
+      <div className="flex flex-wrap items-center gap-2 lg:col-span-2 lg:row-start-1">
         <h2 className="text-sm font-medium">对话</h2>
         {label && (
           <span className={cn("rounded-full px-2 py-0.5 text-xs", TONE[label.tone])} title={snapshot.stt.message}>
@@ -294,88 +314,104 @@ export function ConversationPanel({ snapshot, conversation, suggestReply, manual
           </span>
         )}
         {snapshot.stt.state === "unconfigured" && snapshot.stt.message && <span className="text-xs text-muted-foreground">{snapshot.stt.message}</span>}
-      </div>
-      {snapshot.stt.error && (
-        <p role="alert" className="flex items-start gap-1.5 text-xs break-words text-destructive">
-          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          {snapshot.stt.error}
-        </p>
-      )}
-
-      <ul
-        ref={listRef}
-        onScroll={(event) => {
-          const list = event.currentTarget
-          stickToBottom.current = list.scrollHeight - list.scrollTop - list.clientHeight < 24
-        }}
-        className="max-h-[22rem] min-h-24 overflow-y-auto rounded-lg border bg-background/50 px-2"
-      >
-        {snapshot.entries.length === 0 && !snapshot.partial ? (
-          <li className="py-3 text-sm text-muted-foreground">
-            {manualInput ? "识别已关：在下面输入对方说的日语，每句下面是假名和中文。" : "对方说的话会一句一句出现在这里，每句下面是假名和中文。"}
-          </li>
-        ) : (
-          snapshot.entries.map((entry) =>
-            entry.speaker === "me" ? (
-              <MineEntry key={entry.id} entry={entry} />
-            ) : (
-              <OtherEntry key={entry.id} entry={entry} pending={snapshot.pending[entry.id] !== undefined && snapshot.translating[entry.id]} />
-            ),
-          )
+        {snapshot.stt.error && (
+          <p role="alert" className="flex w-full items-start gap-1.5 text-xs break-words text-destructive">
+            <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            {snapshot.stt.error}
+          </p>
         )}
-        {snapshot.partial && (
-          <li className="py-2 text-base text-muted-foreground italic" lang="ja" aria-live="polite">
-            {snapshot.partial}
-          </li>
-        )}
-      </ul>
-
-      <div className="sticky bottom-2 z-10 max-h-[60svh] overflow-y-auto rounded-xl lg:max-h-none lg:overflow-visible">
-        <ReplyPanel snapshot={snapshot} conversation={conversation} suggestReply={suggestReply} />
       </div>
 
-      <div className={cn("grid gap-2", manualInput && "md:grid-cols-2")}>
-        {manualInput && (
-          <form
-            className="flex items-center gap-1.5"
-            onSubmit={(event) => {
-              event.preventDefault()
-              submitOther()
-            }}
-          >
-            <input
-              value={otherText}
-              onChange={(event) => setOtherText(event.target.value)}
-              placeholder="输入对方说的日语"
-              aria-label="输入对方说的日语"
-              lang="ja"
-              className={INPUT_CLASS}
-            />
-            <Button type="submit" variant="outline" size="icon-sm" aria-label="添加这句" disabled={!otherText.trim()}>
-              <CornerDownLeft aria-hidden />
-            </Button>
-          </form>
+      <div className="lg:col-start-2 lg:row-start-2">{context}</div>
+
+      <div className="relative min-h-32 flex-1 lg:col-start-1 lg:row-start-2 lg:row-end-4 lg:min-h-0">
+        <ul
+          ref={listRef}
+          onScroll={(event) => {
+            const list = event.currentTarget
+            const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < AT_BOTTOM_PX
+            stickToBottom.current = atBottom
+            setAwayFromLatest(!atBottom)
+          }}
+          className="absolute inset-0 overflow-y-auto rounded-lg border bg-background/50 px-2.5"
+        >
+          {snapshot.entries.length === 0 && !snapshot.partial ? (
+            <li className="py-3 text-sm text-muted-foreground">
+              {manualInput ? "识别已关：在下面输入对方说的日语，每句下面是假名和中文。" : "对方说的话会一句一句出现在这里，每句下面是假名和中文。"}
+            </li>
+          ) : (
+            snapshot.entries.map((entry) =>
+              entry.speaker === "me" ? (
+                <MineEntry key={entry.id} entry={entry} />
+              ) : (
+                <OtherEntry
+                  key={entry.id}
+                  entry={entry}
+                  featured={entry.id === latestOtherId}
+                  pending={snapshot.pending[entry.id] !== undefined && snapshot.translating[entry.id]}
+                />
+              ),
+            )
+          )}
+          {snapshot.partial && (
+            <li className="py-2 text-lg text-muted-foreground italic" lang="ja" aria-live="polite">
+              {snapshot.partial}
+            </li>
+          )}
+        </ul>
+        {awayFromLatest && (
+          <Button variant="secondary" size="sm" className="absolute right-3 bottom-3 shadow-md" onClick={jumpToLatest}>
+            <ArrowDown data-icon="inline-start" aria-hidden />
+            最新
+          </Button>
         )}
+      </div>
+
+      {manualInput && (
         <form
-          className="flex items-center gap-1.5"
+          className="flex items-center gap-1.5 lg:col-start-1 lg:row-start-4"
           onSubmit={(event) => {
             event.preventDefault()
-            submitMine()
+            submitOther()
           }}
         >
           <input
-            ref={mineRef}
-            value={mineText}
-            onChange={(event) => setMineText(event.target.value)}
-            placeholder="我想说…（按 / 聚焦，回车生成）"
-            aria-label="我想说"
+            value={otherText}
+            onChange={(event) => setOtherText(event.target.value)}
+            placeholder="输入对方说的日语"
+            aria-label="输入对方说的日语"
+            lang="ja"
             className={INPUT_CLASS}
           />
-          <Button type="submit" variant="outline" size="icon-sm" aria-label="生成回复" disabled={!mineText.trim()}>
+          <Button type="submit" variant="outline" size="icon" aria-label="添加这句" disabled={!otherText.trim()}>
             <CornerDownLeft aria-hidden />
           </Button>
         </form>
+      )}
+
+      <div className="shrink-0 lg:col-start-2 lg:row-start-3 lg:min-h-0 lg:shrink">
+        <ReplyPanel snapshot={snapshot} conversation={conversation} suggestReply={suggestReply} />
       </div>
+
+      <form
+        className="flex items-center gap-1.5 lg:col-start-2 lg:row-start-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          submitMine()
+        }}
+      >
+        <input
+          ref={mineRef}
+          value={mineText}
+          onChange={(event) => setMineText(event.target.value)}
+          placeholder="我想说…（按 / 聚焦，回车生成）"
+          aria-label="我想说"
+          className={INPUT_CLASS}
+        />
+        <Button type="submit" variant="outline" size="icon" aria-label="生成回复" disabled={!mineText.trim()}>
+          <CornerDownLeft aria-hidden />
+        </Button>
+      </form>
     </section>
   )
 }

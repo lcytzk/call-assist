@@ -7,12 +7,12 @@ import type { WaveformBuffer } from "@/lib/waveform"
 
 const METER_FLOOR_DB = -60
 
-function meterPercent(linear: number): number {
+export function meterPercent(linear: number): number {
   const db = toDbfs(linear)
   return Math.max(0, Math.min(100, ((db - METER_FLOOR_DB) / -METER_FLOOR_DB) * 100))
 }
 
-function meterColor(db: number): string {
+export function meterColor(db: number): string {
   if (db > -3) return "var(--destructive)"
   if (db > -12) return "oklch(0.8 0.16 80)"
   return "oklch(0.72 0.15 155)"
@@ -69,12 +69,12 @@ export function LiveView({ meter, waveform, levels, autoGain }: Props) {
   }, [meter, waveform])
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1.5">
+    <div className="grid gap-2 md:grid-cols-2 md:items-center md:gap-4">
+      <div className="flex flex-col gap-1">
         {(["rms", "peak"] as const).map((key) => (
           <div key={key} className="flex items-center gap-2 text-xs">
             <span className="w-8 shrink-0 text-muted-foreground">{ROW_LABELS[key]}</span>
-            <div className="relative h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
+            <div className="relative h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
               <div ref={(node) => void (rows.current[key].fill = node)} className="h-full rounded-full" style={{ width: 0 }} />
               {key === "peak" && (
                 <div ref={(node) => void (rows.current[key].hold = node)} className="absolute top-0 h-full w-0.5 bg-foreground/70" style={{ left: 0 }} />
@@ -85,15 +85,38 @@ export function LiveView({ meter, waveform, levels, autoGain }: Props) {
             </span>
           </div>
         ))}
+        <p className="text-xs tabular-nums text-muted-foreground">
+          {levels
+            ? autoGain
+              ? `原始 ${formatLevelDb(levels.rawRmsDb)} dB · 放大 ${formatGainDb(levels.gainDb)} dB`
+              : `原始 ${formatLevelDb(levels.rawRmsDb)} dB · 自动放大已关`
+            : "原始 — · 放大 —"}
+        </p>
       </div>
-      <p className="text-xs tabular-nums text-muted-foreground">
-        {levels
-          ? autoGain
-            ? `原始 ${formatLevelDb(levels.rawRmsDb)} dB · 放大 ${formatGainDb(levels.gainDb)} dB`
-            : `原始 ${formatLevelDb(levels.rawRmsDb)} dB · 自动放大已关`
-          : "原始 — · 放大 —"}
-      </p>
-      <canvas ref={canvasRef} className="h-28 w-full rounded-lg bg-muted/50 text-primary" aria-label="实时波形" />
+      <canvas ref={canvasRef} className="h-14 w-full rounded-lg bg-muted/50 text-primary" aria-label="实时波形" />
+    </div>
+  )
+}
+
+/** A thin level bar for the call bar; it advances the meter itself because the full view may be folded away. */
+export function MiniMeter({ meter }: { meter: LevelMeter }) {
+  const fill = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let frame = 0
+    const draw = (now: number) => {
+      meter.advance(now)
+      if (fill.current) {
+        fill.current.style.width = `${meterPercent(meter.rms)}%`
+        fill.current.style.backgroundColor = meterColor(toDbfs(meter.rms))
+      }
+      frame = requestAnimationFrame(draw)
+    }
+    frame = requestAnimationFrame(draw)
+    return () => cancelAnimationFrame(frame)
+  }, [meter])
+  return (
+    <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden>
+      <div ref={fill} className="h-full rounded-full" style={{ width: 0 }} />
     </div>
   )
 }
