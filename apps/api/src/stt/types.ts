@@ -32,6 +32,8 @@ export interface SttStream {
   push(pcm: Int16Array): void
   /** Sends what is buffered, waits briefly for the last results, closes. */
   stop(): Promise<void>
+  /** Keeps an idle connection open; returns the samples of silent audio it added to the stream (0 when a protocol message did it). */
+  keepAlive?(): number
   readonly reconnects: number
 }
 

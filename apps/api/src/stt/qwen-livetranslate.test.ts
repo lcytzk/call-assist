@@ -135,4 +135,17 @@ describe("Qwen3.8 LiveTranslate", () => {
     expect(events.of("error")).toEqual([])
     await stream.stop()
   })
+
+  it("keeps an idle connection open with 100 ms of silent audio", async () => {
+    server = await liveTranslateServer(() => {})
+    const events = collectEvents()
+    const stream = new QwenLiveTranslateStream(OPTIONS, events.emit, settings(server.url)).open()
+    await waitFor(() => events.of("status").some((event) => event.state === "live"))
+    expect(stream.keepAlive()).toBe(1600)
+    await waitFor(() => server!.connections[0].received.length === 2)
+    const append = JSON.parse(server.connections[0].received[1] as string)
+    expect(append.type).toBe("input_audio_buffer.append")
+    expect(Buffer.from(append.audio, "base64")).toEqual(Buffer.alloc(3200))
+    await stream.stop()
+  })
 })

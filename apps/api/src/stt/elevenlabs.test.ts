@@ -147,6 +147,22 @@ describe("ElevenLabs Scribe v2 realtime", () => {
   })
 })
 
+describe("ElevenLabs keepalive", () => {
+  it("keeps an idle connection open with 100 ms of digital silence, which counts as audio sent", async () => {
+    server = await fakeServer((connection) => send(connection, { message_type: "session_started", session_id: "s", config: {} }))
+    const events = collectEvents()
+    const stream = new ElevenLabsStream(OPTIONS, events.emit, settings(server.url)).open()
+    expect(stream.keepAlive()).toBe(0)
+    await waitFor(() => events.of("status").some((event) => event.state === "live"))
+    expect(stream.keepAlive()).toBe(1600)
+    await waitFor(() => server!.connections[0].received.length === 1)
+    const chunk = JSON.parse(server.connections[0].received[0] as string)
+    expect(chunk).toMatchObject({ message_type: "input_audio_chunk", commit: false })
+    expect(Buffer.from(chunk.audio_base_64, "base64")).toEqual(Buffer.alloc(3200))
+    await stream.stop()
+  })
+})
+
 describe("keyterms", () => {
   it("keeps at most 50 terms of 20 characters", () => {
     const many = Array.from({ length: 60 }, (_, index) => `語${index}`)

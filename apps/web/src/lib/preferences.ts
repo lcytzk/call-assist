@@ -23,6 +23,9 @@ export interface Preferences {
   /** The user's own microphone as a second input; on unless switched off. */
   micEnabled?: boolean
   micDeviceId?: string
+  /** Hold silence back from the recogniser to save its cost; both off unless chosen. */
+  micGate?: boolean
+  otherGate?: boolean
   /** How long the other party must be quiet before a reply is suggested. */
   replyPauseMs?: number
 }

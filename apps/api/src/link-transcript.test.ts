@@ -136,4 +136,71 @@ describe("recording with speech recognition", () => {
     expect(messages).toContainEqual(expect.objectContaining({ type: "stt_status", state: "off" }))
     expect(messages.some((message) => message.type === "recorded")).toBe(true)
   })
+
+  describe("holding silence back from the recognisers", () => {
+    const silence48k = () => new Int16Array(960)
+    const tone16k = (ms: number) => {
+      const samples = Int16Array.from({ length: (16 * ms), }, (_, i) => Math.round(Math.sin(i * 0.3) * 8000))
+      return Buffer.from(samples.buffer)
+    }
+    const feedOther = (link: CaptureLink, seconds: number) => {
+      for (let i = 0; i < seconds * 50; i++) (link as unknown as { forward(samples: Int16Array): void }).forward(silence48k())
+    }
+    const logs = (messages: ServerMessage[]) => messages.filter((message) => message.type === "log").map((message) => (message as { line: string }).line)
+
+    it("sends the microphone's recogniser nothing while the user is silent, and says how much was saved at the end", async () => {
+      const { link, messages, pushedPerStream } = makeLink({ key: "K" })
+      link.begin({ provider: "soniox", mic: true, micGate: true })
+      for (let i = 0; i < 4; i++) link.pushMicPcm(Buffer.alloc(32000))
+      expect(pushedPerStream[1]).toBe(0)
+      link.pushMicPcm(tone16k(1000))
+      expect(pushedPerStream[1]).toBeGreaterThan(8000)
+      await link.endRecording()
+      expect(logs(messages).find((line) => line.startsWith("我的声音"))).toMatch(/收到 5 秒，上传识别 \d+ 秒（省 \d+%）/)
+    })
+
+    it("sends the other party's recogniser nothing while the phone is silent, and by default streams everything as before", async () => {
+      const gated = makeLink({ key: "K" })
+      gated.link.begin({ provider: "soniox", otherGate: true })
+      feedOther(gated.link, 3)
+      expect(gated.pushedSamples.count).toBe(0)
+      await gated.link.endRecording()
+      expect(logs(gated.messages).find((line) => line.startsWith("对方的声音"))).toMatch(/收到 3 秒，上传识别 0 秒（省 100%）/)
+
+      const open = makeLink({ key: "K" })
+      open.link.begin({ provider: "soniox" })
+      feedOther(open.link, 3)
+      expect(open.pushedSamples.count).toBeGreaterThan(47000)
+      await open.link.endRecording()
+      expect(logs(open.messages).some((line) => line.includes("上传识别"))).toBe(false)
+    })
+
+    it("with micGate off the microphone is streamed as before", async () => {
+      const { link, pushedPerStream } = makeLink({ key: "K" })
+      link.begin({ provider: "soniox", mic: true })
+      for (let i = 0; i < 2; i++) link.pushMicPcm(Buffer.alloc(32000))
+      expect(pushedPerStream[1]).toBe(32000)
+      await link.endRecording()
+    })
+
+    it("saves the lines of both channels in the order they were spoken although the microphone skipped its silence", async () => {
+      const emits: ((event: SttEvent) => void)[] = []
+      const { link, messages } = makeLink({ key: "K", onProvider: (fn) => emits.push(fn) })
+      void link.start()
+      await wait(300)
+      link.begin({ provider: "soniox", mic: true, micGate: true })
+      for (let i = 0; i < 6; i++) link.pushMicPcm(Buffer.alloc(32000))
+      link.pushMicPcm(tone16k(1000))
+      // the user spoke at 6 s of the call; the recogniser saw its stream start 520 ms into the first sent block
+      const final = (emit: (event: SttEvent) => void, segmentId: number, text: string, startMs: number) =>
+        emit({ type: "final", segmentId, text, startMs, endMs: startMs + 800, timing: "provider", receivedAt: Date.now() })
+      final(emits[0], 1, "もしもし", 2000)
+      final(emits[1], 1, "はい", 520)
+      final(emits[0], 2, "予約をお願いします", 9000)
+      await wait(1200)
+      await link.endRecording()
+      const recorded = messages.find((message) => message.type === "recorded") as Extract<ServerMessage, { type: "recorded" }>
+      expect(store.transcript(recorded.session.id)?.map((entry) => entry.text)).toEqual(["もしもし", "はい", "予約をお願いします"])
+    })
+  })
 })

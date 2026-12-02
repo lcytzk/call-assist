@@ -2,6 +2,7 @@ import { Decimator48to16 } from "./downsample.ts"
 import { analyzerReady, initAnalyzer, readJapanese } from "./kana/index.ts"
 import type { Reading } from "./kana/types.ts"
 import type { SecretReader } from "./secrets.ts"
+import { SpeechGate, type GateRun, type SpeechGateOptions } from "./speech-gate.ts"
 import { PROVIDERS, providerStatuses, startProvider } from "./stt/registry.ts"
 import { type ProviderId, STT_SAMPLE_RATE, type SttEvent, type SttStream } from "./stt/types.ts"
 import type { ServerMessage, TranscriptEntry } from "./types.ts"
@@ -16,6 +17,21 @@ export interface SttSessionConfig {
   /** Input PCM rate pushed to `push()`; 48 kHz is decimated to 16 kHz, 16 kHz is forwarded as-is. */
   sampleRate?: 48000 | 16000
   idPrefix?: string
+  /** Sends the recogniser audio only around speech; it is billed by the time streamed. */
+  gate?: SpeechGateOptions
+}
+
+/** Below the shortest idle timeout of any provider (ElevenLabs closes after 15 s). */
+export const KEEPALIVE_INTERVAL_MS = 5000
+
+interface TimelineSegment {
+  streamMs: number
+  realMs: number
+}
+
+export interface GateSummary {
+  receivedSeconds: number
+  sentSeconds: number
 }
 
 export interface SttSessionDependencies {
@@ -46,12 +62,19 @@ export class SttSession {
   private firstPartialAt?: number
   private readonly finalReceivedAt = new Map<number, number>()
   private pushedSamples = 0
+  private forwardedSamples = 0
+  private forwardedEnd?: number
+  private readonly gate?: SpeechGate
+  private readonly segments: TimelineSegment[] = []
+  private keepAliveTimer?: NodeJS.Timeout
   private fatal = false
 
   constructor(
     readonly config: SttSessionConfig,
     private readonly deps: SttSessionDependencies,
-  ) {}
+  ) {
+    if (config.gate) this.gate = new SpeechGate(config.gate)
+  }
 
   get reconnects(): number {
     return this.stream?.reconnects ?? 0
@@ -69,8 +92,14 @@ export class SttSession {
     return this.speaker === "me" ? { ...message, speaker: "me" } : message
   }
 
+  /** Audio received so far: the call's real timeline, whatever was held back from the provider. */
   get streamMs(): number {
-    return (this.pushedSamples * 1000) / STT_SAMPLE_RATE
+    return samplesToMs(this.pushedSamples)
+  }
+
+  /** What was and was not sent to the provider; undefined when nothing is held back. */
+  get gateSummary(): GateSummary | undefined {
+    return this.gate && { receivedSeconds: this.pushedSamples / STT_SAMPLE_RATE, sentSeconds: this.forwardedSamples / STT_SAMPLE_RATE }
   }
 
   start(): void {
@@ -89,22 +118,52 @@ export class SttSession {
       return
     }
     this.stream = stream
+    if (this.gate) {
+      this.keepAliveTimer = setInterval(() => this.keepAlive(), KEEPALIVE_INTERVAL_MS)
+      this.keepAliveTimer.unref()
+    }
+  }
+
+  private keepAlive(): void {
+    if (this.gate?.sending || this.fatal) return
+    this.forwardedSamples += this.stream?.keepAlive?.() ?? 0
   }
 
   /** Post-gain 48 kHz mono (or 16 kHz when `sampleRate: 16000`), the same timeline the recording gets. */
   push(samplesIn: Int16Array): void {
     const samples = this.config.sampleRate === 16000 ? samplesIn : this.decimator.push(samplesIn)
     this.pushedSamples += samples.length
+    if (!this.gate) return this.forward(samples)
+    for (const run of this.gate.push(samples)) this.forwardRun(run)
+  }
+
+  private forwardRun(run: GateRun): void {
+    if (run.startSample !== this.forwardedEnd) this.segments.push({ streamMs: samplesToMs(this.forwardedSamples), realMs: samplesToMs(run.startSample) })
+    this.forwardedEnd = run.startSample + run.pcm.length
+    this.forward(run.pcm)
+  }
+
+  private forward(samples: Int16Array): void {
+    this.forwardedSamples += samples.length
     if (!this.fatal) this.stream?.push(samples)
   }
 
+  /** Provider times count only what was sent; entries belong on the call's real timeline. */
+  private realMs(streamMs: number): number {
+    if (!this.gate) return streamMs
+    const segment = [...this.segments].reverse().find((candidate) => candidate.streamMs <= streamMs)
+    return segment ? segment.realMs + streamMs - segment.streamMs : streamMs
+  }
+
   async stop(): Promise<TranscriptEntry[]> {
+    clearInterval(this.keepAliveTimer)
     await this.stream?.stop()
     this.stream = undefined
     return this.entries
   }
 
   abort(): void {
+    clearInterval(this.keepAliveTimer)
     void this.stream?.stop()
     this.stream = undefined
   }
@@ -139,8 +198,8 @@ export class SttSession {
           provider,
           text: event.text,
           reading: readingOf(event.text),
-          startMs: event.startMs,
-          endMs: event.endMs,
+          startMs: this.realMs(event.startMs),
+          endMs: this.realMs(event.endMs),
           timing: event.timing,
           ...latency,
         }
@@ -149,7 +208,7 @@ export class SttSession {
         return
       }
       case "timing":
-        return this.patch(this.entryId(event.segmentId), { startMs: event.startMs, endMs: event.endMs, timing: "provider" })
+        return this.patch(this.entryId(event.segmentId), { startMs: this.realMs(event.startMs), endMs: this.realMs(event.endMs), timing: "provider" })
       case "translation": {
         const finalAt = this.finalReceivedAt.get(event.segmentId)
         const zhMs = finalAt !== undefined ? Math.max(0, Date.now() - finalAt) : undefined
@@ -176,4 +235,8 @@ export class SttSession {
     Object.assign(entry, patch)
     this.deps.send({ type: "entry_update", id, patch })
   }
+}
+
+function samplesToMs(samples: number): number {
+  return (samples * 1000) / STT_SAMPLE_RATE
 }

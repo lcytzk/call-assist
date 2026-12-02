@@ -49,6 +49,11 @@ export class SonioxStream extends WsStreamAdapter {
     return { Authorization: `Bearer ${this.settings.apiKey}` }
   }
 
+  keepAlive(): number {
+    this.sendIfOpen(JSON.stringify({ type: "keepalive" }))
+    return 0
+  }
+
   protected onOpen(ws: WebSocket): void {
     const terms = (this.options.keyterms ?? []).filter(Boolean)
     const context: Record<string, unknown> = {}

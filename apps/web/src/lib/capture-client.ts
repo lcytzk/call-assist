@@ -21,6 +21,9 @@ export interface BeginConfig {
   translate?: boolean
   /** The page sends its own microphone as binary frames; the backend recognises it as the user's side. */
   mic?: boolean
+  /** Hold silence back from each recogniser (saves its cost); both off unless chosen. */
+  micGate?: boolean
+  otherGate?: boolean
 }
 
 export interface LinkCallbacks {

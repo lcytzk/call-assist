@@ -124,4 +124,15 @@ describe("Soniox real-time", () => {
     clearInterval(feeder)
     await stream.stop()
   }, 15000)
+
+  it("keeps an idle connection open with the keepalive message and adds nothing to the audio", async () => {
+    server = await fakeServer(() => {})
+    const events = collectEvents()
+    const stream = new SonioxStream(OPTIONS, events.emit, settings(server.url)).open()
+    await waitFor(() => events.of("status").some((event) => event.state === "live"))
+    expect(stream.keepAlive()).toBe(0)
+    await waitFor(() => server!.connections[0].received.length === 2)
+    expect(JSON.parse(server.connections[0].received[1] as string)).toEqual({ type: "keepalive" })
+    await stream.stop()
+  })
 })

@@ -6,7 +6,8 @@ import { int16ToBuffer } from "./pcm.ts"
 import { ResilientCapture } from "./resilient-capture.ts"
 import type { SecretReader } from "./secrets.ts"
 import { SCRCPY_AUDIO_SOURCES } from "./scrcpy.ts"
-import { SttSession, type SttSessionConfig } from "./stt-session.ts"
+import { MIC_GATE, OTHER_GATE } from "./speech-gate.ts"
+import { type GateSummary, SttSession, type SttSessionConfig } from "./stt-session.ts"
 import { isProviderId, type ProviderId } from "./stt/types.ts"
 import type { SessionRecorder, SessionStore } from "./session-store.ts"
 import { ToneCapture } from "./test-tone.ts"
@@ -51,6 +52,10 @@ export interface BeginConfig {
   provider?: string
   translate?: boolean
   mic?: boolean
+  /** Hold back silence from the recogniser of the user's microphone; off unless true. */
+  micGate?: boolean
+  /** Same for the other party's channel. */
+  otherGate?: boolean
 }
 
 export function parseBeginConfig(text: string): BeginConfig {
@@ -65,7 +70,7 @@ export function parseBeginConfig(text: string): BeginConfig {
 function sttConfigOf(config: BeginConfig): SttSessionConfig {
   const provider: ProviderId | undefined = config.provider && isProviderId(config.provider) ? config.provider : undefined
   const keyterms = (config.keyterms ?? []).map((term) => String(term).trim()).filter(Boolean)
-  return { provider, topic: config.topic?.trim() || undefined, keyterms, translate: Boolean(config.translate) }
+  return { provider, topic: config.topic?.trim() || undefined, keyterms, translate: Boolean(config.translate), gate: config.otherGate === true ? OTHER_GATE : undefined }
 }
 
 type Phase = "starting" | "streaming" | "reconnecting"
@@ -183,7 +188,7 @@ export class CaptureLink {
     this.stt.start()
     if (config.mic && stt.provider) {
       this.micStt = new SttSession(
-        { ...stt, speaker: "me", sampleRate: 16000, idPrefix: "me" },
+        { ...stt, speaker: "me", sampleRate: 16000, idPrefix: "me", gate: config.micGate === true ? MIC_GATE : undefined },
         {
           secrets: this.dependencies.secrets,
           send: (message) => {
@@ -221,7 +226,16 @@ export class CaptureLink {
     const [otherEntries, meEntries] = await Promise.all([stt ? stt.stop() : Promise.resolve([]), micStt ? micStt.stop() : Promise.resolve([])])
     if (stt) this.sink.sendJson({ type: "stt_status", provider: stt.config.provider, state: "off" })
     if (micStt) this.sink.sendJson({ type: "stt_status", speaker: "me", provider: micStt.config.provider, state: "off" })
+    this.logGateSummary("对方", stt?.gateSummary)
+    this.logGateSummary("我", micStt?.gateSummary)
     return [...otherEntries, ...meEntries].sort((a, b) => a.startMs - b.startMs)
+  }
+
+  private logGateSummary(channel: string, summary: GateSummary | undefined): void {
+    if (!summary || !summary.receivedSeconds) return
+    const { receivedSeconds, sentSeconds } = summary
+    const saved = receivedSeconds > 0 ? Math.round((1 - sentSeconds / receivedSeconds) * 100) : 0
+    this.sink.sendJson({ type: "log", line: `${channel}的声音：收到 ${Math.round(receivedSeconds)} 秒，上传识别 ${Math.round(sentSeconds)} 秒（省 ${saved}%）` })
   }
 
   setTopic(topic: string): void {

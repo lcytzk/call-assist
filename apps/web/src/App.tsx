@@ -61,6 +61,8 @@ export function App() {
   const [replyPauseMs, setReplyPauseMs] = useState(() => savedReplyPauseMs(loadPreferences()))
   const [micEnabled, setMicEnabled] = useState(() => loadPreferences().micEnabled ?? true)
   const [micDeviceId, setMicDeviceId] = useState(() => loadPreferences().micDeviceId)
+  const [micGate, setMicGate] = useState(() => loadPreferences().micGate ?? false)
+  const [otherGate, setOtherGate] = useState(() => loadPreferences().otherGate ?? false)
   const providers = useProviders()
   const recognizer = recognizerById(recognizerChoice ?? defaultRecognizer(providers.configured))
   const providerTranslates = recognize && suppliesChinese(recognizer, translate)
@@ -90,8 +92,10 @@ export function App() {
       provider: recognize ? recognizer.id : undefined,
       translate: providerTranslates,
       mic: micActive,
+      micGate,
+      otherGate,
     }),
-    [keyterms, recognize, recognizer.id, providerTranslates, micActive],
+    [keyterms, recognize, recognizer.id, providerTranslates, micActive, micGate, otherGate],
   )
   const { refresh: refreshSessions } = sessions
   const onRecorded = useCallback(() => void refreshSessions(), [refreshSessions])
@@ -119,8 +123,10 @@ export function App() {
       replyPauseMs,
       micEnabled,
       micDeviceId,
+      micGate,
+      otherGate,
     })
-  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, keytermsText, replyProvider, deepseekModel, difficulty, replyPauseMs, micEnabled, micDeviceId])
+  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, keytermsText, replyProvider, deepseekModel, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -179,6 +185,10 @@ export function App() {
           onReplyPauseMsChange={setReplyPauseMs}
           micEnabled={micEnabled}
           onMicEnabledChange={setMicEnabled}
+          micGate={micGate}
+          onMicGateChange={setMicGate}
+          otherGate={otherGate}
+          onOtherGateChange={setOtherGate}
           micDeviceId={micDeviceId}
           onMicDeviceIdChange={setMicDeviceId}
           ordinaryCall={source === ORDINARY_CALL}

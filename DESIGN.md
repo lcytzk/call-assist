@@ -20,6 +20,10 @@
 
 浏览器（`lib/mic-capture.ts`）用 `getUserMedia`（回声消除 / 降噪 / 自动增益）取 Mac 麦克风，AudioWorklet（`public/mic-worklet.js`）每约 20 ms 交出一块，页面降到 16 kHz s16le（`lib/mic-pcm.ts` 的 `Downsampler`），作为二进制消息发到同一条 `/api/stream` ──► `CaptureLink.pushMicPcm` ──► 第二个 `SttSession`（`speaker:"me"`、id 前缀 `me`）。`begin` 配置带 `mic:true`（设置里开着且识别开着），后端不管设备此刻在不在都会启动第二路识别。找不到麦克风时每 3 秒和每次 `devicechange` 重试，中途插上耳机会自动接上；选中的设备被拔掉时退回系统默认。第二路没有说话检测和录音，只有转写；`partial` / `stt_status` / `stt_error` 带 `speaker:"me"`，页面分开存（`partialMe`、`sttMe`）。用户说的定稿不调用模型；之后发给模型的回合里它标 `spoken`，提示词写成「用户（刚才说）」。建议回复在用户说话之后标「你已回复」并变淡（`isReplyStale`）。
 
+### 没说话时不上传识别（省识别费用，默认关）
+
+识别按推流时长计费，两路各有一个开关（设置里「对方：没说话时不上传」「我的麦克风 → 没说话时不上传」，`BeginConfig.micGate` / `otherGate`，都是 `true` 才开；关着时行为和以前完全一样，整路推流）。开了之后 `SttSession` 在 16 kHz 之后、推给识别服务之前过一道 `SpeechGate`（`speech-gate.ts`，自包含，只依赖 `measureFrame` 和 `VoiceActivityDetector`）：20 ms 一帧，噪声底自适应的能量检测，连续约 60 ms 超过阈值才开；开时先补发开口前的预滚（我 500 ms / 对方 700 ms），说完后再多发一段拖尾（我 1200 ms / 对方 1500 ms，必须比识别服务自己的句尾静音 0.5–0.8 s 长，否则它收不到句尾），然后停发。录音（audio.wav）和电平表不受影响，只是不把静音送给识别。静音期间 `SttSession` 每 5 s 调 `SttStream.keepAlive()`：Soniox 发 `{"type":"keepalive"}`；ElevenLabs（官方：15 s 没有任何客户端消息就关连接，不可调）、Qwen3-ASR 和 Qwen LiveTranslate（文档没写空闲超时）发 100 ms 数字静音，这 100 ms 计入已上传时长。识别服务给的时间只算上传出去的音频，`SttSession` 用一张（流时间, 真实时间）分段表把条目的 `startMs/endMs` 映射回通话的真实时间线，所以两路条目的先后顺序不受影响。通话结束时各发一条日志：「对方的声音 / 我的声音：收到 N 秒，上传识别 M 秒（省 X%）」。注意 Soniox 文档写明按「整条流的时长」计费，所以对它只关音频并不省钱，要省得断开连接再重连（未做）。
+
 ## 来源
 
 用户只看到一个：「手机声音」。其余是后端能力，不进主界面。

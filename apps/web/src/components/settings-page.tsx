@@ -37,6 +37,10 @@ export interface SettingsPageProps {
   onReplyPauseMsChange: (ms: number) => void
   micEnabled: boolean
   onMicEnabledChange: (enabled: boolean) => void
+  micGate: boolean
+  onMicGateChange: (enabled: boolean) => void
+  otherGate: boolean
+  onOtherGateChange: (enabled: boolean) => void
   micDeviceId: string | undefined
   onMicDeviceIdChange: (deviceId: string | undefined) => void
   ordinaryCall: boolean
@@ -156,6 +160,13 @@ export function SettingsPage(props: SettingsPageProps) {
             <Switch checked={props.translate} disabled={props.recording} onCheckedChange={props.onTranslateChange} />
           </label>
         )}
+        <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
+          <span>
+            对方：没说话时不上传
+            <span className="ml-1.5 text-xs text-muted-foreground">省识别费用，默认关</span>
+          </span>
+          <Switch checked={props.otherGate} disabled={props.recording} onCheckedChange={props.onOtherGateChange} />
+        </label>
       </section>
 
       <section className="flex flex-col gap-2 rounded-xl border bg-card p-3">
@@ -233,6 +244,15 @@ export function SettingsPage(props: SettingsPageProps) {
           </span>
           <Switch checked={props.micEnabled} disabled={props.recording} onCheckedChange={props.onMicEnabledChange} />
         </label>
+        {props.micEnabled && (
+          <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
+            <span>
+              没说话时不上传
+              <span className="ml-1.5 text-xs text-muted-foreground">省识别费用，默认关</span>
+            </span>
+            <Switch checked={props.micGate} disabled={props.recording} onCheckedChange={props.onMicGateChange} />
+          </label>
+        )}
         {props.micEnabled && (
           <label className="flex flex-col gap-0.5 text-sm">
             <span className="text-xs text-muted-foreground">麦克风</span>

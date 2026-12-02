@@ -5,6 +5,7 @@ const MAX_QUEUED_SECONDS = 30
 const MAX_CONSECUTIVE_FAILURES = 8
 const BACKOFF_MS = [500, 1000, 2000, 4000, 5000]
 const HANDSHAKE_TIMEOUT_MS = 10_000
+const KEEPALIVE_SILENCE_SAMPLES = 1600
 
 type Verdict = "fatal" | "retry"
 
@@ -109,6 +110,20 @@ export abstract class WsStreamAdapter implements SttStream {
     this.pushedSamples += pcm.length
     if (this.accumulatedSamples >= this.chunkSamples) this.cutChunks(false)
     this.pump()
+  }
+
+  /** For providers without a keepalive message, a short block of silence counts as client activity. */
+  keepAlive(): number {
+    if (!this.ready || this.stopping || this.stopped) return 0
+    this.push(new Int16Array(KEEPALIVE_SILENCE_SAMPLES))
+    return KEEPALIVE_SILENCE_SAMPLES
+  }
+
+  protected sendIfOpen(data: string): boolean {
+    const ws = this.ws
+    if (!this.ready || !ws || ws.readyState !== WebSocket.OPEN) return false
+    ws.send(data)
+    return true
   }
 
   private cutChunks(includeRemainder: boolean): void {

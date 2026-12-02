@@ -1,6 +1,7 @@
-import { beforeAll, describe, expect, it } from "vitest"
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { initAnalyzer } from "./kana/index.ts"
-import { SttSession } from "./stt-session.ts"
+import { MIC_GATE, OTHER_GATE } from "./speech-gate.ts"
+import { KEEPALIVE_INTERVAL_MS, SttSession, type SttSessionConfig } from "./stt-session.ts"
 import type { ProviderId, SttEvent } from "./stt/types.ts"
 import type { ServerMessage } from "./types.ts"
 
@@ -98,5 +99,126 @@ describe("SttSession", () => {
     expect(session.entries.map((entry) => entry.id)).toEqual(["m1", "s2"])
     expect(session.entries[1]).toMatchObject({ zh: "是的", replyMs: 2100 })
     expect((session.entries[1] as never as Record<string, unknown>).id_ignored).toBeUndefined()
+  })
+})
+
+describe("SttSession with a speech gate", () => {
+  afterEach(() => vi.useRealTimers())
+
+  const RATE = 16000
+  const silence = (ms: number) => new Int16Array((RATE * ms) / 1000)
+  const tone = (ms: number) => Int16Array.from({ length: (RATE * ms) / 1000 }, (_, i) => Math.round(Math.sin(i * 0.3) * 8000))
+
+  function gated(config: Partial<SttSessionConfig> = {}) {
+    const sent: ServerMessage[] = []
+    const pushed: Int16Array[] = []
+    let keepAlives = 0
+    let emit: (event: SttEvent) => void = () => {}
+    const session = new SttSession(
+      { provider: "soniox" as ProviderId, keyterms: [], translate: false, speaker: "me", sampleRate: 16000, idPrefix: "me", gate: MIC_GATE, ...config },
+      {
+        secrets: { get: () => "KEY" },
+        send: (message) => void sent.push(message),
+        spans: () => [],
+        start: (_id, _options, onEvent) => {
+          emit = onEvent
+          return { push: (pcm) => void pushed.push(pcm), stop: async () => {}, reconnects: 0, keepAlive: () => (keepAlives++, 0) }
+        },
+      },
+    )
+    const feed = (signal: Int16Array, pushMs = 20) => {
+      for (let at = 0; at < signal.length; at += (RATE * pushMs) / 1000) session.push(signal.slice(at, at + (RATE * pushMs) / 1000))
+    }
+    const sentSamples = () => pushed.reduce((sum, chunk) => sum + chunk.length, 0)
+    return { session, sent, pushed, feed, sentSamples, keepAlives: () => keepAlives, emit: (event: SttEvent) => emit(event) }
+  }
+
+  it("holds silence back from the provider but still counts it as received", async () => {
+    const { session, feed, sentSamples } = gated()
+    session.start()
+    feed(silence(4000))
+    expect(sentSamples()).toBe(0)
+    expect(session.streamMs).toBe(4000)
+    expect(session.gateSummary).toEqual({ receivedSeconds: 4, sentSeconds: 0 })
+    await session.stop()
+  })
+
+  it("without a gate everything goes through as before and there is no summary", async () => {
+    const { session, feed, sentSamples } = gated({ gate: undefined })
+    session.start()
+    feed(silence(2000))
+    expect(sentSamples()).toBe(32000)
+    expect(session.gateSummary).toBeUndefined()
+    await session.stop()
+  })
+
+  it("maps provider times back onto the call's real timeline across a gap", async () => {
+    const { session, feed, sentSamples, emit } = gated()
+    session.start()
+    feed(silence(5000))
+    feed(tone(1000))
+    // speech began at 5000 ms; the provider has seen the 500 ms before it plus the onset, so it started at 520 ms of its stream
+    emit({ type: "final", segmentId: 1, text: "はい", startMs: 520, endMs: 1520, timing: "provider", receivedAt: 1 })
+    feed(silence(15_000))
+    const streamAtSecondSpeech = (sentSamples() * 1000) / RATE
+    feed(tone(1000))
+    emit({ type: "final", segmentId: 2, text: "お願いします", startMs: streamAtSecondSpeech + 520, endMs: streamAtSecondSpeech + 1520, timing: "provider", receivedAt: 2 })
+    emit({ type: "timing", segmentId: 2, startMs: streamAtSecondSpeech + 540, endMs: streamAtSecondSpeech + 1500 })
+    const [first, second] = session.entries
+    expect(first.startMs).toBeCloseTo(5000, -1)
+    expect(first.endMs).toBeCloseTo(6000, -1)
+    expect(second.startMs).toBeCloseTo(21_020, -1)
+    expect(second.endMs).toBeCloseTo(21_980, -1)
+    await session.stop()
+  })
+
+  it("keeps entries of both channels in order when one of them was gated", async () => {
+    const me = gated()
+    me.session.start()
+    me.feed(silence(8000))
+    me.feed(tone(1000))
+    me.emit({ type: "final", segmentId: 1, text: "はい", startMs: 520, endMs: 1500, timing: "provider", receivedAt: 1 })
+    const other = gated({ speaker: "other", idPrefix: "s", gate: OTHER_GATE })
+    other.session.start()
+    other.emit({ type: "final", segmentId: 1, text: "もしもし", startMs: 3000, endMs: 4000, timing: "provider", receivedAt: 1 })
+    other.emit({ type: "final", segmentId: 2, text: "予約は？", startMs: 12_000, endMs: 13_000, timing: "provider", receivedAt: 2 })
+    const merged = [...other.session.entries, ...me.session.entries].sort((a, b) => a.startMs - b.startMs)
+    expect(merged.map((entry) => entry.text)).toEqual(["もしもし", "はい", "予約は？"])
+    await me.session.stop()
+    await other.session.stop()
+  })
+
+  it("keeps the connection alive while gated silence goes on, and not while audio is being sent", async () => {
+    vi.useFakeTimers()
+    const { session, feed, keepAlives } = gated()
+    session.start()
+    feed(silence(1000))
+    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS * 3)
+    expect(keepAlives()).toBe(3)
+
+    feed(tone(500))
+    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
+    expect(keepAlives()).toBe(3)
+
+    feed(silence(3000))
+    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
+    expect(keepAlives()).toBe(4)
+    await session.stop()
+    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS * 3)
+    expect(keepAlives()).toBe(4)
+  })
+
+  it("counts silent audio a keepalive added to the stream as sent", async () => {
+    vi.useFakeTimers()
+    const sent: Int16Array[] = []
+    const session = new SttSession(
+      { provider: "elevenlabs", keyterms: [], translate: false, sampleRate: 16000, gate: MIC_GATE },
+      { secrets: { get: () => "KEY" }, send: () => {}, spans: () => [], start: () => ({ push: (pcm) => void sent.push(pcm), stop: async () => {}, reconnects: 0, keepAlive: () => 1600 }) },
+    )
+    session.start()
+    session.push(silence(1000))
+    vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS)
+    expect(session.gateSummary).toEqual({ receivedSeconds: 1, sentSeconds: 0.1 })
+    await session.stop()
   })
 })
