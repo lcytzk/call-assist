@@ -150,7 +150,7 @@ server.on("upgrade", (request: IncomingMessage, socket, head) => {
 
 /**
  * `source`, `serial`, `agc=0|1`, `record=1` (begin saving at once, with `config=<json>`). Text messages from the page:
- * `begin` or `begin:<json {topic, keyterms, provider, translate}>`, `entry:<json>` (a turn or an answer of the page's), `stop` (stop saving, stay warm), `agc:1|0`. Closing the socket ends the capture.
+ * `begin` or `begin:<json {topic, keyterms, provider, translate}>`, `topic:<json string>` (the topic edited during the call), `entry:<json>` (a turn or an answer of the page's), `stop` (stop saving, stay warm), `agc:1|0`. Closing the socket ends the capture.
  */
 function handleStream(ws: import("ws").WebSocket, url: URL): void {
   const source = url.searchParams.get("source") ?? ""
@@ -181,7 +181,14 @@ function handleStream(ws: import("ws").WebSocket, url: URL): void {
     void linkReady.then((link) => {
       if (text === "begin") link.begin()
       else if (text.startsWith("begin:")) link.begin(parseBeginConfig(text.slice("begin:".length)))
-      else if (text.startsWith("entry:")) {
+      else if (text.startsWith("topic:")) {
+        try {
+          const topic = JSON.parse(text.slice("topic:".length)) as unknown
+          if (typeof topic === "string") link.setTopic(topic)
+        } catch {
+          /* a malformed message from the page is dropped */
+        }
+      } else if (text.startsWith("entry:")) {
         try {
           const patch = JSON.parse(text.slice("entry:".length)) as { id?: unknown }
           if (typeof patch.id === "string") link.upsertEntry(patch as { id: string })

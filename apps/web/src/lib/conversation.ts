@@ -26,7 +26,6 @@ export interface ConversationSnapshot {
   pendingMode: Readonly<Record<string, ReplyMode>>
   /** A reason replies cannot be had at all (model off, no key): shown once in the reply panel. */
   blocked?: { code: string; message: string }
-  notes: readonly string[]
 }
 
 export interface ConversationContext {
@@ -61,7 +60,6 @@ export class Conversation {
   private pending: Record<string, number> = {}
   private modes: Record<string, ReplyMode> = {}
   private blocked?: { code: string; message: string }
-  private notes: string[] = []
   private manualCounter = 0
   private snapshot!: ConversationSnapshot
   private readonly listeners = new Set<Listener>()
@@ -94,7 +92,6 @@ export class Conversation {
       pending: { ...this.pending },
       pendingMode: { ...this.modes },
       blocked: this.blocked,
-      notes: [...this.notes],
     }
     for (const listener of this.listeners) listener()
   }
@@ -102,7 +99,6 @@ export class Conversation {
   reset(): void {
     this.entries = []
     this.partial = ""
-    this.notes = []
     this.pending = {}
     this.modes = {}
     this.waiting.length = 0
@@ -200,33 +196,6 @@ export class Conversation {
     this.enqueue(entry.id, "reply")
   }
 
-  /** A standing instruction for the replies that follow; no model call. */
-  addNote(text: string): void {
-    const trimmed = text.trim()
-    if (!trimmed) return
-    const at = this.now()
-    const entry: TranscriptEntry = {
-      id: `n${++this.manualCounter}`,
-      speaker: "me",
-      source: "typed",
-      kind: "note",
-      text: trimmed,
-      startMs: at,
-      endMs: at,
-      timing: "manual",
-    }
-    this.entries.push(entry)
-    this.notes.push(trimmed)
-    this.deps.sendEntry({
-      id: entry.id,
-      speaker: "me",
-      source: "typed",
-      kind: "note",
-      text: trimmed,
-    })
-    this.publish()
-  }
-
   /** An explicit ask for a suggested reply, whatever the switch says. */
   regenerate(id: string): void {
     this.blocked = undefined
@@ -270,20 +239,14 @@ export class Conversation {
     const { topic, keyterms, difficulty } = this.deps.context()
     const turns: ReplyTurn[] = this.entries
       .slice(0, index)
-      .filter((earlier) => earlier.kind !== "note")
       .map((earlier) => ({
         speaker: earlier.speaker,
         text: earlier.text,
         replyJa: earlier.reply?.ja,
       }))
-    const notes = this.entries
-      .slice(0, index)
-      .filter((earlier) => earlier.kind === "note")
-      .map((note) => note.text)
     return {
       topic,
       keyterms,
-      notes,
       turns,
       difficulty,
       target: entry.speaker === "me" ? { kind: "intent", text: entry.text } : { kind: "other", text: entry.text },
@@ -341,7 +304,6 @@ export class Conversation {
 export function currentReplyEntry(snapshot: ConversationSnapshot): TranscriptEntry | undefined {
   for (let index = snapshot.entries.length - 1; index >= 0; index--) {
     const entry = snapshot.entries[index]
-    if (entry.kind === "note") continue
     if (entry.reply || snapshot.pendingMode[entry.id] === "reply" || entry.replyError) return entry
   }
   return undefined

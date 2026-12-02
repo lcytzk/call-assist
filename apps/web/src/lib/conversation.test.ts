@@ -115,6 +115,19 @@ describe("Conversation with 建议回复 off", () => {
   })
 })
 
+describe("Conversation topic", () => {
+  it("uses the topic as it is when each call is made, so an edit during the call counts from the next reply", async () => {
+    const topics: (string | undefined)[] = []
+    const { conversation, final, switches } = setup(async (input) => (topics.push(input.topic), outcome("はい。", "好。")), { topic: "预约" })
+    conversation.handleServer(final("s1", "一つ目"))
+    await settle()
+    switches.topic = "预约，再问有没有包间"
+    conversation.handleServer(final("s2", "二つ目"))
+    await settle()
+    expect(topics).toEqual(["预约", "预约，再问有没有包间"])
+  })
+})
+
 describe("Conversation", () => {
   it("asks the model once per final line and keeps the answer, the Chinese and the time from final to reply", async () => {
     const calls: ReplyInput[] = []
@@ -158,16 +171,14 @@ describe("Conversation", () => {
     })
   })
 
-  it("passes the earlier turns, with the replies suggested, and the user's notes to later calls", async () => {
+  it("passes the earlier turns, with the replies suggested, to later calls", async () => {
     const calls: ReplyInput[] = []
     const { conversation, final } = setup(async (input) => (calls.push(input), outcome("はい。", "好。")))
     conversation.handleServer(final("s1", "何名様でしょうか"))
     await settle()
-    conversation.addNote("告诉对方我会晚 10 分钟")
     conversation.handleServer(final("s2", "お名前をお願いします"))
     await settle()
     expect(calls[1].turns).toEqual([{ speaker: "other", text: "何名様でしょうか", replyJa: "はい。" }])
-    expect(calls[1].notes).toEqual(["告诉对方我会晚 10 分钟"])
     expect(calls[1].target).toEqual({
       kind: "other",
       text: "お名前をお願いします",

@@ -74,7 +74,7 @@ export interface TranscriptEntry {
   id: string
   speaker: "other" | "me"
   source: "stt" | "manual" | "typed"
-  /** For `me`: an intent to turn into a reply, or a standing note for the next replies. */
+  /** For `me`: an intent to turn into a reply (`note` only in recordings made before notes moved into the topic). */
   kind?: "intent" | "note"
   provider?: ProviderId
   /** Japanese for `other`, the user's Chinese for `me`. */

@@ -136,6 +136,12 @@ export class SessionRecorder {
     return this.samples / RECORDING_SAMPLE_RATE
   }
 
+  /** The topic is editable during the call; what the replies used last is what the session keeps. */
+  updateTopic(topic: string): void {
+    this.record = { ...this.record, topic: topic.trim() || undefined }
+    writeRecord(this.dir, this.record)
+  }
+
   write(samples48k: Int16Array): void {
     if (this.fd === undefined || this.writeError) return
     const samples = this.decimator.push(samples48k)

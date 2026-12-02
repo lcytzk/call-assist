@@ -206,6 +206,10 @@ export class CaptureLink {
     return entries
   }
 
+  setTopic(topic: string): void {
+    this.recorder?.updateTopic(topic)
+  }
+
   /** The page's own turns and the model's answers join the transcript here. */
   upsertEntry(patch: Partial<TranscriptEntry> & { id: string }): void {
     this.stt?.upsert(patch)

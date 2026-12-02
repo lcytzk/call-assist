@@ -17,7 +17,7 @@ export const BENCH_INPUTS: { label: string; input: ReplyInput }[] = [
   { label: "对方问人数", input: { topic: TOPIC, turns: [], target: { kind: "other", text: "お電話ありがとうございます。何名様でしょうか。" } } },
   { label: "对方给了别的时间", input: { topic: TOPIC, turns: [{ speaker: "other", text: "何名様でしょうか", replyJa: "ふたりです。" }], target: { kind: "other", text: "十七時半からでしたらお席がございますが、いかがでしょうか。" } } },
   { label: "包间?", input: { topic: TOPIC, turns: [{ speaker: "other", text: "かしこまりました。ほかにご要望はございますか。", replyJa: "" }], target: { kind: "intent", text: "包间?" } } },
-  { label: "晚10分", input: { topic: TOPIC, turns: [{ speaker: "other", text: "では、明日の十九時にお二人でお待ちしております。", replyJa: "はい、おねがいします。" }], notes: [], target: { kind: "intent", text: "晚10分" } } },
+  { label: "晚10分", input: { topic: TOPIC, turns: [{ speaker: "other", text: "では、明日の十九時にお二人でお待ちしております。", replyJa: "はい、おねがいします。" }], target: { kind: "intent", text: "晚10分" } } },
   { label: "2人 7点", input: { topic: TOPIC, turns: [{ speaker: "other", text: "ご予約でしょうか。", replyJa: "はい、そうです。" }, { speaker: "other", text: "ご希望の日時とお人数をお願いします。" }], target: { kind: "intent", text: "2人 7点" } } },
 ]
 

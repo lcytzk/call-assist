@@ -9,10 +9,11 @@ interface TopicFieldProps {
   value: string
   onChange: (value: string) => void
   placeholder: string
+  recording: boolean
 }
 
 /** Grows with what is typed up to MAX_ROWS, then scrolls; still resizable by hand. */
-export function TopicField({ value, onChange, placeholder }: TopicFieldProps) {
+export function TopicField({ value, onChange, placeholder, recording }: TopicFieldProps) {
   const ref = useRef<HTMLTextAreaElement>(null)
 
   useLayoutEffect(() => {
@@ -28,7 +29,10 @@ export function TopicField({ value, onChange, placeholder }: TopicFieldProps) {
 
   return (
     <label className="flex flex-col gap-1 text-sm">
-      <span className="font-medium">本次通话主题</span>
+      <span className="flex items-baseline gap-2">
+        <span className="font-medium">本次通话主题</span>
+        {recording && <span className="text-xs text-muted-foreground">通话中可以改，从下一次回复起生效</span>}
+      </span>
       <textarea
         ref={ref}
         value={value}

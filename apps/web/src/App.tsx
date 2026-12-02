@@ -29,6 +29,7 @@ import { replyProviderLabel } from "@/lib/reply-providers"
 import { ORDINARY_CALL, PHONE_SOUND } from "@/lib/sources"
 
 const EXPECTED_KILOBYTES_PER_SECOND = 96
+const TOPIC_SYNC_DELAY_MS = 600
 const TOPIC_PLACEHOLDER = "想预约明天晚上 7 点 2 个人，问需不需要订金，有没有包间"
 
 export function App() {
@@ -109,7 +110,12 @@ export function App() {
     })
   }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translate, topic, keytermsText, replyProvider, deepseekModel, difficulty])
 
-  const { recording } = capture
+  const { recording, sendTopic } = capture
+  useEffect(() => {
+    if (!recording) return
+    const timer = setTimeout(() => sendTopic(topic), TOPIC_SYNC_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [recording, topic, sendTopic])
   useEffect(() => {
     void refreshSessions()
   }, [recording, refreshSessions])
@@ -181,7 +187,7 @@ export function App() {
               <StatusPanel phase={capture.phase} speaking={capture.speaking} phoneConnected={phoneReady} />
 
               <div className="flex flex-col gap-1.5">
-                <TopicField value={topic} onChange={setTopic} placeholder={TOPIC_PLACEHOLDER} />
+                <TopicField value={topic} onChange={setTopic} placeholder={TOPIC_PLACEHOLDER} recording={recording} />
                 <label className="flex flex-col gap-1 text-sm">
                   <span className="text-muted-foreground">关键词（可选）</span>
                   <input
@@ -281,7 +287,7 @@ export function App() {
             </section>
           </div>
 
-          <ConversationPanel snapshot={snapshot} conversation={conversation} suggestReply={suggestReply} />
+          <ConversationPanel snapshot={snapshot} conversation={conversation} suggestReply={suggestReply} manualInput={!recognize} />
 
           <section className="rounded-xl border bg-card p-4">
             <SessionsList sessions={sessions.sessions} error={sessions.error} onDelete={sessions.remove} />

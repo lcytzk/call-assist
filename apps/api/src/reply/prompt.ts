@@ -11,7 +11,6 @@ export const LONG_REPLY_KANA_CHARS = 50
 export const HISTORY_TURNS = 6
 const MAX_HISTORY_CHARS = 1800
 const MAX_TOPIC_CHARS = 1200
-const MAX_NOTES = 8
 
 export const REPLY_SCHEMA = {
   type: "object",
@@ -66,13 +65,12 @@ export function buildSystemPrompt(difficulty: Difficulty = DEFAULT_DIFFICULTY): 
 - note_zh：可选，一句话提示（例如「对方在问人数」「对方给的时间和主题不一致」），没有就留空字符串。
 
 规则：
-1. 「本次通话主题」是用户自己写的目标、要问的问题和愿意透露的信息（人数、日期、名字等），是回复的唯一依据。主题和对话里没有的信息（姓名、人数、日期、电话、预算）不要编造；缺信息时说「かくにんします。」或反问对方。
+1. 「本次通话主题」是用户自己写的目标、要问的问题和愿意透露的信息（人数、日期、名字等），是回复的唯一依据；用户在通话中改主题时以最新的为准，主题里写的额外要求（如「告诉对方我会晚 10 分钟」）之后的回复都要遵守。主题和对话里没有的信息（姓名、人数、日期、电话、预算）不要编造；缺信息时说「かくにんします。」或反问对方。
 2. ${LEVELS[difficulty]}
 3. 回复要把通话推向主题的目标：对方问什么就直接回答什么，问完再带出用户要问的事，不要闲聊。
 4. 用户在通话中会用中文敲很简略的关键词（如「晚10分」「2人 7点」「包间?」「多少钱」「不要了」「刷卡?」「名字 李」「再说慢点」）。要结合主题、主题里的事实和最近几轮对话（尤其是对方刚问了什么）补全成用户真正想说的完整意思，写进 intent_zh，再给出日语回复。结尾的问号表示这是要问对方的问题。
-5. 「用户补充的说明」是用户随时加的要求，之后的回复都要遵守。
-6. 读音有歧义的词必须写成平假名，例如：${heteronymList()}。其他你不能百分之百确定读音唯一的汉字词也写成平假名，不用生僻汉字。数字只在时间、金额、人数、个数、日期里用阿拉伯数字（程序会读成对应的假名），其他数字写假名。
-7. reply_ja 是正常的日语书写，词与词之间不要加空格（程序会自己分词、加空格和注音）；不要写读音注释、括号、罗马字。
+5. 读音有歧义的词必须写成平假名，例如：${heteronymList()}。其他你不能百分之百确定读音唯一的汉字词也写成平假名，不用生僻汉字。数字只在时间、金额、人数、个数、日期里用阿拉伯数字（程序会读成对应的假名），其他数字写假名。
+6. reply_ja 是正常的日语书写，词与词之间不要加空格（程序会自己分词、加空格和注音）；不要写读音注释、括号、罗马字。
 
 ${FEW_SHOT}`
 }
@@ -113,8 +111,6 @@ export function buildUserPrompt(input: ReplyInput): string {
   lines.push(`【本次通话主题】\n${input.topic?.trim() ? clip(input.topic.trim(), MAX_TOPIC_CHARS) : "（用户没有写主题）"}`)
   const keyterms = (input.keyterms ?? []).filter(Boolean)
   if (keyterms.length) lines.push(`【关键词】${keyterms.join("、")}`)
-  const notes = (input.notes ?? []).filter(Boolean).slice(-MAX_NOTES)
-  if (notes.length) lines.push(`【用户补充的说明】\n${notes.map((note) => `- ${clip(note, 200)}`).join("\n")}`)
   const history = trimHistory(input.turns)
   if (history.length) {
     const rendered = history.map((turn) => {

@@ -68,6 +68,19 @@ describe("recording with speech recognition", () => {
     expect(store.transcript(recorded.session.id)).toHaveLength(2)
   })
 
+  it("keeps the topic as edited during the call in session.json, while it records", async () => {
+    const { link, messages } = makeLink({ key: undefined })
+    void link.start()
+    await wait(300)
+    link.begin({ topic: "预约" })
+    link.setTopic("  预约，再问有没有包间  ")
+    expect(JSON.parse(readFileSync(join(root, store.list()[0].id, "session.json"), "utf8")).topic).toBe("预约，再问有没有包间")
+    await wait(1200)
+    await link.endRecording()
+    const recorded = messages.find((message) => message.type === "recorded") as Extract<ServerMessage, { type: "recorded" }>
+    expect(recorded.session.topic).toBe("预约，再问有没有包间")
+  })
+
   it("records without speech recognition when nothing is configured, and says 未配置", async () => {
     const { link, messages, pushedSamples } = makeLink({ key: undefined })
     void link.start()

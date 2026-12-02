@@ -213,6 +213,8 @@ export function useCapture(
 
   const sendEntry = useCallback((patch: Partial<TranscriptEntry> & { id: string }) => link.current?.sendEntry(patch), [])
 
+  const sendTopic = useCallback((topic: string) => link.current?.setTopic(topic), [])
+
   const stop = useCallback(() => {
     recordingRef.current = false
     setRecording(false)
@@ -281,6 +283,7 @@ export function useCapture(
     begin,
     stop,
     sendEntry,
+    sendTopic,
     setMonitoring,
   }
 }

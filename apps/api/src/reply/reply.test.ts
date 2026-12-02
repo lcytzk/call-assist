@@ -67,10 +67,11 @@ describe("prompt builder", () => {
     expect(prompt).toContain("intent_zh")
   })
 
-  it("includes the user's standing notes", () => {
-    const prompt = buildUserPrompt({ ...base, notes: ["告诉对方我会晚 10 分钟"] })
-    expect(prompt).toContain("【用户补充的说明】")
-    expect(prompt).toContain("- 告诉对方我会晚 10 分钟")
+  it("takes the topic as written now, extra requirements in it included, and has no separate notes", () => {
+    const prompt = buildUserPrompt({ ...base, topic: `${TOPIC}。告诉对方我会晚 10 分钟` })
+    expect(prompt).toContain("告诉对方我会晚 10 分钟")
+    expect(prompt).not.toContain("用户补充的说明")
+    expect(buildSystemPrompt()).toContain("以最新的为准")
   })
 
   it("keeps only the last turns and drops old ones when they are long", () => {

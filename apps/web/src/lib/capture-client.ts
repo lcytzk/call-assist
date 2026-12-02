@@ -41,6 +41,8 @@ export interface LinkCallbacks {
 export interface LinkHandle {
   begin(config?: BeginConfig): void
   sendEntry(patch: Partial<TranscriptEntry> & { id: string }): void
+  /** The topic as edited during the call, for the saved session. */
+  setTopic(topic: string): void
   stop(): void
   setAutoGain(on: boolean): void
   close(): void
@@ -115,6 +117,7 @@ export function openLink(options: LinkOptions, callbacks: LinkCallbacks): LinkHa
   return {
     begin: (config) => send(config ? `begin:${JSON.stringify(config)}` : "begin"),
     sendEntry: (patch) => send(`entry:${JSON.stringify(patch)}`),
+    setTopic: (topic) => send(`topic:${JSON.stringify(topic)}`),
     stop: () => send("stop"),
     setAutoGain: (on) => send(on ? "agc:1" : "agc:0"),
     close() {

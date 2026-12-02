@@ -103,7 +103,7 @@ function MineEntry({ entry }: { entry: TranscriptEntry }) {
     <li className="flex flex-col gap-0.5 border-b bg-primary/5 px-2 py-1.5 text-sm last:border-b-0">
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <span className="tabular-nums">{formatEntryTime(entry)}</span>
-        <Badge variant="outline">{entry.kind === "note" ? "说明" : "我想说"}</Badge>
+        <Badge variant="outline">我想说</Badge>
         <span className="flex-1" />
         <Metrics entry={entry} />
       </div>
@@ -131,7 +131,7 @@ interface ReplyPanelProps {
 }
 
 function ReplyPanel({ snapshot, conversation, suggestReply }: ReplyPanelProps) {
-  const newest = snapshot.entries.findLast((candidate) => candidate.kind !== "note")
+  const newest = snapshot.entries.at(-1)
   const current = currentReplyEntry(snapshot)
   const entry = suggestReply || current?.id === newest?.id ? current : undefined
   const startedAt = entry && snapshot.pendingMode[entry.id] === "reply" ? snapshot.pending[entry.id] : undefined
@@ -245,14 +245,15 @@ interface Props {
   snapshot: ConversationSnapshot
   conversation: Conversation
   suggestReply: boolean
+  /** Recognition is off: the other side's lines are typed in as a test aid. */
+  manualInput: boolean
 }
 
-export function ConversationPanel({ snapshot, conversation, suggestReply }: Props) {
+export function ConversationPanel({ snapshot, conversation, suggestReply, manualInput }: Props) {
   const listRef = useRef<HTMLUListElement>(null)
   const stickToBottom = useRef(true)
   const [otherText, setOtherText] = useState("")
   const [mineText, setMineText] = useState("")
-  const [mineMode, setMineMode] = useState<"intent" | "note">("intent")
   const mineRef = useRef<HTMLInputElement>(null)
   const label = sttLabel(snapshot.stt)
 
@@ -279,8 +280,7 @@ export function ConversationPanel({ snapshot, conversation, suggestReply }: Prop
     setOtherText("")
   }
   const submitMine = () => {
-    if (mineMode === "intent") conversation.submitIntent(mineText)
-    else conversation.addNote(mineText)
+    conversation.submitIntent(mineText)
     setMineText("")
   }
 
@@ -311,7 +311,9 @@ export function ConversationPanel({ snapshot, conversation, suggestReply }: Prop
         className="max-h-[22rem] min-h-24 overflow-y-auto rounded-lg border bg-background/50 px-2"
       >
         {snapshot.entries.length === 0 && !snapshot.partial ? (
-          <li className="py-3 text-sm text-muted-foreground">对方说的话会一句一句出现在这里，每句下面是假名和中文。</li>
+          <li className="py-3 text-sm text-muted-foreground">
+            {manualInput ? "识别已关：在下面输入对方说的日语，每句下面是假名和中文。" : "对方说的话会一句一句出现在这里，每句下面是假名和中文。"}
+          </li>
         ) : (
           snapshot.entries.map((entry) =>
             entry.speaker === "me" ? (
@@ -332,26 +334,28 @@ export function ConversationPanel({ snapshot, conversation, suggestReply }: Prop
         <ReplyPanel snapshot={snapshot} conversation={conversation} suggestReply={suggestReply} />
       </div>
 
-      <div className="grid gap-2 md:grid-cols-2">
-        <form
-          className="flex items-center gap-1.5"
-          onSubmit={(event) => {
-            event.preventDefault()
-            submitOther()
-          }}
-        >
-          <input
-            value={otherText}
-            onChange={(event) => setOtherText(event.target.value)}
-            placeholder="输入对方说的日语"
-            aria-label="输入对方说的日语"
-            lang="ja"
-            className={INPUT_CLASS}
-          />
-          <Button type="submit" variant="outline" size="icon-sm" aria-label="添加这句" disabled={!otherText.trim()}>
-            <CornerDownLeft aria-hidden />
-          </Button>
-        </form>
+      <div className={cn("grid gap-2", manualInput && "md:grid-cols-2")}>
+        {manualInput && (
+          <form
+            className="flex items-center gap-1.5"
+            onSubmit={(event) => {
+              event.preventDefault()
+              submitOther()
+            }}
+          >
+            <input
+              value={otherText}
+              onChange={(event) => setOtherText(event.target.value)}
+              placeholder="输入对方说的日语"
+              aria-label="输入对方说的日语"
+              lang="ja"
+              className={INPUT_CLASS}
+            />
+            <Button type="submit" variant="outline" size="icon-sm" aria-label="添加这句" disabled={!otherText.trim()}>
+              <CornerDownLeft aria-hidden />
+            </Button>
+          </form>
+        )}
         <form
           className="flex items-center gap-1.5"
           onSubmit={(event) => {
@@ -363,23 +367,13 @@ export function ConversationPanel({ snapshot, conversation, suggestReply }: Prop
             ref={mineRef}
             value={mineText}
             onChange={(event) => setMineText(event.target.value)}
-            placeholder={mineMode === "intent" ? "我想说…（按 / 聚焦，回车发送）" : "给之后的回复加一条说明，如：告诉对方我会晚 10 分钟"}
+            placeholder="我想说…（按 / 聚焦，回车生成）"
             aria-label="我想说"
             className={INPUT_CLASS}
           />
-          <div className="flex shrink-0 overflow-hidden rounded-lg border text-xs" role="group" aria-label="输入类型">
-            {(["intent", "note"] as const).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                aria-pressed={mineMode === mode}
-                onClick={() => setMineMode(mode)}
-                className={cn("h-9 px-2", mineMode === mode ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
-              >
-                {mode === "intent" ? "说" : "说明"}
-              </button>
-            ))}
-          </div>
+          <Button type="submit" variant="outline" size="icon-sm" aria-label="生成回复" disabled={!mineText.trim()}>
+            <CornerDownLeft aria-hidden />
+          </Button>
         </form>
       </div>
     </section>

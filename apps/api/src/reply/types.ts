@@ -19,8 +19,6 @@ export type ReplyTarget = { kind: "other"; text: string } | { kind: "intent"; te
 export interface ReplyInput {
   topic?: string
   keyterms?: string[]
-  /** Standing instructions the user typed during the call (「告诉对方我会晚 10 分钟」). */
-  notes?: string[]
   turns: ReplyTurn[]
   target: ReplyTarget
   difficulty?: Difficulty
