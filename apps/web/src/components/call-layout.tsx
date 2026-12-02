@@ -50,7 +50,7 @@ export function CallLayout({ desktop, pinned, header, pinnedBar, alerts, convers
         {conversation}
         {desktop && (
           <aside className={cn("flex min-h-0 flex-col gap-2", !pinned && "xl:contents")}>
-            <div className={cn("flex min-h-0 flex-col", pinned ? "flex-1" : "shrink-0")}>{reply}</div>
+            <div className="flex min-h-0 shrink-0 flex-col">{reply}</div>
             {!pinned && <div className="min-h-0 flex-1 overflow-y-auto">{context}</div>}
           </aside>
         )}

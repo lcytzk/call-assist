@@ -31,12 +31,10 @@ interface ReplyPanelProps {
   snapshot: ConversationSnapshot
   conversation: Conversation
   suggestReply: boolean
-  /** Take the whole height of the column (the pinned view) instead of only what the reply needs. */
-  fill?: boolean
   className?: string
 }
 
-export function ReplyPanel({ snapshot, conversation, suggestReply, fill, className }: ReplyPanelProps) {
+export function ReplyPanel({ snapshot, conversation, suggestReply, className }: ReplyPanelProps) {
   const newest = snapshot.entries.at(-1)
   const current = currentReplyEntry(snapshot)
   const entry = suggestReply || current?.id === newest?.id ? current : undefined
@@ -55,11 +53,11 @@ export function ReplyPanel({ snapshot, conversation, suggestReply, fill, classNa
       aria-label="建议回复"
       className={cn(
         "flex min-h-0 flex-col gap-1 rounded-xl border bg-card p-2 shadow-sm lg:gap-1.5 lg:p-3",
-        fill ? "flex-1" : "max-h-[40svh] shrink-0 lg:max-h-[55dvh]",
+        "max-h-[40svh] shrink-0 lg:max-h-[55dvh] xl:max-h-[70dvh]",
         className,
       )}
     >
-      <div className={cn("flex min-h-0 min-w-0 flex-auto flex-col gap-1 overflow-y-auto transition-opacity lg:gap-1.5", stale && !rescueCard && "opacity-60")}>
+      <div className={cn("flex min-h-0 min-w-0 flex-auto flex-col gap-1 overflow-y-auto transition-opacity lg:min-h-36 lg:gap-1.5", stale && !rescueCard && "opacity-60")}>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <h3 className="shrink-0 text-sm font-medium whitespace-nowrap text-foreground">建议回复</h3>
           {stale && !rescueCard && <Badge variant="outline">你已回复</Badge>}

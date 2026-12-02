@@ -12,7 +12,7 @@ import { RecordingsPage } from "@/components/recordings-page"
 import { ReplyPanel } from "@/components/reply-panel"
 import { SettingsPage } from "@/components/settings-page"
 import { useCapture } from "@/hooks/use-capture"
-import { useDesktop, useWide } from "@/hooks/use-desktop"
+import { useDesktop } from "@/hooks/use-desktop"
 import { useDevices } from "@/hooks/use-devices"
 import { usePathname } from "@/hooks/use-pathname"
 import { useProviders } from "@/hooks/use-providers"
@@ -153,7 +153,6 @@ export function App() {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [topicEditing, setTopicEditing] = useState(false)
   const desktop = useDesktop()
-  const wide = useWide()
   const begin = () => {
     setTopicEditing(false)
     capture.begin()
@@ -167,7 +166,7 @@ export function App() {
       : { label: replyProviderLabel(replyProvider), use: MODEL_USE_LABEL[currentModelUse], health: replyHealth(replyProvider, providers.configured, snapshot, keyChecks) }
   const openSettings = () => navigate("/settings")
 
-  const reply = <ReplyPanel snapshot={snapshot} conversation={conversation} suggestReply={suggestReply} fill={desktop && (pinned || wide)} />
+  const reply = <ReplyPanel snapshot={snapshot} conversation={conversation} suggestReply={suggestReply} />
   const context = (
     <div className="flex flex-col gap-2 rounded-xl border bg-card p-2.5">
       <CallContext

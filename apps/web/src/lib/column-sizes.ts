@@ -8,7 +8,7 @@ export const HANDLE_REM = 0.5
 /** Same proportions and minimums as the layout had before it could be resized. */
 export const DEFAULT_TEMPLATE: Record<ColumnLayout, string> = {
   two: `minmax(0,1fr) ${HANDLE_REM}rem 25rem`,
-  three: `minmax(26rem,1fr) ${HANDLE_REM}rem minmax(24rem,1fr) ${HANDLE_REM}rem minmax(22rem,0.9fr)`,
+  three: `minmax(26rem,1.15fr) ${HANDLE_REM}rem minmax(24rem,0.75fr) ${HANDLE_REM}rem minmax(22rem,1fr)`,
 }
 
 const SUM_TOLERANCE = 0.02
