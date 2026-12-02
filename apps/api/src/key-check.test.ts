@@ -135,10 +135,12 @@ describe("probeRealtime against a local server", () => {
     return { url, sent, close: () => void http.close() }
   }
 
-  it("is ready on session.created and sends nothing", async () => {
+  it("plays a short silent session before calling the key usable", async () => {
     const local = await server((accept) => accept())
-    expect(await probeRealtime(local.url, "k", 2000)).toEqual({ kind: "ready" })
-    expect(local.sent).toEqual([])
+    expect(await probeRealtime(local.url, "k", 2000, 100)).toEqual({ kind: "ready" })
+    expect(local.sent.map((message) => JSON.parse(message).type)).toEqual(["session.update", "input_audio_buffer.append"])
+    expect(JSON.parse(local.sent[0]).session).toMatchObject({ input_audio_format: "pcm", sample_rate: 16000, input_audio_transcription: { language: "ja" }, turn_detection: { type: "server_vad" } })
+    expect(Buffer.from(JSON.parse(local.sent[1]).audio, "base64")).toHaveLength(3200)
     local.close()
   })
 

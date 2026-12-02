@@ -51,6 +51,7 @@ export abstract class WsStreamAdapter implements SttStream {
   private flushWaiter?: () => void
   private closedWaiter?: () => void
   private fatal = false
+  private providerNote?: string
   private stopped = false
 
   constructor(
@@ -224,6 +225,7 @@ export abstract class WsStreamAdapter implements SttStream {
     }
     this.ws = ws
     this.ready = false
+    this.providerNote = undefined
     ws.on("open", () => {
       if (this.ws !== ws) return
       try {
@@ -257,7 +259,8 @@ export abstract class WsStreamAdapter implements SttStream {
       this.closedWaiter?.()
       if (this.ws !== ws) return
       if (this.stopping) return
-      this.fail(ws, { message: `连接断开（${code}${reason.length ? ` ${reason.toString()}` : ""}）`, verdict: "retry" })
+      const dropped = `连接断开（${code}${reason.length ? ` ${reason.toString()}` : ""}）`
+      this.fail(ws, { message: this.providerNote ? `${this.providerNote}（随后${dropped}）` : dropped, verdict: "retry" })
     })
   }
 
@@ -296,6 +299,7 @@ export abstract class WsStreamAdapter implements SttStream {
   /** A provider-reported error: shown verbatim; `retry` also drops the connection and starts over. */
   protected providerError(message: string, verdict: "fatal" | "retry" | "show", minDelayMs?: number): void {
     if (verdict === "show") {
+      this.providerNote = message
       this.emit({ type: "error", message, fatal: false, receivedAt: this.now() })
       return
     }

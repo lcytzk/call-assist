@@ -1,12 +1,12 @@
 import WebSocket from "ws"
-import { DASHSCOPE_REGIONS, DASHSCOPE_REGION_ORDER, type DashscopeRegion } from "./stt/dashscope.ts"
+import { classifyDashscopeError, DASHSCOPE_REGIONS, DASHSCOPE_REGION_ORDER, type DashscopeErrorDetail, type DashscopeRegion, parseErrorFrame } from "./stt/dashscope.ts"
 import { QWEN_MODEL } from "./stt/qwen.ts"
 
 export type KeyCheckResult =
   | { ok: true; detail: string; region?: DashscopeRegion }
   | { ok: false; reason: string; configured: boolean }
 
-export type RealtimeProbe = { kind: "ready" } | { kind: "rejected"; status: number; body: string } | { kind: "failed"; message: string }
+export type RealtimeProbe = { kind: "ready" } | ({ kind: "refused" } & DashscopeErrorDetail) | { kind: "rejected"; status: number; body: string } | { kind: "failed"; message: string }
 
 export interface KeyCheckDeps {
   fetch: typeof fetch
@@ -41,6 +41,7 @@ async function checkDashscope(apiKey: string, deps: KeyCheckDeps): Promise<KeyCh
     const { url, label } = DASHSCOPE_REGIONS[region]
     const probe = await deps.probeRealtime(`${url}?model=${QWEN_MODEL}`, apiKey, deps.timeoutMs)
     if (probe.kind === "ready") return { ok: true, detail: `可用 · ${label}`, region }
+    if (probe.kind === "refused") return failure(classifyDashscopeError(probe).text)
     if (probe.kind === "failed") return failure(unreachable(new URL(url).host, probe.message))
     if (probe.status !== 401) return failure(`${label}站拒绝了连接（HTTP ${probe.status}${errorCodeOf(probe.body) ? ` ${errorCodeOf(probe.body)}` : ""}）`)
     rejections.push(errorCodeOf(probe.body) ?? "HTTP 401")
@@ -52,6 +53,7 @@ async function checkDeepseek(apiKey: string, deps: KeyCheckDeps): Promise<KeyChe
   const outcome = await request(deps, "https://api.deepseek.com/user/balance", { Authorization: `Bearer ${apiKey}` })
   if (outcome.kind === "failed") return failure(outcome.message)
   if (outcome.status === 401) return failure("key 无效")
+  if (outcome.status === 402) return failure(`余额不足${providerMessage(outcome.body)}`)
   if (outcome.status !== 200) return failure(`DeepSeek 返回 HTTP ${outcome.status}${providerMessage(outcome.body)}`)
   const body = outcome.json as { is_available?: boolean; balance_infos?: { currency?: string; total_balance?: string }[] } | undefined
   const amount = formatBalances(body?.balance_infos ?? [])
@@ -72,6 +74,7 @@ async function checkElevenLabs(apiKey: string, deps: KeyCheckDeps): Promise<KeyC
   if (outcome.status === 200) return { ok: true, detail: "可用" }
   const status = elevenLabsStatus(outcome.json)
   if (status === "invalid_api_key") return failure("key 无效")
+  if (status === "quota_exceeded") return failure(`额度用完（quota_exceeded）${providerMessage(outcome.body)}`)
   if ((outcome.status === 401 || outcome.status === 403) && /missing_permissions?/.test(outcome.body)) {
     return { ok: true, detail: "key 有效（无读取账户权限，识别权限以实际使用为准）" }
   }
@@ -83,6 +86,7 @@ async function checkSoniox(apiKey: string, deps: KeyCheckDeps): Promise<KeyCheck
   if (outcome.kind === "failed") return failure(outcome.message)
   if (outcome.status === 200) return { ok: true, detail: "可用" }
   if (outcome.status === 401) return failure("key 无效")
+  if (outcome.status === 402) return failure(`余额或预算用完（${sonioxErrorType(outcome.json) ?? "HTTP 402"}）${providerMessage(outcome.body)}`)
   return failure(`Soniox 返回 HTTP ${outcome.status}${providerMessage(outcome.body)}`)
 }
 
@@ -121,6 +125,11 @@ function elevenLabsStatus(json: unknown): string | undefined {
   return typeof detail === "object" && detail !== null ? String((detail as { status?: unknown }).status ?? "") : undefined
 }
 
+function sonioxErrorType(json: unknown): string | undefined {
+  const type = (json as { error_type?: unknown } | undefined)?.error_type
+  return typeof type === "string" ? type : undefined
+}
+
 function errorCodeOf(body: string): string | undefined {
   const json = parseJson(body) as { code?: unknown; error?: { code?: unknown } } | undefined
   const code = json?.code ?? json?.error?.code
@@ -128,17 +137,23 @@ function errorCodeOf(body: string): string | undefined {
 }
 
 function providerMessage(body: string): string {
-  const json = parseJson(body) as { detail?: { message?: unknown } | string; error?: { message?: unknown } | string; message?: unknown } | undefined
-  const candidate = [json?.detail, json?.error, json?.message].map((value) => (typeof value === "object" && value ? (value as { message?: unknown }).message : value)).find((value) => typeof value === "string")
+  const json = parseJson(body) as { detail?: { message?: unknown } | string; error?: { message?: unknown } | string; message?: unknown; error_message?: unknown } | undefined
+  const candidate = [json?.detail, json?.error, json?.message, json?.error_message].map((value) => (typeof value === "object" && value ? (value as { message?: unknown }).message : value)).find((value) => typeof value === "string")
   const text = (candidate as string | undefined) ?? body
   return text ? `：${text.slice(0, PROVIDER_MESSAGE_LIMIT)}` : ""
 }
 
-/** The first server message (`session.created`) proves the key was accepted; nothing is sent, the socket is dropped at once. */
-export function probeRealtime(url: string, apiKey: string, timeoutMs: number): Promise<RealtimeProbe> {
+const ACCEPTANCE_WINDOW_MS = 3000
+const SILENCE_100_MS_BASE64 = Buffer.alloc(3200).toString("base64")
+
+/**
+ * `session.created` only proves the key opens a socket; an account in arrears is refused afterwards,
+ * when the session is configured and audio arrives, so a short silent session is played before calling the key usable.
+ */
+export function probeRealtime(url: string, apiKey: string, timeoutMs: number, acceptanceWindowMs = ACCEPTANCE_WINDOW_MS): Promise<RealtimeProbe> {
   return new Promise((resolve) => {
     let ws: WebSocket | undefined
-    const timer = setTimeout(() => settle({ kind: "failed", message: "超时" }), timeoutMs)
+    let timer = setTimeout(() => settle({ kind: "failed", message: "超时" }), timeoutMs)
     const settle = (probe: RealtimeProbe) => {
       clearTimeout(timer)
       ws?.removeAllListeners()
@@ -153,10 +168,17 @@ export function probeRealtime(url: string, apiKey: string, timeoutMs: number): P
       return
     }
     const socket = ws
+    const startSilentSession = () => {
+      clearTimeout(timer)
+      socket.send(JSON.stringify({ type: "session.update", session: { input_audio_format: "pcm", sample_rate: 16000, input_audio_transcription: { language: "ja" }, turn_detection: { type: "server_vad" } } }))
+      socket.send(JSON.stringify({ type: "input_audio_buffer.append", audio: SILENCE_100_MS_BASE64 }))
+      timer = setTimeout(() => settle({ kind: "ready" }), acceptanceWindowMs)
+    }
     socket.on("message", (data) => {
-      const type = (parseJson(data.toString()) as { type?: string } | undefined)?.type
-      if (type === "session.created") settle({ kind: "ready" })
-      else if (type === "error") settle({ kind: "rejected", status: 403, body: data.toString() })
+      const frame = parseJson(data.toString())
+      const refusal = parseErrorFrame(frame)
+      if (refusal) settle({ kind: "refused", ...refusal })
+      else if ((frame as { type?: string } | undefined)?.type === "session.created") startSilentSession()
     })
     socket.on("unexpected-response", (_request, response) => {
       const chunks: Buffer[] = []

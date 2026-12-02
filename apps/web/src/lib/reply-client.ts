@@ -26,7 +26,7 @@ export class ReplyFailure extends Error {
 
   get blocked(): boolean {
     return (
-      this.code === "disabled" || this.code === "not_configured" || this.code === "unauthorized" || this.code === "cli_missing" || this.code === "not_logged_in"
+      this.code === "disabled" || this.code === "not_configured" || this.code === "unauthorized" || this.code === "insufficient_balance" || this.code === "cli_missing" || this.code === "not_logged_in"
     )
   }
 }

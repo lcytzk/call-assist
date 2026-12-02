@@ -1,6 +1,6 @@
 import type WebSocket from "ws"
 import { type FailureInfo, WsStreamAdapter } from "./base-adapter.ts"
-import { DASHSCOPE_REGIONS, type DashscopeRegion, parseDashscopeRegion } from "./dashscope.ts"
+import { classifyDashscopeError, DASHSCOPE_REGIONS, type DashscopeRegion, parseDashscopeRegion, parseErrorFrame } from "./dashscope.ts"
 
 /**
  * Qwen3-ASR-Flash-Realtime on Alibaba Cloud Model Studio, international (Singapore) or China mainland (Beijing) endpoint.
@@ -78,7 +78,12 @@ export class QwenStream extends WsStreamAdapter {
   }
 
   protected onMessage(text: string): void {
-    const message = JSON.parse(text) as Record<string, unknown> & { type?: string; error?: { type?: string; code?: string; message?: string }; item_id?: string }
+    const message = JSON.parse(text) as Record<string, unknown> & { type?: string; item_id?: string }
+    const errorDetail = parseErrorFrame(message)
+    if (errorDetail) {
+      const { text: description, verdict, minDelayMs } = classifyDashscopeError(errorDetail)
+      return this.providerError(description, verdict, minDelayMs)
+    }
     const receivedAt = this.now()
     const itemId = message.item_id
 
@@ -128,12 +133,6 @@ export class QwenStream extends WsStreamAdapter {
       }
       case "session.finished":
         return this.flushed()
-      case "error": {
-        const detail = message.error ?? {}
-        const label = `Qwen ${[detail.type, detail.code].filter(Boolean).join(" ")}：${detail.message ?? text}`
-        const fatal = /invalid_api_key|InvalidApiKey|unauthorized|forbidden|access.?denied|model.?not.?found|AccessDenied|Arrearage|quota/i.test(`${detail.type} ${detail.code} ${detail.message}`)
-        return this.providerError(label, fatal ? "fatal" : "show")
-      }
     }
   }
 

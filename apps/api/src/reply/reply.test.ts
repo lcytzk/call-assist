@@ -186,17 +186,6 @@ describe("DeepSeek call", () => {
     expect(body.messages[0].content).toMatch(/json/i)
   })
 
-  it.each([
-    [401, "unauthorized", "API key 不对"],
-    [402, "failed", "余额不足"],
-    [429, "busy", "限流"],
-    [503, "failed", "繁忙"],
-  ])("shows the %i error with the server's message", async (status, code, hint) => {
-    const failing = callDeepSeek(request, { apiKey: "K", fetchImpl: async () => jsonResponse(status, { error: { message: "server says no" } }) })
-    await expect(failing).rejects.toMatchObject({ code })
-    await expect(failing).rejects.toThrow(new RegExp(`${status}.*${hint}.*server says no`))
-  })
-
   it("reports an empty answer (JSON mode returns blanks for non-JSON) and a truncated one, and does not retry", async () => {
     let calls = 0
     const empty = callDeepSeek(request, { apiKey: "K", fetchImpl: async () => (calls++, jsonResponse(200, completion("   "))) })

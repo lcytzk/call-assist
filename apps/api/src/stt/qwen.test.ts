@@ -69,7 +69,7 @@ describe("Qwen3-ASR-Flash-Realtime", () => {
     const stream = new QwenStream(OPTIONS, events.emit, settings(server.url)).open()
     stream.push(frame(100))
     await waitFor(() => events.of("error").length === 1)
-    expect(events.of("error")[0]).toMatchObject({ fatal: true, message: "Qwen invalid_request_error InvalidApiKey：Incorrect API key provided." })
+    expect(events.of("error")[0]).toMatchObject({ fatal: true, message: "阿里云拒绝了请求（InvalidApiKey）：Incorrect API key provided." })
     await stream.stop()
   })
 

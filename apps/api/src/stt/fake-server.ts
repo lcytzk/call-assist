@@ -13,7 +13,8 @@ export interface FakeConnection {
 export interface FakeServer {
   url: string
   connections: FakeConnection[]
-  rejectNext(status: number, body?: string): void
+  /** Refuses the next `times` handshakes (default one). */
+  rejectNext(status: number, body?: string, times?: number): void
   close(): Promise<void>
 }
 
@@ -22,11 +23,11 @@ export async function fakeServer(script: (connection: FakeConnection) => void): 
   const http = createServer()
   const wss = new WebSocketServer({ noServer: true })
   const connections: FakeConnection[] = []
-  let rejection: { status: number; body: string } | undefined
+  let rejection: { status: number; body: string; remaining: number } | undefined
   http.on("upgrade", (request, socket, head) => {
     if (rejection) {
       const { status, body } = rejection
-      rejection = undefined
+      if (--rejection.remaining <= 0) rejection = undefined
       socket.write(`HTTP/1.1 ${status} Rejected\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`)
       socket.destroy()
       return
@@ -43,7 +44,7 @@ export async function fakeServer(script: (connection: FakeConnection) => void): 
   return {
     url: `ws://127.0.0.1:${port}/`,
     connections,
-    rejectNext: (status, body = "") => void (rejection = { status, body }),
+    rejectNext: (status, body = "", times = 1) => void (rejection = { status, body, remaining: times }),
     close: () =>
       new Promise<void>((resolve) => {
         for (const client of wss.clients) client.terminate()

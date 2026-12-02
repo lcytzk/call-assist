@@ -25,8 +25,12 @@ const ERROR_HINTS: Record<number, string> = {
   402: "余额不足",
   429: "请求太快，被限流",
   500: "服务器出错",
+  502: "网关出错",
   503: "服务器繁忙",
+  504: "网关超时",
 }
+
+const ERROR_CODES: Record<number, string> = { 401: "unauthorized", 402: "insufficient_balance", 429: "busy" }
 
 export async function callDeepSeek(request: ReplyRequest, settings: DeepSeekSettings): Promise<{ text: string; model: string; durationMs: number }> {
   const model = settings.model || DEFAULT_DEEPSEEK_MODEL
@@ -58,14 +62,14 @@ export async function callDeepSeek(request: ReplyRequest, settings: DeepSeekSett
 
   const body = await response.text()
   if (!response.ok) {
-    let detail = body.slice(0, 300)
+    let detail = body.trimStart().startsWith("<") ? "服务器返回的是网页，不是错误说明" : body.slice(0, 300)
     try {
       detail = (JSON.parse(body) as { error?: { message?: string } }).error?.message ?? detail
     } catch {
       /* not JSON, keep the start of the body */
     }
     const hint = ERROR_HINTS[response.status]
-    throw new ReplyError(response.status === 429 ? "busy" : response.status === 401 ? "unauthorized" : "failed", `DeepSeek ${response.status}${hint ? `（${hint}）` : ""}：${detail}`)
+    throw new ReplyError(ERROR_CODES[response.status] ?? "failed", `DeepSeek ${response.status}${hint ? `（${hint}）` : ""}：${detail}`)
   }
 
   let content: string | undefined
