@@ -11,6 +11,9 @@ export const WAVEFORM_COLUMNS = 600
 const SAMPLES_PER_COLUMN = 720 // 15 ms, so the waveform spans 9 s
 const MAX_LOG_LINES = 80
 const RELINK_DELAY_MS = 2000
+const MAX_RELINK_DELAY_MS = 30_000
+const TRANSPORT_ERROR: CaptureError = { message: "无法连接到后端的音频通道，正在重试", details: [] }
+const REPLACED_ERROR: CaptureError = { message: "手机音频已被另一个页面接管，按「开始」可接回", details: [] }
 const OPEN_DEBOUNCE_MS = 150
 
 /**
@@ -109,6 +112,9 @@ export function useCapture(
     if (!target) return
     let cancelled = false
     let relink: ReturnType<typeof setTimeout> | undefined
+    let transportBackoffMs = RELINK_DELAY_MS
+    let transportFailed = false
+    let replaced = false
 
     const open = (record: boolean) => {
       if (cancelled) return
@@ -123,7 +129,15 @@ export function useCapture(
           config: record ? configRef.current() : undefined,
         },
         {
-          onStatus: (status) => setLinkState(status.state),
+          onStatus: (status) => {
+            setLinkState(status.state)
+            replaced = status.state === "stopped" && status.reason === "replaced"
+            if (status.state === "streaming") {
+              transportBackoffMs = RELINK_DELAY_MS
+              if (transportFailed) setError((current) => (current === TRANSPORT_ERROR ? undefined : current))
+              transportFailed = false
+            }
+          },
           onPcm: (samples) => {
             if (!recordingRef.current) return
             if (beganAt.current !== undefined) {
@@ -142,6 +156,10 @@ export function useCapture(
             }),
           onLog: appendLog,
           onError: (message, details) => setError({ message, details }),
+          onTransportError: () => {
+            transportFailed = true
+            setError(TRANSPORT_ERROR)
+          },
           onRecorded: (session) => onRecordedRef.current(session),
           onTranscript: (message) => conversation.handleServer(message),
           onClosed: (finalClose) => {
@@ -150,7 +168,14 @@ export function useCapture(
             recordingRef.current = false
             setRecording(false)
             setLinkState("none")
-            if (!finalClose && !cancelled) relink = setTimeout(() => open(false), RELINK_DELAY_MS)
+            if (replaced) {
+              setError(REPLACED_ERROR)
+              return
+            }
+            if (finalClose || cancelled) return
+            const delay = transportFailed ? transportBackoffMs : RELINK_DELAY_MS
+            if (transportFailed) transportBackoffMs = Math.min(transportBackoffMs * 2, MAX_RELINK_DELAY_MS)
+            relink = setTimeout(() => open(false), delay)
           },
         },
       )

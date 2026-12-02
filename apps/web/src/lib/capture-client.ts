@@ -1,5 +1,6 @@
 import type { ServerMessage, SessionSummary, SourceId, TranscriptEntry } from "@api/types"
 import { SAMPLE_RATE } from "./pcm"
+import { ScheduledPlayback } from "./scheduled-playback"
 
 type Of<T extends ServerMessage["type"]> = Extract<ServerMessage, { type: T }>
 
@@ -26,12 +27,15 @@ export interface LinkCallbacks {
   onLevels(levels: Of<"levels">): void
   onStats(stats: Of<"stats">): void
   onLog(line: string): void
+  /** The server reported a failure itself (no device, capture died). */
   onError(message: string, details: string[]): void
+  /** The socket failed without a word from the server; retrying may help. */
+  onTransportError(): void
   onRecorded(session: SessionSummary): void
   /** Transcript messages: partial, final, entry_update, stt_status, stt_error. */
   onTranscript(message: ServerMessage): void
-  /** Fired once however the link ends; `byUser` is false when it ended without us asking. */
-  onClosed(byUser: boolean): void
+  /** Fired once however the link ends; `final` is false when retrying may help (it was not closed by us or by a server-reported error). */
+  onClosed(final: boolean): void
 }
 
 export interface LinkHandle {
@@ -59,7 +63,7 @@ export function openLink(options: LinkOptions, callbacks: LinkCallbacks): LinkHa
   socket.binaryType = "arraybuffer"
 
   let closedByUser = false
-  let reportedError = false
+  let serverReportedError = false
   const queued: string[] = []
 
   const send = (text: string) => {
@@ -98,16 +102,15 @@ export function openLink(options: LinkOptions, callbacks: LinkCallbacks): LinkHa
         callbacks.onTranscript(message)
         break
       case "error":
-        reportedError = true
+        serverReportedError = true
         callbacks.onError(message.message, message.details)
         break
     }
   }
   socket.onerror = () => {
-    if (!closedByUser && !reportedError) callbacks.onError("无法连接到后端的音频通道", [])
-    reportedError = true
+    if (!closedByUser) callbacks.onTransportError()
   }
-  socket.onclose = () => callbacks.onClosed(closedByUser || reportedError)
+  socket.onclose = () => callbacks.onClosed(closedByUser || serverReportedError)
 
   return {
     begin: (config) => send(config ? `begin:${JSON.stringify(config)}` : "begin"),
@@ -121,39 +124,50 @@ export function openLink(options: LinkOptions, callbacks: LinkCallbacks): LinkHa
   }
 }
 
-export async function loadWorklet(context: AudioContext): Promise<void> {
+interface PcmOutput {
+  push(samples: Int16Array): void
+  stop(): void
+}
+
+async function createWorkletOutput(context: AudioContext): Promise<PcmOutput> {
   await context.audioWorklet.addModule(WORKLET_URL)
+  const node = new AudioWorkletNode(context, "pcm-player", { numberOfInputs: 0, outputChannelCount: [1] })
+  node.connect(context.destination)
+  return {
+    push(samples) {
+      const floats = new Float32Array(samples.length)
+      for (let i = 0; i < samples.length; i++) floats[i] = samples[i] / 32768
+      node.port.postMessage(floats, [floats.buffer])
+    },
+    stop: () => node.disconnect(),
+  }
 }
 
 export class MonitorPlayer {
   private context?: AudioContext
-  private node?: AudioWorkletNode
+  private output?: PcmOutput
 
   async start(): Promise<void> {
-    this.context = new AudioContext({
-      sampleRate: SAMPLE_RATE,
-      latencyHint: "interactive",
-    })
-    await this.context.resume()
-    await loadWorklet(this.context)
-    this.node = new AudioWorkletNode(this.context, "pcm-player", {
-      numberOfInputs: 0,
-      outputChannelCount: [1],
-    })
-    this.node.connect(this.context.destination)
+    const context = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: "interactive" })
+    this.context = context
+    await context.resume()
+    // audioWorklet only exists in secure contexts, so a page opened over plain http falls back to scheduled buffers
+    if (context.audioWorklet) {
+      this.output = await createWorkletOutput(context)
+    } else {
+      const playback = new ScheduledPlayback(context, SAMPLE_RATE)
+      this.output = { push: (samples) => playback.push(samples), stop: () => {} }
+    }
   }
 
   push(samples: Int16Array): void {
-    if (!this.node) return
-    const floats = new Float32Array(samples.length)
-    for (let i = 0; i < samples.length; i++) floats[i] = samples[i] / 32768
-    this.node.port.postMessage(floats, [floats.buffer])
+    this.output?.push(samples)
   }
 
   stop(): void {
-    this.node?.disconnect()
+    this.output?.stop()
     void this.context?.close()
-    this.node = undefined
+    this.output = undefined
     this.context = undefined
   }
 }

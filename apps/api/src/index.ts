@@ -44,7 +44,7 @@ const sessions = new SessionManager({ store, devices: deviceStates, secrets })
 const app = new Hono()
 
 app.use("/api/*", async (c, next) => {
-  if (!isAllowedOrigin(c.req.header("origin"), c.req.header("host"))) return c.json({ error: "forbidden" }, 403)
+  if (!isAllowedOrigin(c.req.header("origin"), c.req.header("host"), c.req.header("x-forwarded-host"))) return c.json({ error: "forbidden" }, 403)
   await next()
 })
 
@@ -115,7 +115,7 @@ const wss = new WebSocketServer({ noServer: true })
 
 server.on("upgrade", (request: IncomingMessage, socket, head) => {
   const url = new URL(request.url ?? "/", "http://localhost")
-  if (url.pathname !== "/api/stream" || !isAllowedOrigin(request.headers.origin, request.headers.host)) {
+  if (url.pathname !== "/api/stream" || !isAllowedOrigin(request.headers.origin, request.headers.host, request.headers["x-forwarded-host"])) {
     socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n")
     socket.destroy()
     return

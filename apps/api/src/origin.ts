@@ -1,5 +1,19 @@
-/** A page on another site must not be able to open the phone's audio, so only local or same-host pages may connect. */
-export function isAllowedOrigin(origin: string | undefined, host: string | undefined): boolean {
+const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1"])
+
+function firstValue(header: string | string[] | undefined): string | undefined {
+  const value = Array.isArray(header) ? header[0] : header
+  return value?.split(",")[0]?.trim() || undefined
+}
+
+/**
+ * A page on another site must not be able to open the phone's audio, so only local or same-host pages may connect.
+ * Behind the OS proxy `host` is the app's own address, so the page's address arrives in `x-forwarded-host`.
+ */
+export function isAllowedOrigin(
+  origin: string | undefined,
+  host: string | undefined,
+  forwardedHost?: string | string[],
+): boolean {
   if (!origin) return true
   let originHost: string
   try {
@@ -7,7 +21,7 @@ export function isAllowedOrigin(origin: string | undefined, host: string | undef
   } catch {
     return false
   }
-  if (originHost === host) return true
+  if (originHost === host || originHost === firstValue(forwardedHost)) return true
   const hostname = originHost.replace(/:\d+$/, "")
-  return hostname === "localhost" || hostname === "127.0.0.1" || hostname.endsWith(".localhost")
+  return LOCAL_HOSTNAMES.has(hostname) || hostname.endsWith(".localhost")
 }
