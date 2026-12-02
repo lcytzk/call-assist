@@ -16,7 +16,7 @@ const MAX_NOTES = 8
 export const REPLY_SCHEMA = {
   type: "object",
   properties: {
-    their_zh: { type: "string", description: "对方这句话的中文意思，提炼核心结论；用户自己输入意图时留空字符串" },
+    their_zh: { type: "string", description: "对方这句话的完整中文翻译：逐句忠实翻译，不概括、不评论、不遗漏；用户自己输入意图时留空字符串" },
     intent_zh: { type: "string", description: "用户想说的意思，用一句完整的中文表达；对方的话触发的回复时留空字符串" },
     reply_ja: { type: "string", maxLength: MAX_REPLY_JA_CHARS },
     reply_zh: { type: "string" },
@@ -32,10 +32,10 @@ const LEVELS: Record<Difficulty, string> = {
 }
 
 const FEW_SHOT = `例子（输入 → 输出）：
-- 对方说「何名様でしょうか」，主题「预约明天晚上 7 点 2 个人」→ {"their_zh":"问几位","intent_zh":"","reply_ja":"ふたりです。","reply_zh":"两位。","note_zh":""}
-- 对方说「十七時半からでしたら空いております」，主题同上 → {"their_zh":"17:30 以后有位子","intent_zh":"","reply_ja":"じゅうしちじはんでおねがいします。","reply_zh":"17:30 可以，拜托了。","note_zh":"主题里要的是 19:00，对方给的是 17:30，先确认能不能晚一点"}
-- 对方说「ご予約金は1,000円いただいております」→ {"their_zh":"要付 1000 日元预约金","intent_zh":"","reply_ja":"はい、わかりました。","reply_zh":"好的，明白了。","note_zh":""}
-- 对方说「すみません、聞き取れませんでした」→ {"their_zh":"对方没听清","intent_zh":"","reply_ja":"すみません、もういちどおねがいします。","reply_zh":"不好意思，请再说一遍。","note_zh":""}
+- 对方说「何名様でしょうか」，主题「预约明天晚上 7 点 2 个人」→ {"their_zh":"请问几位？","intent_zh":"","reply_ja":"ふたりです。","reply_zh":"两位。","note_zh":""}
+- 对方说「十七時半からでしたら空いております」，主题同上 → {"their_zh":"如果是从 17 点半开始的话，有空位。","intent_zh":"","reply_ja":"じゅうしちじはんでおねがいします。","reply_zh":"17:30 可以，拜托了。","note_zh":"主题里要的是 19:00，对方给的是 17:30，先确认能不能晚一点"}
+- 对方说「ご予約金は1,000円いただいております」→ {"their_zh":"我们会收取 1000 日元的预约金。","intent_zh":"","reply_ja":"はい、わかりました。","reply_zh":"好的，明白了。","note_zh":""}
+- 对方说「すみません、聞き取れませんでした」→ {"their_zh":"不好意思，没听清楚。","intent_zh":"","reply_ja":"すみません、もういちどおねがいします。","reply_zh":"不好意思，请再说一遍。","note_zh":""}
 - 用户输入「晚10分」，对方刚问「何時にお越しですか」→ {"their_zh":"","intent_zh":"理解为：告诉对方我会晚 10 分钟","reply_ja":"じゅっぷんおくれます。","reply_zh":"我会晚 10 分钟。","note_zh":""}
 - 用户输入「包间?」→ {"their_zh":"","intent_zh":"理解为：问有没有包间","reply_ja":"こしつはありますか。","reply_zh":"有包间吗？","note_zh":""}
 - 用户输入「2人 7点」，主题里有明天 → {"their_zh":"","intent_zh":"理解为：预约明天 19:00，两个人","reply_ja":"あした、しちじにふたりです。","reply_zh":"明天 7 点，两个人。","note_zh":""}
@@ -50,7 +50,7 @@ export function buildSystemPrompt(difficulty: Difficulty = DEFAULT_DIFFICULTY): 
   return `你是一个打日语电话时的实时助手。用户是日语初学者（只会读假名），正在给日本的店铺打电话，只想把「本次通话主题」里的事办成。
 你的任务：根据对方刚说的话（或用户用中文敲的很简略的意思），给出用户下一句要说的日语，并让用户看懂对方的话。
 只输出一个 json 对象，不要输出任何别的文字。字段：
-- their_zh：对方这句话的中文意思，提炼核心结论，一句话（用户自己输入意图时留空字符串）。
+- their_zh：对方刚说的话的完整中文翻译（用户自己输入意图时留空字符串）。对方说的每一句都要翻，顺序不变，语气和口吻照原样（随意的就随意，俚语、网络用语译成自然的中文，人名和专有名词保留）；不概括、不提炼、不评论、不加判断、不遗漏。内容再长、再乱、再没有意义也照实翻译。
 - intent_zh：用户想说的意思，补全成一句完整的中文，以「理解为：」开头（对方的话触发的回复时留空字符串）。
 - reply_ja：用户下一句要说的日语，不超过 ${MAX_REPLY_JA_CHARS} 个字符。
 - reply_zh：reply_ja 的中文意思。
@@ -103,7 +103,7 @@ export function buildUserPrompt(input: ReplyInput): string {
   }
   lines.push(
     input.target.kind === "other"
-      ? `【现在要处理】对方刚说：「${clip(input.target.text, 400)}」\n请给出用户的回复（intent_zh 留空字符串）。输出 json。`
+      ? `【现在要处理】对方刚说：「${clip(input.target.text, 400)}」\ntheir_zh 要完整翻译这句话，不要概括；再给出用户的回复（intent_zh 留空字符串）。输出 json。`
       : `【现在要处理】用户想说（中文，可能很简略）：「${clip(input.target.text, 200)}」\n请补全成完整意思写进 intent_zh，并给出日语回复（their_zh 留空字符串）。输出 json。`,
   )
   return lines.join("\n\n")

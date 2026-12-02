@@ -53,6 +53,24 @@ describe("reader", () => {
     expect(plainReading("高かった")).toBe("たかかった")
   })
 
+  it("reads the slang 鬼 before a loanword as おに but keeps き in compounds", () => {
+    expect(plainReading("坂本龍一鬼リスペクトなんで")).toBe("さかもとりゅういちおにりすぺくとなんで")
+    expect(plainReading("鬼かわいい")).toBe("おにかわいい")
+    expect(plainReading("殺人鬼がいる")).toBe("さつじんきがいる")
+    expect(plainReading("餓鬼大将")).toBe("がきたいしょう")
+    expect(plainReading("鬼門")).toBe("きもん")
+  })
+
+  it("writes long お sounds with お when the dictionary form does, also inside inflected compounds", () => {
+    expect(plainReading("大きい")).toBe("おおきい")
+    expect(plainReading("遠くへ通る")).toBe("とおくへとおる")
+    expect(plainReading("氷")).toBe("こおり")
+    expect(plainReading("もうマクロ通り越して")).toBe("もうまくろとおりこして")
+    expect(plainReading("通り過ぎた")).toBe("とおりすぎた")
+    expect(plainReading("通り抜けて")).toBe("とおりぬけて")
+    expect(plainReading("通りません")).toBe("とおりません")
+  })
+
   it("attaches punctuation to the word before it", () => {
     expect(readJapanese("はい、ありがとう。").kana).toBe("はい、 ありがとう。")
   })

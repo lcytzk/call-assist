@@ -1,5 +1,5 @@
 import { createRequire } from "node:module"
-import { isAllKana, pronunciationToKana, toHiragana } from "./kana-utils.ts"
+import { hasKanji, isAllKana, pronunciationToKana, toHiragana } from "./kana-utils.ts"
 
 /**
  * UniDic through lindera (`lindera-wasm-nodejs-unidic`, embedded UniDic): a lattice with
@@ -55,7 +55,6 @@ export function initAnalyzer(): void {
 
 const MISSING = new Set(["", "*"])
 const present = (value: string | undefined): value is string => value !== undefined && !MISSING.has(value)
-const KANJI_ONLY_TAIL = /^[㐀-鿿々]+$/
 
 function trailingKana(text: string): string {
   let tail = ""
@@ -84,11 +83,22 @@ function surfaceReading(raw: RawToken): string | undefined {
   const surfaceTail = trailingKana(surface)
   const surfaceStem = surface.slice(0, surface.length - surfaceTail.length)
   const irregularStem = lemma === "来る" || lemma === "為る"
-  if (stemReading !== undefined && surfaceStem === lemma.slice(0, lemma.length - lemmaTail.length) && KANJI_ONLY_TAIL.test(surfaceStem) && !irregularStem) {
+  if (stemReading !== undefined && surfaceStem === lemma.slice(0, lemma.length - lemmaTail.length) && hasKanji(surfaceStem) && !irregularStem) {
     return stemReading + toHiragana(surfaceTail)
   }
   if (present(raw.phonologicalSurfaceForm)) return pronunciationToKana(raw.phonologicalSurfaceForm)
   return undefined
+}
+
+const KATAKANA_START = /^[ァ-ヶ]/
+
+/** Slang 鬼 (鬼リスペクト, 鬼ウケる) is おに; the dictionary takes it for the suffix き of 殺人鬼 when a name or word comes before it. */
+function slangDemon(morphemes: Morpheme[], text: string): Morpheme[] {
+  return morphemes.map((morpheme, index) => {
+    const next = morphemes[index + 1]
+    const slang = morpheme.surface === "鬼" && morpheme.pos === "接尾辞" && next && next.start === morpheme.end && KATAKANA_START.test(text.slice(next.start))
+    return slang ? { ...morpheme, reading: "おに", pos: "名詞", pos1: "普通名詞" } : morpheme
+  })
 }
 
 export function analyze(text: string): Morpheme[] {
@@ -104,7 +114,7 @@ export function analyze(text: string): Morpheme[] {
   }
   byteToIndex.set(bytes, index)
 
-  return tokenizer.tokenize(text).map((token) => {
+  const morphemes = tokenizer.tokenize(text).map((token) => {
     const raw = token
     const reading = surfaceReading(raw)
     return {
@@ -119,4 +129,5 @@ export function analyze(text: string): Morpheme[] {
       end: byteToIndex.get(raw.byteEnd) ?? text.length,
     }
   })
+  return slangDemon(morphemes, text)
 }

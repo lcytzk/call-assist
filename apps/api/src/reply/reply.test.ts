@@ -27,6 +27,16 @@ describe("prompt builder", () => {
     expect(REPLY_SCHEMA.properties.reply_ja.maxLength).toBe(40)
   })
 
+  it("asks for a faithful translation of what the other side said, not a summary", () => {
+    expect(REPLY_SCHEMA.properties.their_zh.description).toContain("逐句忠实翻译")
+    const system = buildSystemPrompt()
+    expect(system).toContain("完整中文翻译")
+    expect(system).toContain("不概括")
+    expect(system).toContain('"their_zh":"请问几位？"')
+    expect(system).not.toContain("提炼核心结论")
+    expect(buildUserPrompt(base)).toContain("完整翻译")
+  })
+
   it("defaults to the simplest level (N5) and switches to N4 on request", () => {
     expect(buildSystemPrompt()).toContain("最简单")
     expect(buildSystemPrompt()).toContain("N5")
