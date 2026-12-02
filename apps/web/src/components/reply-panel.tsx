@@ -134,14 +134,14 @@ export function ReplyPanel({ snapshot, conversation, suggestReply, fill, classNa
         )}
       </div>
 
-      <div className="flex shrink-0 gap-1.5 overflow-x-auto lg:grid lg:grid-cols-2 lg:overflow-visible" aria-label="救场用语">
+      <div className="grid shrink-0 grid-cols-2 gap-1.5" aria-label="救场用语">
         {RESCUE_CARDS.map((card, index) => (
           <button
             key={card.kana}
             type="button"
             onClick={() => setRescue(rescue === index ? undefined : index)}
             className={cn(
-              "flex min-h-9 shrink-0 flex-col justify-center rounded-lg border px-2.5 py-0.5 text-left whitespace-nowrap transition-colors hover:bg-muted lg:w-auto lg:py-1.5 lg:whitespace-normal",
+              "flex min-h-9 min-w-0 flex-col justify-center rounded-lg border px-2 py-1 text-left transition-colors hover:bg-muted lg:px-2.5 lg:py-1.5",
               rescue === index && "border-primary bg-primary/5",
             )}
           >

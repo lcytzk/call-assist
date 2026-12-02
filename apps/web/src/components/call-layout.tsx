@@ -22,7 +22,7 @@ export function CallLayout({ desktop, pinned, header, pinnedBar, alerts, convers
       {pinned ? pinnedBar : header}
       {!pinned && alerts}
       <main className={cn("min-h-0 flex-1", desktop ? "grid gap-2" : "flex flex-col gap-2", desktop && (pinned ? "grid-cols-[minmax(0,1fr)_minmax(24rem,34rem)]" : "grid-cols-[minmax(0,1fr)_25rem] xl:grid-cols-[minmax(0,1fr)_28rem]"))}>
-        {!desktop && !pinned && <div className="max-h-[40svh] shrink-0 overflow-y-auto">{context}</div>}
+        {!desktop && !pinned && <div className="max-h-[32svh] shrink-0 overflow-y-auto">{context}</div>}
         {conversation}
         {desktop && (
           <aside className="flex min-h-0 flex-col gap-2 overflow-y-auto">

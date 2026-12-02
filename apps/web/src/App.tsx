@@ -280,6 +280,7 @@ export function App() {
               manualInput={!recognize}
               mic={{ enabled: micActive, state: capture.micState, level: capture.micLevel }}
               dockedReply={desktop ? undefined : reply}
+              className={desktop ? undefined : "flex-1"}
               onPin={pinned ? undefined : () => setPinned(true)}
             />
           }
