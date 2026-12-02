@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { initAnalyzer } from "../kana/index.ts"
 import { finalizeAnswer, finalizeTranslation, ReplyError } from "./answer.ts"
 import { callDeepSeek } from "./deepseek.ts"
-import { buildReplyRequest, buildSystemPrompt, buildUserPrompt, HISTORY_TURNS, REPLY_SCHEMA, type ReplyInput, TRANSLATE_SCHEMA, trimHistory } from "./prompt.ts"
+import { buildReplyRequest, buildSystemPrompt, buildUserPrompt, HISTORY_TURNS, MAX_HISTORY_CHARS, REPLY_SCHEMA, type ReplyInput, TRANSLATE_SCHEMA, trimHistory } from "./prompt.ts"
 import { replyRoutes } from "./service.ts"
 
 beforeAll(() => initAnalyzer())
@@ -108,7 +108,7 @@ describe("prompt builder", () => {
     expect(prompt).toContain("对方：明日の7時から（识别原文：明日の1時から）")
     expect(prompt).toContain("对方：何名様ですか")
     expect(prompt).not.toContain("何名様ですか（识别原文")
-    const heavy = Array.from({ length: 6 }, () => ({ speaker: "other" as const, text: "あ".repeat(100), heard: "い".repeat(299), replyJa: "う".repeat(120) }))
+    const heavy = Array.from({ length: 12 }, () => ({ speaker: "other" as const, text: "あ".repeat(100), heard: "い".repeat(299), replyJa: "う".repeat(120) }))
     const light = heavy.map(({ heard: _heard, ...turn }) => turn)
     expect(trimHistory(heavy).length).toBeLessThan(trimHistory(light).length)
   })
@@ -123,9 +123,33 @@ describe("prompt builder", () => {
   it("keeps only the last turns and drops old ones when they are long", () => {
     const turns = Array.from({ length: 10 }, (_, index) => ({ speaker: "other" as const, text: `第${index}句` }))
     expect(trimHistory(turns).map((turn) => turn.text)).toEqual(turns.slice(-HISTORY_TURNS).map((turn) => turn.text))
-    const long = Array.from({ length: 6 }, () => ({ speaker: "other" as const, text: "あ".repeat(299), replyJa: "い".repeat(100) }))
-    expect(trimHistory(long).length).toBeLessThan(6)
+    const long = Array.from({ length: 20 }, () => ({ speaker: "other" as const, text: "あ".repeat(299), replyJa: "い".repeat(100) }))
+    expect(trimHistory(long).length).toBeLessThan(20)
     expect(trimHistory(long).length).toBeGreaterThan(0)
+  })
+
+  it("gives the model up to 20 turns within a 4000 character budget", () => {
+    expect(HISTORY_TURNS).toBe(20)
+    expect(MAX_HISTORY_CHARS).toBe(4000)
+    const short = Array.from({ length: 30 }, (_, index) => ({ speaker: "other" as const, text: `第${index}句` }))
+    expect(trimHistory(short)).toHaveLength(20)
+    const sized = Array.from({ length: 20 }, () => ({ speaker: "other" as const, text: "あ".repeat(200) }))
+    expect(trimHistory(sized)).toHaveLength(20)
+    const over = Array.from({ length: 20 }, () => ({ speaker: "other" as const, text: "あ".repeat(250) }))
+    expect(trimHistory(over)).toHaveLength(16)
+  })
+
+  it("drives the call through the topic agenda: opening, progress check, answer first, wrap up", () => {
+    const system = buildSystemPrompt()
+    for (const part of ["主动打电话来办事", "开场白或寒暄", "直接说明来意", "已经办了、问了、得到了答案", "下一项还没问的", "先照主题里的信息直接回答，再带出下一项", "一次只提一项", "简短复述确认关键信息", "note_zh 给一句简短的进度提示"]) expect(system).toContain(part)
+  })
+
+  it("keeps every few-shot example parseable with the required reply fields", () => {
+    const system = buildSystemPrompt()
+    const examples = [...system.matchAll(/→ (\{.*\})$/gm)].map((match) => JSON.parse(match[1]))
+    expect(examples.length).toBeGreaterThanOrEqual(12)
+    for (const example of examples) for (const field of REPLY_SCHEMA.required) expect(example).toHaveProperty(field)
+    expect(examples.map((example) => example.reply_ja)).toEqual(expect.arrayContaining(["あした、しちじにふたりでよやくしたいです。", "ありがとうございます。こしつはありますか。"]))
   })
 
   it("tells the model to leave their_zh empty when the Chinese is not wanted from it", () => {
