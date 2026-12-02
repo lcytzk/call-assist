@@ -9,10 +9,11 @@ const reading = (kana: string): Reading => ({
   chunks: [{ t: kana, k: kana, source: "kana" }],
   kana,
 })
-const outcome = (ja: string, zh: string, extra: { their_zh?: string; intent?: string } = {}): ReplyOutcome => ({
+const outcome = (ja: string, zh: string, extra: { their_zh?: string; intent?: string; heard?: { ja: string; zh: string } } = {}): ReplyOutcome => ({
   roundTripMs: 100,
   result: {
     their_zh: extra.their_zh ?? "",
+    heard: extra.heard,
     reply: {
       ja,
       zh,
@@ -181,6 +182,25 @@ describe("Conversation", () => {
     expect(sent).toContainEqual(expect.objectContaining({ id: "s1", zh: "问几位", replyMs: 500 }))
     expect(conversation.getSnapshot().pending).toEqual({})
     expect(currentReplyEntry(conversation.getSnapshot())?.id).toBe("s1")
+  })
+
+  it("stores the model's correction of a misrecognised line next to the original text and saves it", async () => {
+    const heard = { ja: "明日の7時からでしたら空いております", zh: "明天 7 点的话有空位。" }
+    const { conversation, final, sent } = setup(async () => outcome("はい。", "好。", { their_zh: "明天 7 点的话有空位。", heard }))
+    conversation.handleServer(final("s1", "明日の1時からでしたら空いております"))
+    await settle()
+    const [entry] = conversation.getSnapshot().entries
+    expect(entry.text).toBe("明日の1時からでしたら空いております")
+    expect(entry.heard).toEqual(heard)
+    expect(sent).toContainEqual(expect.objectContaining({ id: "s1", heard }))
+  })
+
+  it("has no correction on a line the model left alone", async () => {
+    const { conversation, final, sent } = setup(async () => outcome("はい。", "好。", { their_zh: "问几位" }))
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    await settle()
+    expect(conversation.getSnapshot().entries[0].heard).toBeUndefined()
+    expect(sent.every((patch) => !("heard" in (patch as object)))).toBe(true)
   })
 
   it("the manual input works like a final from speech recognition, marked manual, with no key anywhere", async () => {

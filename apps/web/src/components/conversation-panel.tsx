@@ -4,6 +4,7 @@ import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
 import { ArrowDown, CornerDownLeft, Loader2, RefreshCw, TriangleAlert } from "lucide-react"
 import { type ReactNode, useEffect, useRef, useState } from "react"
+import { HeardLine } from "@/components/heard-line"
 import { RubyLine } from "@/components/reading-line"
 import { ChannelStatus, type MicView } from "@/components/channel-status"
 import { type Conversation, type ConversationSnapshot, currentReplyEntry, isReplyStale } from "@/lib/conversation"
@@ -93,6 +94,7 @@ function OtherEntry({ entry, pending, featured }: { entry: TranscriptEntry; pend
           {entry.text}
         </p>
         <ChineseSlot entry={entry} pending={pending} featured={featured} />
+        <HeardLine heard={entry.heard} />
         {entry.replyError && <p className="text-xs break-words text-destructive">模型调用失败：{entry.replyError}</p>}
       </div>
     </li>

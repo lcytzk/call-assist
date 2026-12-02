@@ -22,8 +22,9 @@ describe("prompt builder", () => {
   it("mentions json in the system prompt (DeepSeek's JSON mode needs it) and describes every field", () => {
     const system = buildSystemPrompt()
     expect(system).toMatch(/json/i)
-    for (const field of ["their_zh", "intent_zh", "reply_ja", "reply_zh", "note_zh"]) expect(system).toContain(field)
-    expect(Object.keys(REPLY_SCHEMA.properties)).toEqual(["their_zh", "intent_zh", "reply_ja", "reply_zh", "note_zh"])
+    for (const field of ["their_zh", "intent_zh", "reply_ja", "reply_zh", "note_zh", "heard_ja", "heard_zh"]) expect(system).toContain(field)
+    expect(Object.keys(REPLY_SCHEMA.properties)).toEqual(["their_zh", "intent_zh", "reply_ja", "reply_zh", "note_zh", "heard_ja", "heard_zh"])
+    expect(REPLY_SCHEMA.required).not.toContain("heard_ja")
     expect(REPLY_SCHEMA.properties.reply_ja.maxLength).toBe(40)
   })
 
@@ -35,6 +36,25 @@ describe("prompt builder", () => {
     expect(system).toContain('"their_zh":"请问几位？"')
     expect(system).not.toContain("提炼核心结论")
     expect(buildUserPrompt(base)).toContain("完整翻译")
+  })
+
+  it("tells the model the lines are speech recognition output, to correct only clear errors and to confirm when unsure", () => {
+    const system = buildSystemPrompt()
+    expect(system).toContain("语音识别")
+    expect(system).toContain("不要被字面牵着走")
+    expect(system).toContain("只有明显奇怪时才纠正")
+    expect(system).toContain("向对方确认")
+    expect(system).toContain("用户实际说的为准")
+    expect(system).toContain('"heard_ja":"明日の7時からでしたら空いております"')
+    expect(buildUserPrompt(base)).toContain("语音识别结果，可能有识别错误")
+    expect(buildUserPrompt({ ...base, target: { kind: "other", text: "x", zh: "y" } })).toContain("语音识别结果，可能有识别错误")
+    expect(buildUserPrompt({ ...base, target: { kind: "other", text: "x", skipZh: true } })).toContain("语音识别结果，可能有识别错误")
+  })
+
+  it("keeps the translate-only prompt faithful, with no correction fields", () => {
+    const request = buildReplyRequest(base, "translate")
+    expect(request.system).not.toContain("heard_ja")
+    expect(request.prompt).not.toContain("识别错误")
   })
 
   it("defaults to the simplest level (N5) and switches to N4 on request", () => {
@@ -130,6 +150,14 @@ describe("answer handling", () => {
     expect(reply.reading.kana.replace(/ /g, "")).toBe("よやくきんはいりますか。")
     expect(reply).toMatchObject({ zh: "两位。", model: "deepseek-flash", durationMs: 900 })
     expect(reply.long).toBeUndefined()
+  })
+
+  it("maps a corrected line through, and leaves heard out when the model did not correct", () => {
+    const corrected = finalizeAnswer({ ...good, heard_ja: "明日の7時 から", heard_zh: " 明天 7 点开始 " })
+    expect(corrected.heard).toEqual({ ja: "明日の7時から", zh: "明天 7 点开始" })
+    expect(finalizeAnswer({ ...good, heard_ja: "", heard_zh: "" }).heard).toBeUndefined()
+    expect(finalizeAnswer({ ...good, heard_ja: "  ", heard_zh: "多余" }).heard).toBeUndefined()
+    expect(finalizeAnswer(good).heard).toBeUndefined()
   })
 
   it("accepts the JSON as text with words around it, and an intent", () => {

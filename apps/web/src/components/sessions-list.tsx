@@ -3,6 +3,7 @@ import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
 import { ChevronDown, ChevronUp, Download, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+import { HeardLine } from "@/components/heard-line"
 import { RubyLine } from "@/components/reading-line"
 import { formatClock, formatDuration, formatSeconds, formatSessionTime } from "@/lib/format"
 import { SPEAKER_STYLE } from "@/lib/speaker-style"
@@ -80,6 +81,7 @@ function TranscriptView({ session, onSeek }: { session: SessionSummary; onSeek(s
               <span lang={entry.speaker === "me" && entry.source !== "stt" ? "zh" : "ja"}>{entry.text}</span>
             </button>
             {(entry.zh ?? entry.translation) && <p className="border-l-2 pl-2 text-sm">{entry.zh ?? entry.translation}</p>}
+            <HeardLine heard={entry.heard} />
             {entry.reply && (
               <div className="mt-0.5 rounded-md bg-primary/5 px-2 py-1">
                 {entry.reply.intent && <p className="text-xs text-primary">{entry.reply.intent}</p>}

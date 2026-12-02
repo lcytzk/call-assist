@@ -9,6 +9,8 @@ export interface ModelAnswer {
   reply_ja: string
   reply_zh: string
   note_zh?: string
+  heard_ja?: string
+  heard_zh?: string
 }
 
 export class ReplyError extends Error {
@@ -70,6 +72,8 @@ export function validateAnswer(value: unknown): ModelAnswer {
     reply_ja: stripWordSpaces(text(object.reply_ja, "reply_ja", true)),
     reply_zh: text(object.reply_zh, "reply_zh", true),
     note_zh: text(object.note_zh, "note_zh", false) || undefined,
+    heard_ja: stripWordSpaces(text(object.heard_ja, "heard_ja", false)) || undefined,
+    heard_zh: text(object.heard_zh, "heard_zh", false) || undefined,
   }
   if (!answer.reply_ja) throw new ReplyError("bad_output", "模型的 JSON 里 reply_ja 是空的")
   return answer
@@ -89,6 +93,7 @@ export function finalizeAnswer(raw: unknown, meta: CallMeta = {}): ReplyResult &
   const kanaLength = [...reading.kana.replace(/\s/g, "")].length
   return {
     their_zh: answer.their_zh,
+    heard: answer.heard_ja ? { ja: answer.heard_ja, zh: answer.heard_zh ?? "" } : undefined,
     reply: {
       ja: answer.reply_ja,
       zh: answer.reply_zh,

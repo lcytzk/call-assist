@@ -15,11 +15,13 @@ const MAX_TOPIC_CHARS = 1200
 export const REPLY_SCHEMA = {
   type: "object",
   properties: {
-    their_zh: { type: "string", description: "对方这句话的完整中文翻译：逐句忠实翻译，不概括、不评论、不遗漏；用户自己输入意图时留空字符串" },
+    their_zh: { type: "string", description: "对方这句话的完整中文翻译：逐句忠实翻译，不概括、不评论、不遗漏；纠正了识别错误时翻译纠正后的意思；用户自己输入意图时留空字符串" },
     intent_zh: { type: "string", description: "用户想说的意思，用一句完整的中文表达；对方的话触发的回复时留空字符串" },
     reply_ja: { type: "string", maxLength: MAX_REPLY_JA_CHARS },
     reply_zh: { type: "string" },
     note_zh: { type: "string", description: "可选：一句话提示" },
+    heard_ja: { type: "string", description: "可选：对方这句话明显有识别错误并被你纠正时，纠正后的日语原文；没纠正就留空字符串" },
+    heard_zh: { type: "string", description: "可选：heard_ja 的中文翻译；没纠正就留空字符串" },
   },
   required: ["their_zh", "intent_zh", "reply_ja", "reply_zh"],
   additionalProperties: false,
@@ -43,6 +45,7 @@ const FEW_SHOT = `例子（输入 → 输出）：
 - 对方说「何名様でしょうか」，主题「预约明天晚上 7 点 2 个人」→ {"their_zh":"请问几位？","intent_zh":"","reply_ja":"ふたりです。","reply_zh":"两位。","note_zh":""}
 - 对方说「十七時半からでしたら空いております」，主题同上 → {"their_zh":"如果是从 17 点半开始的话，有空位。","intent_zh":"","reply_ja":"じゅうしちじはんでおねがいします。","reply_zh":"17:30 可以，拜托了。","note_zh":"主题里要的是 19:00，对方给的是 17:30，先确认能不能晚一点"}
 - 对方说「ご予約金は1,000円いただいております」→ {"their_zh":"我们会收取 1000 日元的预约金。","intent_zh":"","reply_ja":"はい、わかりました。","reply_zh":"好的，明白了。","note_zh":""}
+- 对方说「明日の1時からでしたら空いております」（识别结果，主题是预约明天晚上 7 点），推测是「明日の7時」被听错 → {"their_zh":"明天 7 点的话有空位。","intent_zh":"","reply_ja":"はい、おねがいします。","reply_zh":"好的，拜托了。","note_zh":"识别可能把「7 点」听成了「1 点」，已按 7 点理解","heard_ja":"明日の7時からでしたら空いております","heard_zh":"明天 7 点的话有空位。"}
 - 对方说「すみません、聞き取れませんでした」→ {"their_zh":"不好意思，没听清楚。","intent_zh":"","reply_ja":"すみません、もういちどおねがいします。","reply_zh":"不好意思，请再说一遍。","note_zh":""}
 - 用户输入「晚10分」，对方刚问「何時にお越しですか」→ {"their_zh":"","intent_zh":"理解为：告诉对方我会晚 10 分钟","reply_ja":"じゅっぷんおくれます。","reply_zh":"我会晚 10 分钟。","note_zh":""}
 - 用户输入「包间?」→ {"their_zh":"","intent_zh":"理解为：问有没有包间","reply_ja":"こしつはありますか。","reply_zh":"有包间吗？","note_zh":""}
@@ -63,6 +66,8 @@ export function buildSystemPrompt(difficulty: Difficulty = DEFAULT_DIFFICULTY): 
 - reply_ja：用户下一句要说的日语，不超过 ${MAX_REPLY_JA_CHARS} 个字符。
 - reply_zh：reply_ja 的中文意思。
 - note_zh：可选，一句话提示（例如「对方在问人数」「对方给的时间和主题不一致」），没有就留空字符串。
+- heard_ja：可选。只有对方这句话明显有识别错误、并且你纠正了的时候，才写纠正后的日语原文；没纠正就留空字符串。
+- heard_zh：可选。heard_ja 的中文翻译；没纠正就留空字符串。
 
 规则：
 1. 「本次通话主题」是用户自己写的目标、要问的问题和愿意透露的信息（人数、日期、名字等），是回复的唯一依据；用户在通话中改主题时以最新的为准，主题里写的额外要求（如「告诉对方我会晚 10 分钟」）之后的回复都要遵守。主题和对话里没有的信息（姓名、人数、日期、电话、预算）不要编造；缺信息时说「かくにんします。」或反问对方。
@@ -71,9 +76,14 @@ export function buildSystemPrompt(difficulty: Difficulty = DEFAULT_DIFFICULTY): 
 4. 用户在通话中会用中文敲很简略的关键词（如「晚10分」「2人 7点」「包间?」「多少钱」「不要了」「刷卡?」「名字 李」「再说慢点」）。要结合主题、主题里的事实和最近几轮对话（尤其是对方刚问了什么）补全成用户真正想说的完整意思，写进 intent_zh，再给出日语回复。结尾的问号表示这是要问对方的问题。
 5. 读音有歧义的词必须写成平假名，例如：${heteronymList()}。其他你不能百分之百确定读音唯一的汉字词也写成平假名，不用生僻汉字。数字只在时间、金额、人数、个数、日期里用阿拉伯数字（程序会读成对应的假名），其他数字写假名。
 6. reply_ja 是正常的日语书写，词与词之间不要加空格（程序会自己分词、加空格和注音）；不要写读音注释、括号、罗马字。
+7. ${RECOGNITION_ERROR_RULE}
+
 
 ${FEW_SHOT}`
 }
+
+export const RECOGNITION_ERROR_RULE =
+  "对话里「对方」的话和「用户（刚才说）」的话都是电话语音识别的结果，可能有错：同音字或错误的汉字、漏字或多字、断句不对、杂音造成的怪词、数字听错（例如 7 点听成 1 点）、人名听错。不要被字面牵着走：如果某句话放在主题、前几轮对话和日本店铺电话的常规说法里显得奇怪，就推测对方实际最可能说的话（相近的发音、常见说法），按纠正后的理解来生成 their_zh 和回复，并把纠正后的日语写进 heard_ja、中文写进 heard_zh。只有明显奇怪时才纠正，正常的话不要改写，heard_ja 和 heard_zh 留空字符串。如果拿不准对方说了什么、而且这关系到数字、日期、时间、人名等关键信息，回复里要向对方确认（反问），不要猜。「用户（刚才说）」是用户实际说出口的话（同样可能有识别错误），可能和之前建议的回复不一样，以用户实际说的为准。"
 
 const FAITHFUL_TRANSLATION_RULE =
   "对方说的每一句都要翻，顺序不变，语气和口吻照原样（随意的就随意，俚语、网络用语译成自然的中文，人名和专有名词保留）；不概括、不提炼、不评论、不加判断、不遗漏。内容再长、再乱、再没有意义也照实翻译。"
@@ -121,11 +131,11 @@ export function buildUserPrompt(input: ReplyInput): string {
   }
   lines.push(
     input.target.kind === "other" && input.target.zh
-      ? `【现在要处理】对方刚说：「${clip(input.target.text, 400)}」\n它的中文翻译已经显示给用户：「${clip(input.target.zh, 400)}」。their_zh 和 intent_zh 都留空字符串，只给出用户的回复。输出 json。`
+      ? `【现在要处理】对方刚说（语音识别结果，可能有识别错误）：「${clip(input.target.text, 400)}」\n它的中文翻译已经显示给用户：「${clip(input.target.zh, 400)}」。their_zh 和 intent_zh 都留空字符串，只给出用户的回复；如果你纠正了识别错误，仍然要写 heard_ja 和 heard_zh。输出 json。`
       : input.target.kind === "other" && input.target.skipZh
-        ? `【现在要处理】对方刚说：「${clip(input.target.text, 400)}」\n不需要翻译这句话。their_zh 和 intent_zh 都留空字符串，只给出用户的回复。输出 json。`
+        ? `【现在要处理】对方刚说（语音识别结果，可能有识别错误）：「${clip(input.target.text, 400)}」\n不需要翻译这句话。their_zh 和 intent_zh 都留空字符串，只给出用户的回复；如果你纠正了识别错误，仍然要写 heard_ja 和 heard_zh。输出 json。`
       : input.target.kind === "other"
-        ? `【现在要处理】对方刚说：「${clip(input.target.text, 400)}」\ntheir_zh 要完整翻译这句话，不要概括；再给出用户的回复（intent_zh 留空字符串）。输出 json。`
+        ? `【现在要处理】对方刚说（语音识别结果，可能有识别错误）：「${clip(input.target.text, 400)}」\ntheir_zh 要完整翻译这句话，不要概括（纠正了识别错误时翻译纠正后的意思）；再给出用户的回复（intent_zh 留空字符串）。输出 json。`
       : `【现在要处理】用户想说（中文，可能很简略）：「${clip(input.target.text, 200)}」\n请补全成完整意思写进 intent_zh，并给出日语回复（their_zh 留空字符串）。输出 json。`,
   )
   return lines.join("\n\n")

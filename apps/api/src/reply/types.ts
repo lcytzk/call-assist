@@ -1,4 +1,4 @@
-import type { ReplyBody } from "../types.ts"
+import type { HeardCorrection, ReplyBody } from "../types.ts"
 
 export type Difficulty = "n5" | "n4"
 
@@ -31,6 +31,8 @@ export interface ReplyInput {
 
 export interface ReplyResult {
   their_zh: string
+  /** What the model took the other party to have really said, when the recognised line was clearly off. */
+  heard?: HeardCorrection
   /** Absent in translate mode. */
   reply?: ReplyBody
 }

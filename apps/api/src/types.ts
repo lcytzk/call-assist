@@ -51,6 +51,12 @@ export interface SessionTrim {
   originalDurationSec: number
 }
 
+/** The model's reading of a line the recogniser got wrong; the recognised text itself stays as it was. */
+export interface HeardCorrection {
+  ja: string
+  zh: string
+}
+
 export interface ReplyBody {
   ja: string
   zh: string
@@ -93,6 +99,7 @@ export interface TranscriptEntry {
   translation?: string
   /** The model's Chinese for what the other party said. */
   zh?: string
+  heard?: HeardCorrection
   reply?: ReplyBody
   replyError?: string
 }

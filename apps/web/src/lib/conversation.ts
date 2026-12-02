@@ -289,13 +289,14 @@ export class Conversation {
       const entry = this.entries.find((candidate) => candidate.id === id)
       const zh = entry?.speaker === "me" || entry?.translation ? undefined : result.their_zh || undefined
       const patch: Partial<TranscriptEntry> =
-        mode === "translate" ? { zh, zhMs: elapsedMs, replyError: undefined } : { reply: result.reply, replyMs: elapsedMs, zh, replyError: undefined }
+        mode === "translate" ? { zh, zhMs: elapsedMs, replyError: undefined } : { reply: result.reply, replyMs: elapsedMs, zh, heard: result.heard, replyError: undefined }
       this.patchLocal(id, patch)
       this.deps.sendEntry({
         id,
         ...(patch.reply ? { reply: patch.reply, replyMs: elapsedMs } : {}),
         ...(mode === "translate" ? { zhMs: elapsedMs } : {}),
         ...(patch.zh ? { zh: patch.zh } : {}),
+        ...(patch.heard ? { heard: patch.heard } : {}),
       })
     } catch (error) {
       const failure = error instanceof ReplyFailure ? error : new ReplyFailure("failed", error instanceof Error ? error.message : String(error))
