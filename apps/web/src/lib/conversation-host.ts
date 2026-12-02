@@ -17,7 +17,7 @@ type Sender = (patch: Partial<TranscriptEntry> & { id: string }) => void
 /** The conversation with the page's current settings behind it; settings and the sender are handed in as they change. */
 export class ConversationHost {
   readonly conversation: Conversation
-  private context: ConversationContext = { topic: "", keyterms: [], suggestReply: true, providerTranslates: false }
+  private context: ConversationContext = { topic: "", keyterms: [], suggestReply: true, translateByModel: true, providerTranslates: false }
   private reply: ReplySettings = { provider: "deepseek", deepseekModel: "" }
   private send: Sender = () => {}
 
