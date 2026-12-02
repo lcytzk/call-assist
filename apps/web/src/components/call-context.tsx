@@ -1,7 +1,8 @@
+import { inventedNumbers } from "@api/reply/tidy-numbers"
 import { MAX_KEYTERM_LENGTH, MAX_KEYTERMS, usableKeyterms } from "@api/stt/keyterm-limits"
 import { Button } from "@workspace/ui/components/button"
 import { Loader2, WandSparkles } from "lucide-react"
-import { useState, useSyncExternalStore } from "react"
+import { useSyncExternalStore } from "react"
 import { KeytermsHelp } from "@/components/keyterms-help"
 import { TopicField } from "@/components/topic-field"
 import { FIELD_CLASS } from "@/lib/field-class"
@@ -20,12 +21,14 @@ interface Props {
   recording: boolean
   recognizer?: RecognizerId
   tidy: TopicTidy
+  /** During a call the topic is a one-line preview until editing is switched on. */
+  editing: boolean
+  onEditingChange: (editing: boolean) => void
 }
 
-/** Remount it (key) when a call starts or ends so it opens folded during a call and full otherwise. */
-export function CallContext({ topic, onTopicChange, topicPlaceholder, keytermsText, onKeytermsChange, recording, recognizer, tidy }: Props) {
-  const [editing, setEditing] = useState(false)
+export function CallContext({ topic, onTopicChange, topicPlaceholder, keytermsText, onKeytermsChange, recording, recognizer, tidy, editing, onEditingChange }: Props) {
   const { phase, undoable } = useSyncExternalStore(tidy.subscribe, tidy.getSnapshot)
+  const unknownNumbers = phase.name === "review" ? inventedNumbers(phase.original, phase.draft) : []
   const dropped = recognizer === "elevenlabs" ? usableKeyterms(parseKeyterms(keytermsText)).dropped : []
 
   if (recording && !editing && phase.name === "idle") {
@@ -35,7 +38,7 @@ export function CallContext({ topic, onTopicChange, topicPlaceholder, keytermsTe
         <span className="min-w-0 flex-1 truncate" title={topic}>
           {topic.trim() || <span className="text-muted-foreground">（没写）</span>}
         </span>
-        <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+        <Button variant="ghost" size="sm" onClick={() => onEditingChange(true)}>
           编辑
         </Button>
       </div>
@@ -93,6 +96,11 @@ export function CallContext({ topic, onTopicChange, topicPlaceholder, keytermsTe
             <span className="text-xs text-muted-foreground">原文</span>
             <p className="max-h-24 overflow-y-auto text-sm whitespace-pre-wrap text-muted-foreground">{phase.original}</p>
           </div>
+          {unknownNumbers.length > 0 && (
+            <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
+              整理结果里有原文没有的数字：{unknownNumbers.join("、")}，请核对
+            </p>
+          )}
           <label className="flex flex-col gap-0.5">
             <span className="text-xs text-muted-foreground">整理后（可以直接改）</span>
             <textarea
@@ -135,7 +143,7 @@ export function CallContext({ topic, onTopicChange, topicPlaceholder, keytermsTe
       </div>
       {recording && (
         <div>
-          <Button variant="outline" size="sm" onClick={() => setEditing(false)}>
+          <Button variant="outline" size="sm" onClick={() => onEditingChange(false)}>
             收起
           </Button>
         </div>

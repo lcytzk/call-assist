@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest"
 import { ReplyError } from "./answer.ts"
 import { DEEPSEEK_FAILURES } from "./fixtures/deepseek.ts"
 import { replyRoutes } from "./service.ts"
-import { buildTidyRequest, finalizeTidy, inventedNumbers, MAX_TIDY_INPUT_CHARS, TIDY_SCHEMA } from "./tidy.ts"
+import { buildTidyRequest, finalizeTidy, MAX_TIDY_INPUT_CHARS, TIDY_SCHEMA } from "./tidy.ts"
+import { inventedNumbers } from "./tidy-numbers.ts"
 
 const MESSY = "明天晚上7点 两个人 想坐包间 要是没有包间也行 吧台不要 预算一个人5000以内 我叫梁 电话080xxxx 问下要不要订金 能不能带小孩 小孩3岁"
 const TIDY = "要办的事\n- 预约明天晚上 7 点，两个人\n- 想坐包间，没有包间也行，吧台不要\n我的信息\n- 我叫梁，电话 080xxxx\n- 预算一个人 5000 以内，小孩 3 岁\n想问的问题\n- 要不要订金\n- 能不能带小孩"
@@ -32,8 +33,8 @@ describe("tidy prompt", () => {
 
 describe("tidy answer", () => {
   it("accepts an object or text around it and trims", () => {
-    expect(finalizeTidy({ tidy: ` ${TIDY} ` }, MESSY).tidy).toBe(TIDY)
-    expect(finalizeTidy(`好的：${JSON.stringify({ tidy: TIDY })}`, MESSY).tidy).toBe(TIDY)
+    expect(finalizeTidy({ tidy: ` ${TIDY} ` }).tidy).toBe(TIDY)
+    expect(finalizeTidy(`好的：${JSON.stringify({ tidy: TIDY })}`).tidy).toBe(TIDY)
   })
 
   it.each([
@@ -43,18 +44,19 @@ describe("tidy answer", () => {
     ["not text", '{"tidy":3}'],
     ["not json", "整理好了"],
   ])("rejects %s as bad output", (_name, raw) => {
-    expect(() => finalizeTidy(raw, MESSY)).toThrow(ReplyError)
+    expect(() => finalizeTidy(raw)).toThrow(ReplyError)
     try {
-      finalizeTidy(raw, MESSY)
+      finalizeTidy(raw)
     } catch (error) {
       expect((error as ReplyError).code).toBe("bad_output")
     }
   })
 
-  it("rejects numbers the original does not have, however they are written", () => {
+  it("keeps a result with numbers the original lacks; the page flags them for the user to check", () => {
+    expect(finalizeTidy({ tidy: "- 明天晚上 19:00，预算 8000" }).tidy).toContain("19:00")
     expect(inventedNumbers(MESSY, TIDY)).toEqual([])
     expect(inventedNumbers("下午７点", "- 19:00")).toEqual(["19", "00"])
-    expect(() => finalizeTidy({ tidy: "- 明天晚上 7 点，预算 8000" }, MESSY)).toThrow(/8000/)
+    expect(inventedNumbers(MESSY, "- 预算 8000")).toEqual(["8000"])
   })
 })
 
@@ -93,14 +95,14 @@ describe("tidy routes", () => {
     for (const word of reply.contains) expect(answer.error.message).toContain(word)
   })
 
-  it("gives the OS Claude's prompt and finalizes its answer with the same checks", async () => {
+  it("gives the OS Claude's prompt and finalizes its answer with the same shape check", async () => {
     const app = replyRoutes({ secrets: secrets({}) })
     const prompt = await (await post(app, "/tidy/prompt", { topic: MESSY })).json()
     expect(prompt.request.prompt).toContain(MESSY)
     expect(Object.keys(prompt.request.schema.properties)).toEqual(["tidy"])
-    expect(await (await post(app, "/tidy/finalize", { raw: { tidy: TIDY }, original: MESSY })).json()).toMatchObject({ ok: true, tidy: TIDY })
-    const invented = await post(app, "/tidy/finalize", { raw: { tidy: "- 预算 9999" }, original: MESSY })
-    expect(invented.status).toBe(502)
-    expect((await invented.json()).error.code).toBe("bad_output")
+    expect(await (await post(app, "/tidy/finalize", { raw: { tidy: TIDY } })).json()).toMatchObject({ ok: true, tidy: TIDY })
+    const bad = await post(app, "/tidy/finalize", { raw: { nope: 1 } })
+    expect(bad.status).toBe(502)
+    expect((await bad.json()).error.code).toBe("bad_output")
   })
 })

@@ -73,7 +73,7 @@ export function replyRoutes({ secrets, fetchImpl }: ReplyServiceOptions): Hono {
       if (!apiKey) return c.json({ ok: false, error: { code: "not_configured", message: "DeepSeek 未配置：在 .env.local 里填 DEEPSEEK_API_KEY" } }, 503)
       const model = typeof body?.model === "string" && body.model.trim() ? body.model.trim() : secrets.get("DEEPSEEK_MODEL")
       const answer = await callDeepSeek(buildTidyRequest(topic), { apiKey, model, url: secrets.get("DEEPSEEK_URL"), fetchImpl, maxTokens: TIDY_MAX_TOKENS })
-      return c.json({ ok: true, ...finalizeTidy(answer.text, topic), model: answer.model, durationMs: answer.durationMs })
+      return c.json({ ok: true, ...finalizeTidy(answer.text), model: answer.model, durationMs: answer.durationMs })
     } catch (error) {
       return c.json(failure(error), error instanceof ReplyError && error.code === "bad_request" ? 400 : 502)
     }
@@ -89,9 +89,9 @@ export function replyRoutes({ secrets, fetchImpl }: ReplyServiceOptions): Hono {
   })
 
   routes.post("/tidy/finalize", async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { raw?: unknown; original?: unknown } | null
+    const body = (await c.req.json().catch(() => null)) as { raw?: unknown } | null
     try {
-      return c.json({ ok: true, ...finalizeTidy(body?.raw, checkTidyInput(body?.original)) })
+      return c.json({ ok: true, ...finalizeTidy(body?.raw) })
     } catch (error) {
       return c.json(failure(error), 502)
     }

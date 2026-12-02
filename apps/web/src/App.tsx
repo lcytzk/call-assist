@@ -129,9 +129,12 @@ export function App() {
   const canStart = phoneReady
   const [detailsOpen, setDetailsOpen] = useState(false)
   const showDetails = !recording || detailsOpen
-  const compactCall = recording && !detailsOpen
+  const [topicEditing, setTopicEditing] = useState(false)
+  const tidyPhase = useSyncExternalStore(host.topicTidy.subscribe, host.topicTidy.getSnapshot).phase.name
+  const compactCall = recording && !detailsOpen && !topicEditing && tidyPhase === "idle"
   const begin = () => {
     setDetailsOpen(false)
+    setTopicEditing(false)
     capture.begin()
   }
   const keyChecks = useKeyChecks()
@@ -178,7 +181,7 @@ export function App() {
       )}
       <div hidden={onSettings}>
         <div className="mx-auto flex w-full max-w-7xl flex-col gap-2 px-3 py-2">
-          <div className={cn("flex flex-col gap-2", compactCall && "min-h-[max(34rem,calc(100svh-1rem))]")}>
+          <div className={cn("flex flex-col gap-2", compactCall && "h-[max(34rem,calc(100svh-1rem))]")}>
             <header className="flex flex-wrap items-center gap-x-4 gap-y-0">
               <h1 className="text-base font-semibold tracking-tight">电话助手</h1>
               <StatusLine
@@ -270,10 +273,12 @@ export function App() {
               conversation={conversation}
               suggestReply={suggestReply}
               manualInput={!recognize}
+              docked={compactCall}
               className={compactCall ? "flex-1" : "min-h-[max(34rem,calc(100svh-5rem))]"}
               context={
                 <CallContext
-                  key={recording ? "call" : "idle"}
+                  editing={topicEditing}
+                  onEditingChange={setTopicEditing}
                   topic={topic}
                   onTopicChange={setTopic}
                   topicPlaceholder={TOPIC_PLACEHOLDER}

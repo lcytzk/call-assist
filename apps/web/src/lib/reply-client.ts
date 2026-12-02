@@ -61,7 +61,7 @@ export async function requestTidy(settings: ReplySettings, topic: string, signal
     }
     const { request } = await postJson<{ request: { system: string; prompt: string; schema: Record<string, unknown> } }>("/api/reply/tidy/prompt", { topic }, signal)
     const answer = await ask(request.prompt, { system: request.system, schema: request.schema, timeoutSeconds: 60 }, signal)
-    const { tidy } = await postJson<{ tidy: string }>("/api/reply/tidy/finalize", { raw: answer.json ?? answer.text, original: topic }, signal)
+    const { tidy } = await postJson<{ tidy: string }>("/api/reply/tidy/finalize", { raw: answer.json ?? answer.text }, signal)
     return tidy
   } catch (error) {
     if (signal?.aborted) throw error

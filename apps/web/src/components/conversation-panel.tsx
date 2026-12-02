@@ -147,9 +147,9 @@ function ReplyPanel({ snapshot, conversation, suggestReply }: ReplyPanelProps) {
     <section
       id={SUGGESTION_PANEL_ID}
       aria-label="建议回复"
-      className="flex max-h-[36svh] min-h-0 flex-col gap-2 rounded-xl border bg-card p-3 shadow-sm lg:h-full lg:max-h-none"
+      className="flex max-h-[40svh] min-h-0 flex-auto flex-col gap-1 rounded-xl border bg-card p-2 shadow-sm lg:h-full lg:max-h-none lg:p-3"
     >
-      <div className="flex min-h-0 min-w-0 flex-auto flex-col gap-1.5 overflow-y-auto">
+      <div className="flex min-h-0 min-w-0 flex-auto flex-col gap-1 overflow-y-auto lg:gap-1.5">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <h3 className="shrink-0 text-sm font-medium whitespace-nowrap text-foreground">建议回复</h3>
           {pinnedCard ? (
@@ -204,7 +204,7 @@ function ReplyPanel({ snapshot, conversation, suggestReply }: ReplyPanelProps) {
           <>
             {reply.intent && <p className="text-sm text-primary">{reply.intent}</p>}
             <ReadingLine reading={reply.reading} className="text-2xl font-semibold lg:text-4xl" />
-            <RubyLine reading={reply.reading} className="text-base text-muted-foreground" />
+            <RubyLine reading={reply.reading} className="text-base text-muted-foreground max-lg:order-last" />
             <p className="text-base">{reply.zh}</p>
             {reply.note && <p className="text-sm text-amber-700 dark:text-amber-400">{reply.note}</p>}
             {reply.long && (
@@ -226,14 +226,14 @@ function ReplyPanel({ snapshot, conversation, suggestReply }: ReplyPanelProps) {
             type="button"
             onClick={() => setPinned(pinned === index ? undefined : index)}
             className={cn(
-              "flex w-44 shrink-0 flex-col rounded-lg border px-2.5 py-1.5 text-left transition-colors hover:bg-muted lg:w-auto",
+              "flex min-h-9 shrink-0 flex-col justify-center rounded-lg border px-2.5 py-0.5 text-left whitespace-nowrap transition-colors hover:bg-muted lg:w-auto lg:py-1.5 lg:whitespace-normal",
               pinned === index && "border-primary bg-primary/5",
             )}
           >
-            <span className="text-sm leading-snug font-medium" lang="ja">
+            <span className="text-sm leading-tight font-medium" lang="ja">
               {card.kana}
             </span>
-            <span className="text-xs text-muted-foreground">{card.zh}</span>
+            <span className="text-[0.7rem] leading-tight text-muted-foreground lg:text-xs">{card.zh}</span>
           </button>
         ))}
       </div>
@@ -249,12 +249,14 @@ interface Props {
   manualInput: boolean
   /** The call's topic and key words, shown above the suggested reply (top of the section on a phone). */
   context: ReactNode
+  /** The section has a fixed height (a call is on): on a phone the list keeps half of it and the reply panel takes the rest. */
+  docked: boolean
   className?: string
 }
 
 const AT_BOTTOM_PX = 24
 
-export function ConversationPanel({ snapshot, conversation, suggestReply, manualInput, context, className }: Props) {
+export function ConversationPanel({ snapshot, conversation, suggestReply, manualInput, context, docked, className }: Props) {
   const listRef = useRef<HTMLUListElement>(null)
   const stickToBottom = useRef(true)
   const [awayFromLatest, setAwayFromLatest] = useState(false)
@@ -322,9 +324,9 @@ export function ConversationPanel({ snapshot, conversation, suggestReply, manual
         )}
       </div>
 
-      <div className="lg:col-start-2 lg:row-start-2 lg:max-h-[45svh] lg:overflow-y-auto">{context}</div>
+      <div className="lg:col-start-2 lg:row-start-2 lg:max-h-[60svh] lg:overflow-y-auto">{context}</div>
 
-      <div className="relative min-h-32 flex-1 lg:col-start-1 lg:row-start-2 lg:row-end-4 lg:min-h-0">
+      <div className={cn("relative lg:col-start-1 lg:row-start-2 lg:row-end-4 lg:min-h-0 lg:flex-none", docked ? "min-h-32 flex-[1_0_46%]" : "min-h-[40svh] flex-1")}>
         <ul
           ref={listRef}
           onScroll={(event) => {
@@ -389,7 +391,7 @@ export function ConversationPanel({ snapshot, conversation, suggestReply, manual
         </form>
       )}
 
-      <div className="shrink-0 lg:col-start-2 lg:row-start-3 lg:min-h-0 lg:shrink">
+      <div className={cn("flex flex-col lg:col-start-2 lg:row-start-3 lg:min-h-0", docked ? "min-h-0" : "shrink-0")}>
         <ReplyPanel snapshot={snapshot} conversation={conversation} suggestReply={suggestReply} />
       </div>
 

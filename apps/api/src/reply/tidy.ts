@@ -1,5 +1,7 @@
 import { extractJson, ReplyError } from "./answer.ts"
 
+export { inventedNumbers } from "./tidy-numbers.ts"
+
 export const MAX_TIDY_INPUT_CHARS = 3000
 const SECTIONS = ["要办的事", "我的信息", "要求与底线", "想问的问题", "其他"]
 
@@ -42,19 +44,9 @@ export function checkTidyInput(topic: unknown): string {
   return topic
 }
 
-const DIGIT_RUN = /\d+/g
-
-/** Digits the model made up are the likeliest damage to a call, and the cheapest to catch. */
-export function inventedNumbers(original: string, tidy: string): string[] {
-  const source = original.normalize("NFKC")
-  return [...new Set(tidy.normalize("NFKC").match(DIGIT_RUN) ?? [])].filter((run) => !source.includes(run))
-}
-
-export function finalizeTidy(raw: unknown, original: string): { tidy: string } {
+export function finalizeTidy(raw: unknown): { tidy: string } {
   const value = extractJson(raw)
   const tidy = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>).tidy : undefined
   if (typeof tidy !== "string" || !tidy.trim()) throw new ReplyError("bad_output", "模型的 JSON 里没有整理后的文字（tidy）")
-  const invented = inventedNumbers(original, tidy)
-  if (invented.length) throw new ReplyError("bad_output", `整理结果里出现了原文没有的数字（${invented.join("、")}），已丢弃，请重试`)
   return { tidy: tidy.trim() }
 }

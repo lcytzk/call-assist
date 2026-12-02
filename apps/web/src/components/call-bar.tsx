@@ -29,32 +29,28 @@ export function CallBar({ phase, speaking, elapsedMs, meter, suggestReply, onSug
   const state = describe(phase, speaking)
   const Chevron = expanded ? ChevronUp : ChevronDown
   return (
-    <div className="flex flex-col gap-1.5 rounded-xl border bg-card px-3 py-2 sm:flex-row sm:items-center sm:gap-4" role="status" aria-live="polite">
-      <div className="flex items-center gap-3 sm:contents">
-        <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
-          <span className="relative grid size-3.5 shrink-0 place-items-center" aria-hidden>
-            {phase === "listening" && <span className="absolute inline-flex size-3.5 animate-ping rounded-full bg-emerald-500/40" />}
-            <span className={cn("relative size-2.5 rounded-full", state.dot)} />
-          </span>
-          <span className={cn("truncate text-sm font-semibold", speaking && "text-emerald-700 dark:text-emerald-300")}>{state.text}</span>
-          <span className="text-sm text-muted-foreground tabular-nums">{formatClock(elapsedMs)}</span>
-        </div>
-        <Button variant="destructive" className="h-8 px-3 sm:order-last" onClick={onStop}>
-          <Square data-icon="inline-start" aria-hidden />
-          停止
-        </Button>
+    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5 rounded-xl border bg-card px-3 py-2 sm:flex-nowrap sm:gap-x-4" role="status" aria-live="polite">
+      <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
+        <span className="relative grid size-3.5 shrink-0 place-items-center" aria-hidden>
+          {phase === "listening" && <span className="absolute inline-flex size-3.5 animate-ping rounded-full bg-emerald-500/40" />}
+          <span className={cn("relative size-2.5 rounded-full", state.dot)} />
+        </span>
+        <span className={cn("truncate text-sm font-semibold whitespace-nowrap", speaking && "text-emerald-700 dark:text-emerald-300")}>{state.text}</span>
+        <span className="text-xs text-muted-foreground tabular-nums sm:text-sm">{formatClock(elapsedMs)}</span>
       </div>
-      <div className="flex items-center gap-3 sm:contents">
-        <MiniMeter meter={meter} />
-        <label className="flex shrink-0 items-center gap-2 text-sm">
-          <span>建议回复</span>
-          <Switch checked={suggestReply} onCheckedChange={onSuggestReplyChange} />
-        </label>
-        <Button variant="ghost" className="h-8 shrink-0 px-2" aria-expanded={expanded} onClick={onToggleExpanded}>
-          {expanded ? "收起" : "展开"}
-          <Chevron data-icon="inline-end" aria-hidden />
-        </Button>
-      </div>
+      <MiniMeter meter={meter} className="order-last h-1 basis-full sm:order-none sm:h-2 sm:basis-auto" />
+      <label className="flex shrink-0 items-center gap-1.5 text-xs sm:text-sm">
+        <span>建议回复</span>
+        <Switch checked={suggestReply} onCheckedChange={onSuggestReplyChange} />
+      </label>
+      <Button variant="ghost" className="size-8 shrink-0 p-0 sm:w-auto sm:px-2" aria-label={expanded ? "收起" : "展开"} aria-expanded={expanded} onClick={onToggleExpanded}>
+        <span className="hidden sm:inline">{expanded ? "收起" : "展开"}</span>
+        <Chevron aria-hidden />
+      </Button>
+      <Button variant="destructive" className="h-8 shrink-0 px-3" onClick={onStop}>
+        <Square data-icon="inline-start" aria-hidden />
+        停止
+      </Button>
     </div>
   )
 }

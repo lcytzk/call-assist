@@ -1,3 +1,4 @@
+import { cn } from "@workspace/ui/lib/utils"
 import { useEffect, useRef } from "react"
 import type { ServerMessage } from "@api/types"
 import { formatDb, formatGainDb, formatLevelDb } from "@/lib/format"
@@ -99,7 +100,7 @@ export function LiveView({ meter, waveform, levels, autoGain }: Props) {
 }
 
 /** A thin level bar for the call bar; it advances the meter itself because the full view may be folded away. */
-export function MiniMeter({ meter }: { meter: LevelMeter }) {
+export function MiniMeter({ meter, className }: { meter: LevelMeter; className?: string }) {
   const fill = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let frame = 0
@@ -115,7 +116,7 @@ export function MiniMeter({ meter }: { meter: LevelMeter }) {
     return () => cancelAnimationFrame(frame)
   }, [meter])
   return (
-    <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden>
+    <div className={cn("min-w-0 flex-1 overflow-hidden rounded-full bg-muted", className)} aria-hidden>
       <div ref={fill} className="h-full rounded-full" style={{ width: 0 }} />
     </div>
   )
