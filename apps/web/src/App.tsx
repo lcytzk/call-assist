@@ -9,6 +9,7 @@ import { LiveView } from "@/components/live-view"
 import { PhoneStatus } from "@/components/phone-status"
 import { SettingsPage } from "@/components/settings-page"
 import { SessionsList } from "@/components/sessions-list"
+import { TopicField } from "@/components/topic-field"
 import { StatusPanel } from "@/components/status-panel"
 import { useCapture } from "@/hooks/use-capture"
 import { useDevices } from "@/hooks/use-devices"
@@ -175,21 +176,12 @@ export function App() {
 
           <PhoneStatus devices={devices} loading={loading} fetchError={fetchError} serial={activeSerial} onSerialChange={setSerial} onRefresh={refresh} />
 
-          <div className="grid gap-3 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
+          <div className="flex flex-col gap-3">
             <section className="flex flex-col gap-4 rounded-xl border bg-card p-4">
               <StatusPanel phase={capture.phase} speaking={capture.speaking} phoneConnected={phoneReady} />
 
               <div className="flex flex-col gap-1.5">
-                <label className="flex flex-col gap-1 text-sm">
-                  <span className="font-medium">本次通话主题</span>
-                  <textarea
-                    value={topic}
-                    onChange={(event) => setTopic(event.target.value)}
-                    rows={3}
-                    placeholder={TOPIC_PLACEHOLDER}
-                    className={`${FIELD_CLASS} resize-y`}
-                  />
-                </label>
+                <TopicField value={topic} onChange={setTopic} placeholder={TOPIC_PLACEHOLDER} />
                 <label className="flex flex-col gap-1 text-sm">
                   <span className="text-muted-foreground">关键词（可选）</span>
                   <input
@@ -201,48 +193,50 @@ export function App() {
                 </label>
               </div>
 
-              <div className="flex items-center gap-3">
-                {recording ? (
-                  <Button variant="destructive" size="lg" className="h-12 flex-1 text-base" onClick={capture.stop}>
-                    <Square data-icon="inline-start" aria-hidden />
-                    停止
-                  </Button>
-                ) : (
-                  <Button size="lg" className="h-12 flex-1 text-base" onClick={capture.begin} disabled={!canStart}>
-                    <Play data-icon="inline-start" aria-hidden />
-                    开始
-                  </Button>
-                )}
-                {!recording && capture.phase === "ready" && (
-                  <Badge variant="secondary" className="gap-1">
-                    <Check className="size-3" aria-hidden />
-                    已就绪
-                  </Badge>
-                )}
-                {!recording && capture.phase === "warming" && <span className="text-xs text-muted-foreground">准备中…</span>}
-              </div>
+              <div className="flex flex-col gap-3 md:flex-row md:items-center md:gap-6">
+                <div className="flex items-center gap-3 md:w-64 md:shrink-0">
+                  {recording ? (
+                    <Button variant="destructive" size="lg" className="h-12 flex-1 text-base" onClick={capture.stop}>
+                      <Square data-icon="inline-start" aria-hidden />
+                      停止
+                    </Button>
+                  ) : (
+                    <Button size="lg" className="h-12 flex-1 text-base" onClick={capture.begin} disabled={!canStart}>
+                      <Play data-icon="inline-start" aria-hidden />
+                      开始
+                    </Button>
+                  )}
+                  {!recording && capture.phase === "ready" && (
+                    <Badge variant="secondary" className="gap-1">
+                      <Check className="size-3" aria-hidden />
+                      已就绪
+                    </Badge>
+                  )}
+                  {!recording && capture.phase === "warming" && <span className="text-xs text-muted-foreground">准备中…</span>}
+                </div>
 
-              <div className="flex flex-col gap-2 text-sm">
-                <label className="flex items-center justify-between gap-3">
-                  <span>识别</span>
-                  <Switch checked={recognize} disabled={recording} onCheckedChange={setRecognize} />
-                </label>
-                <label className="flex items-center justify-between gap-3">
-                  <span>建议回复</span>
-                  <Switch checked={suggestReply} onCheckedChange={setSuggestReply} />
-                </label>
-                <label className="flex items-center justify-between gap-3">
-                  <span>自动放大</span>
-                  <Switch checked={autoGain} onCheckedChange={setAutoGain} />
-                </label>
-                <label className="flex items-center justify-between gap-3">
-                  <span>
-                    监听
-                    <span className="ml-1.5 text-xs text-muted-foreground">在这台电脑上播放对方的声音</span>
-                  </span>
-                  <Switch checked={capture.monitoring} onCheckedChange={(checked) => void capture.setMonitoring(checked)} />
-                </label>
-                {capture.monitorError && <p className="text-xs text-destructive">无法开启监听：{capture.monitorError}</p>}
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+                  <label className="flex items-center gap-2">
+                    <span>识别</span>
+                    <Switch checked={recognize} disabled={recording} onCheckedChange={setRecognize} />
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <span>建议回复</span>
+                    <Switch checked={suggestReply} onCheckedChange={setSuggestReply} />
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <span>自动放大</span>
+                    <Switch checked={autoGain} onCheckedChange={setAutoGain} />
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <span>
+                      监听
+                      <span className="ml-1.5 hidden text-xs text-muted-foreground sm:inline">在这台电脑上播放对方的声音</span>
+                    </span>
+                    <Switch checked={capture.monitoring} onCheckedChange={(checked) => void capture.setMonitoring(checked)} />
+                  </label>
+                  {capture.monitorError && <p className="w-full text-xs text-destructive">无法开启监听：{capture.monitorError}</p>}
+                </div>
               </div>
             </section>
 
