@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { captureDisabled } from "@/lib/capture-flag"
 import { type BeginConfig, type LinkHandle, MonitorPlayer, openLink } from "@/lib/capture-client"
 import type { Conversation } from "@/lib/conversation"
+import { mayOpenLink, shouldRetakeLink, showReplacedError } from "@/lib/link-policy"
 import { LevelMeter } from "@/lib/level-meter"
 import { MicCapture, type MicState } from "@/lib/mic-capture"
 import { PcmBus, SAMPLE_RATE } from "@/lib/pcm"
@@ -139,9 +140,12 @@ export function useCapture(
     let transportBackoffMs = RELINK_DELAY_MS
     let transportFailed = false
     let replaced = false
+    let waitingForVisible = false
+    const pageVisible = () => document.visibilityState === "visible"
 
     const open = (record: boolean) => {
-      if (cancelled) return
+      if (cancelled || !mayOpenLink({ visible: pageVisible() }, record)) return
+      replaced = false
       link.current?.close()
       setLinkState("starting")
       const handle: LinkHandle = openLink(
@@ -189,27 +193,41 @@ export function useCapture(
           onClosed: (finalClose) => {
             if (link.current !== handle) return
             link.current = undefined
+            const wasRecording = recordingRef.current
             recordingRef.current = false
             mic.stop()
             setRecording(false)
             setLinkState("none")
             if (replaced) {
-              setError(REPLACED_ERROR)
+              if (showReplacedError(wasRecording)) setError(REPLACED_ERROR)
               return
             }
             if (finalClose || cancelled) return
             const delay = transportFailed ? transportBackoffMs : RELINK_DELAY_MS
             if (transportFailed) transportBackoffMs = Math.min(transportBackoffMs * 2, MAX_RELINK_DELAY_MS)
-            relink = setTimeout(() => open(false), delay)
+            relink = setTimeout(openQuietly, delay)
           },
         },
       )
       link.current = handle
     }
+    const openQuietly = () => {
+      if (pageVisible()) open(false)
+      else waitingForVisible = true
+    }
+    const onVisibilityChange = () => {
+      if (cancelled || link.current) return
+      const retake = shouldRetakeLink({ visible: pageVisible(), recording: recordingRef.current, replaced })
+      if (!(waitingForVisible && pageVisible()) && !retake) return
+      waitingForVisible = false
+      open(false)
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange)
     openRef.current = open
-    const first = setTimeout(() => open(false), OPEN_DEBOUNCE_MS)
+    const first = setTimeout(openQuietly, OPEN_DEBOUNCE_MS)
 
     return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange)
       cancelled = true
       clearTimeout(first)
       clearTimeout(relink)

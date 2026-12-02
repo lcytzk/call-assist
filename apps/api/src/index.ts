@@ -10,7 +10,7 @@ import { isAllowedOrigin } from "./origin.ts"
 import { sessionRoutes } from "./session-routes.ts"
 import { SessionStore } from "./session-store.ts"
 import { initAnalyzer } from "./kana/index.ts"
-import { SessionManager, parseBeginConfig } from "./sessions.ts"
+import { SessionManager, parseBeginConfig, refusesTakeover } from "./sessions.ts"
 import { checkKey, probeRealtime } from "./key-check.ts"
 import { DASHSCOPE_REGION_NAME, EnvFileSecrets, SecretInputError, WRITABLE_SECRET_NAMES, saveSecret } from "./secrets.ts"
 import { replyRoutes } from "./reply/service.ts"
@@ -157,6 +157,12 @@ function handleStream(ws: import("ws").WebSocket, url: URL): void {
   const serial = url.searchParams.get("serial") || undefined
   if (!isSourceId(source)) {
     ws.send(JSON.stringify({ type: "error", message: `未知的音频来源: ${source}`, details: [] }))
+    ws.close()
+    return
+  }
+
+  if (refusesTakeover(sessions.busyRecording, url.searchParams.get("record") === "1")) {
+    ws.send(JSON.stringify({ type: "error", message: "另一个页面正在通话中", details: [] }))
     ws.close()
     return
   }

@@ -379,10 +379,19 @@ export class CaptureLink {
   }
 }
 
+/** A page that merely loaded must not take the phone from the page that is recording. */
+export function refusesTakeover(activeRecording: boolean, requestRecord: boolean): boolean {
+  return activeRecording && !requestRecord
+}
+
 export class SessionManager {
   private active?: CaptureLink
 
   constructor(private readonly dependencies: LinkDependencies) {}
+
+  get busyRecording(): boolean {
+    return this.active?.recording ?? false
+  }
 
   async start(source: SourceId, serial: string | undefined, sink: SessionSink, options: LinkOptions): Promise<CaptureLink> {
     const previous = this.active

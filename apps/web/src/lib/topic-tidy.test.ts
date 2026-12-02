@@ -18,50 +18,68 @@ function deferred() {
 }
 
 describe("topic tidy", () => {
-  it("shows the tidy text for review and hands nothing back until accepted", async () => {
+  it("hands the tidied text back at once and keeps the original for undo", async () => {
     const tidy = new TopicTidy(async () => RESULT)
-    await tidy.run(RAW)
-    expect(tidy.getSnapshot().phase).toEqual({ name: "review", original: RAW, draft: TIDY })
-    tidy.discard()
-    expect(tidy.getSnapshot().phase).toEqual({ name: "idle" })
+    expect(await tidy.run(RAW)).toBe(TIDY)
+    expect(tidy.getSnapshot()).toEqual({ phase: { name: "idle" }, undoable: true, original: RAW, prep: PREP, invented: [] })
+    expect(tidy.undo()).toBe(RAW)
+    expect(tidy.getSnapshot()).toMatchObject({ undoable: false, original: undefined })
     expect(tidy.undo()).toBeUndefined()
   })
 
   it("asks the model once per run and not at all for an empty topic", async () => {
     let calls = 0
     const tidy = new TopicTidy(async () => (calls++, RESULT))
-    await tidy.run("   ")
+    expect(await tidy.run("   ")).toBeUndefined()
     expect(calls).toBe(0)
     await tidy.run(RAW)
     expect(calls).toBe(1)
   })
 
-  it("accepts the draft the user edited, and undo gives back the topic as it was", async () => {
-    const tidy = new TopicTidy(async () => RESULT)
-    await tidy.run(RAW)
-    tidy.editDraft(`${TIDY}\n- 订金`)
-    expect(tidy.accept(RAW)).toBe(`${TIDY}\n- 订金`)
-    expect(tidy.getSnapshot()).toEqual({ phase: { name: "idle" }, undoable: true, original: RAW, prep: PREP })
-    expect(tidy.undo()).toBe(RAW)
-    expect(tidy.getSnapshot()).toMatchObject({ undoable: false, original: undefined })
-    expect(tidy.undo()).toBeUndefined()
-  })
-
   it("forgets the undo once the topic is edited", async () => {
     const tidy = new TopicTidy(async () => RESULT)
     await tidy.run(RAW)
-    tidy.accept(RAW)
     tidy.topicEdited()
     expect(tidy.getSnapshot().undoable).toBe(false)
     expect(tidy.undo()).toBeUndefined()
   })
 
-  it("does not accept an empty draft or when there is nothing to review", async () => {
-    const tidy = new TopicTidy(async () => RESULT)
-    expect(tidy.accept(RAW)).toBeUndefined()
-    await tidy.run(RAW)
-    tidy.editDraft("  ")
-    expect(tidy.accept(RAW)).toBeUndefined()
+  it("starts from a saved original, so it can still be shown and undone after a reload", () => {
+    const tidy = new TopicTidy(async () => RESULT, { original: RAW })
+    expect(tidy.getSnapshot()).toMatchObject({ undoable: true, original: RAW })
+    tidy.topicEdited()
+    expect(tidy.getSnapshot()).toMatchObject({ undoable: false, original: undefined })
+    expect(new TopicTidy(async () => RESULT, { original: "  " }).getSnapshot().undoable).toBe(false)
+  })
+
+  it("an empty answer is a failure and leaves the original alone", async () => {
+    const tidy = new TopicTidy(async () => ({ tidy: "  ", prep: PREP }))
+    expect(await tidy.run(RAW)).toBeUndefined()
+    expect(tidy.getSnapshot().phase.name).toBe("failed")
+    expect(tidy.getSnapshot().undoable).toBe(false)
+  })
+
+  describe("invented numbers", () => {
+    it("are reported once the tidy is applied, until dismissed, undone or the topic is edited", async () => {
+      const withNumber: TidyResult = { tidy: `${TIDY}\n- 订金 5000 日元`, prep: NO_PREP }
+      const tidy = new TopicTidy(async () => withNumber)
+      await tidy.run(RAW)
+      expect(tidy.getSnapshot().invented).toEqual(["5000"])
+      tidy.dismissInvented()
+      expect(tidy.getSnapshot().invented).toEqual([])
+      await tidy.run(RAW)
+      tidy.undo()
+      expect(tidy.getSnapshot().invented).toEqual([])
+      await tidy.run(RAW)
+      tidy.topicEdited()
+      expect(tidy.getSnapshot().invented).toEqual([])
+    })
+
+    it("are absent when the tidy only reuses the original's numbers", async () => {
+      const tidy = new TopicTidy(async () => RESULT)
+      await tidy.run(RAW)
+      expect(tidy.getSnapshot().invented).toEqual([])
+    })
   })
 
   it("a cancelled request cannot show up later", async () => {
@@ -85,7 +103,8 @@ describe("topic tidy", () => {
     expect(tidy.getSnapshot().phase).toEqual({ name: "failed", message: "DeepSeek 402（余额不足）" })
     fail = false
     await tidy.run(RAW)
-    expect(tidy.getSnapshot().phase.name).toBe("review")
+    expect(tidy.getSnapshot().phase.name).toBe("idle")
+    expect(tidy.getSnapshot().undoable).toBe(true)
   })
 
   it("ignores a second run while one is working", async () => {
@@ -100,15 +119,11 @@ describe("topic tidy", () => {
   })
 
   describe("prep", () => {
-    it("is there as soon as the result arrives, before the tidy text is accepted or discarded", async () => {
+    it("is there as soon as the result arrives and survives undoing the tidy text", async () => {
       const tidy = new TopicTidy(async () => RESULT)
       expect(tidy.getSnapshot().prep).toBeUndefined()
       await tidy.run(RAW)
-      expect(tidy.getSnapshot().phase.name).toBe("review")
       expect(tidy.getSnapshot().prep).toEqual(PREP)
-      tidy.discard()
-      expect(tidy.getSnapshot().prep).toEqual(PREP)
-      tidy.accept(RAW)
       tidy.undo()
       expect(tidy.getSnapshot().prep).toEqual(PREP)
     })
@@ -118,10 +133,8 @@ describe("topic tidy", () => {
       const answers = [RESULT, { tidy: TIDY, prep: second }, { tidy: TIDY, prep: NO_PREP }]
       const tidy = new TopicTidy(async () => answers.shift()!)
       await tidy.run(RAW)
-      tidy.discard()
       await tidy.run(RAW)
       expect(tidy.getSnapshot().prep).toEqual(second)
-      tidy.discard()
       await tidy.run(RAW)
       expect(tidy.getSnapshot().prep).toBeUndefined()
     })
@@ -129,7 +142,7 @@ describe("topic tidy", () => {
     it("stays while a new tidy is working or fails, and a cancelled one does not replace it", async () => {
       const pending = deferred()
       let fail = false
-      const tidy = new TopicTidy(() => (fail ? Promise.reject(new Error("没网")) : pending.promise), PREP)
+      const tidy = new TopicTidy(() => (fail ? Promise.reject(new Error("没网")) : pending.promise), { prep: PREP })
       const running = tidy.run(RAW)
       expect(tidy.getSnapshot().prep).toEqual(PREP)
       tidy.cancel()
@@ -143,7 +156,7 @@ describe("topic tidy", () => {
     })
 
     it("starts from what was saved and clears on request, telling listeners", () => {
-      const tidy = new TopicTidy(async () => RESULT, PREP)
+      const tidy = new TopicTidy(async () => RESULT, { prep: PREP })
       expect(tidy.getSnapshot().prep).toEqual(PREP)
       let notified = 0
       tidy.subscribe(() => notified++)
