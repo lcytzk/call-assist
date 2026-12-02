@@ -37,6 +37,7 @@ function setup(requestReply: (input: ReplyInput, mode: ReplyMode) => Promise<Rep
       topic: "预约明天晚上 7 点 2 个人",
       keyterms: ["ヤマダ電機"],
       suggestReply: true,
+      translateByModel: true,
       providerTranslates: false,
       ...switches,
     }),
@@ -357,5 +358,39 @@ describe("Conversation", () => {
     await new Promise((resolve) => setTimeout(resolve, 60))
     expect(peak).toBe(2)
     expect(conversation.getSnapshot().entries.every((entry) => entry.reply)).toBe(true)
+  })
+})
+
+describe("Conversation with the model's translation off", () => {
+  it("asks only for the reply, without their_zh, when the recogniser gives no Chinese either", async () => {
+    const calls: { input: ReplyInput; mode: ReplyMode }[] = []
+    const { conversation, final } = setup(async (input, mode) => (calls.push({ input, mode }), outcome("はい。", "好。")), { translateByModel: false })
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    expect(conversation.getSnapshot().translating).toEqual({ s1: false })
+    await settle()
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({ mode: "reply", input: { target: { kind: "other", skipZh: true } } })
+    expect(conversation.getSnapshot().entries[0].zh).toBeUndefined()
+  })
+
+  it("makes no call at all with suggestions off too, yet 为最新一句生成 still replies", async () => {
+    const modes: ReplyMode[] = []
+    const { conversation, final } = setup(async (_input, mode) => (modes.push(mode), outcome("はい。", "好。")), { translateByModel: false, suggestReply: false })
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    await settle()
+    expect(modes).toEqual([])
+    conversation.regenerate("s1")
+    await settle()
+    expect(modes).toEqual(["reply"])
+  })
+
+  it("still asks the model for the Chinese when it is on and the recogniser has none", async () => {
+    const calls: ReplyInput[] = []
+    const { conversation, final } = setup(async (input) => (calls.push(input), outcome("はい。", "好。", { their_zh: "请问几位？" })))
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    expect(conversation.getSnapshot().translating).toEqual({ s1: true })
+    await settle()
+    expect(calls[0].target).toMatchObject({ kind: "other", skipZh: undefined })
+    expect(conversation.getSnapshot().entries[0].zh).toBe("请问几位？")
   })
 })

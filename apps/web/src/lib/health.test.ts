@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { ConversationSnapshot } from "./conversation"
-import { modelNeeded, recognitionHealth, replyHealth } from "./health"
+import { recognitionHealth, replyHealth } from "./health"
 import { recognizerById } from "./recognizers"
 
 const snapshot = { entries: [], blocked: undefined } as unknown as ConversationSnapshot
@@ -44,13 +44,5 @@ describe("replyHealth", () => {
 
   it("reports a missing DeepSeek key", () => {
     expect(replyHealth("deepseek", { ...configured, DEEPSEEK_API_KEY: false }, snapshot, {})).toEqual({ kind: "missing", names: ["DEEPSEEK_API_KEY"] })
-  })
-})
-
-describe("modelNeeded", () => {
-  it("is idle only with suggestions off and the recogniser doing the translation", () => {
-    expect(modelNeeded(true, true)).toBe(true)
-    expect(modelNeeded(false, false)).toBe(true)
-    expect(modelNeeded(false, true)).toBe(false)
   })
 })

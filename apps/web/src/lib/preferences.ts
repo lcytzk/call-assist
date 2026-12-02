@@ -10,6 +10,7 @@ export interface Preferences {
   recognizer?: string
   recognize?: boolean
   suggestReply?: boolean
+  translateByModel?: boolean
   /** Written before recognition and replies were chosen apart; only read to migrate. */
   scheme?: string
   sttProvider?: string

@@ -23,7 +23,8 @@ import { applyLatencyDefaults } from "@/lib/os-model"
 import { loadPreferences, parseKeyterms, savedSource, savePreferences } from "@/lib/preferences"
 import type { ReplyProvider } from "@/lib/reply-client"
 import { useKeyChecks } from "@/lib/key-check-store"
-import { type Health, modelNeeded, recognitionHealth, replyHealth } from "@/lib/health"
+import { type Health, recognitionHealth, replyHealth } from "@/lib/health"
+import { MODEL_USE_LABEL, modelUse } from "@/lib/model-use"
 import { defaultRecognizer, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer, suppliesChinese } from "@/lib/recognizers"
 import { replyProviderLabel } from "@/lib/reply-providers"
 import { ORDINARY_CALL, PHONE_SOUND } from "@/lib/sources"
@@ -51,6 +52,7 @@ export function App() {
   const [recognizerChoice, setRecognizerChoice] = useState<RecognizerId | undefined>(() => resolveRecognizer(loadPreferences()))
   const [recognize, setRecognize] = useState(() => resolveRecognize(loadPreferences()))
   const [suggestReply, setSuggestReply] = useState(() => loadPreferences().suggestReply ?? true)
+  const [translateByModel, setTranslateByModel] = useState(() => loadPreferences().translateByModel ?? true)
   const [translate, setTranslate] = useState(() => loadPreferences().translate ?? false)
   const [topic, setTopic] = useState(() => loadPreferences().topic ?? "")
   const [keytermsText, setKeytermsText] = useState(() => loadPreferences().keyterms ?? "")
@@ -60,6 +62,7 @@ export function App() {
   const providers = useProviders()
   const recognizer = recognizerById(recognizerChoice ?? defaultRecognizer(providers.configured))
   const providerTranslates = recognize && suppliesChinese(recognizer, translate)
+  const currentModelUse = modelUse({ suggestReply, translateByModel, providerTranslates })
 
   const [host] = useState(() => new ConversationHost())
   const { conversation } = host
@@ -67,8 +70,8 @@ export function App() {
   const topicRef = useRef(topic)
   useEffect(() => {
     topicRef.current = topic
-    host.configure({ topic, keyterms, difficulty, suggestReply, providerTranslates }, { provider: replyProvider, deepseekModel })
-  }, [host, topic, keyterms, difficulty, suggestReply, providerTranslates, replyProvider, deepseekModel])
+    host.configure({ topic, keyterms, difficulty, suggestReply, translateByModel, providerTranslates }, { provider: replyProvider, deepseekModel })
+  }, [host, topic, keyterms, difficulty, suggestReply, translateByModel, providerTranslates, replyProvider, deepseekModel])
 
   const snapshot = useSyncExternalStore(conversation.subscribe, conversation.getSnapshot)
 
@@ -101,6 +104,7 @@ export function App() {
       recognizer: recognizerChoice,
       recognize,
       suggestReply,
+      translateByModel,
       translate,
       topic,
       keyterms: keytermsText,
@@ -108,7 +112,7 @@ export function App() {
       deepseekModel,
       difficulty,
     })
-  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translate, topic, keytermsText, replyProvider, deepseekModel, difficulty])
+  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, keytermsText, replyProvider, deepseekModel, difficulty])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -140,6 +144,11 @@ export function App() {
           onRecognizerChange={setRecognizerChoice}
           translate={translate}
           onTranslateChange={setTranslate}
+          translateByModel={translateByModel}
+          onTranslateByModelChange={setTranslateByModel}
+          suggestReply={suggestReply}
+          onSuggestReplyChange={setSuggestReply}
+          providerTranslates={providerTranslates}
           replyProvider={replyProvider}
           onReplyProviderChange={setReplyProvider}
           deepseekModel={deepseekModel}
@@ -174,9 +183,9 @@ export function App() {
           <StatusLine
             recognition={recognize ? { label: recognizer.shortName, health: recognitionHealth(recognizer, providers.configured, keyChecks) } : undefined}
             model={
-              modelNeeded(suggestReply, providerTranslates)
-                ? { label: replyProviderLabel(replyProvider), translateOnly: !suggestReply, health: replyHealth(replyProvider, providers.configured, snapshot, keyChecks) }
-                : undefined
+              currentModelUse === "none"
+                ? undefined
+                : { label: replyProviderLabel(replyProvider), use: MODEL_USE_LABEL[currentModelUse], health: replyHealth(replyProvider, providers.configured, snapshot, keyChecks) }
             }
             onOpenSettings={openSettings}
           />
@@ -302,7 +311,7 @@ export function App() {
 interface StatusPart {
   label: string
   health: Health
-  translateOnly?: boolean
+  use?: string
 }
 
 function HealthText({ health }: { health: Health }) {
@@ -324,7 +333,7 @@ function StatusLine({ recognition, model, onOpenSettings }: { recognition?: Stat
       </span>
       <span>
         模型：{model ? model.label : "未使用"}
-        {model?.translateOnly && <span> · 仅翻译</span>}
+        {model?.use && <span> · {model.use}</span>}
         {model && <HealthText health={model.health} />}
       </span>
       <button type="button" onClick={onOpenSettings} className="text-primary underline-offset-4 hover:underline">

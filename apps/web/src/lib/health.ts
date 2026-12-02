@@ -27,8 +27,3 @@ export function replyHealth(replyProvider: ReplyProvider, configured: Configured
   const message = snapshot.blocked?.message ?? snapshot.entries.findLast((entry) => entry.replyError)?.replyError
   return message ? { kind: "error", message } : { kind: "ok" }
 }
-
-/** The model is idle only when suggestions are off and the recogniser already supplies the Chinese. */
-export function modelNeeded(suggestReply: boolean, providerTranslates: boolean): boolean {
-  return suggestReply || !providerTranslates
-}

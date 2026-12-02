@@ -319,7 +319,7 @@ export function ConversationPanel({ snapshot, conversation, suggestReply, manual
             entry.speaker === "me" ? (
               <MineEntry key={entry.id} entry={entry} />
             ) : (
-              <OtherEntry key={entry.id} entry={entry} pending={snapshot.pending[entry.id] !== undefined} />
+              <OtherEntry key={entry.id} entry={entry} pending={snapshot.pending[entry.id] !== undefined && snapshot.translating[entry.id]} />
             ),
           )
         )}

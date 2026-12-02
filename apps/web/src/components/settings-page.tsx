@@ -10,6 +10,7 @@ import { FIELD_CLASS } from "@/lib/field-class"
 import type { ReplyProvider } from "@/lib/reply-client"
 import { checkOfModel, type KeyChecks, runKeyCheck } from "@/lib/key-check-store"
 import type { Health } from "@/lib/health"
+import { modelUse } from "@/lib/model-use"
 import { RECOGNIZERS, type RecognizerId, recognizerById } from "@/lib/recognizers"
 import { DEEPSEEK_KEY, REPLY_PROVIDERS } from "@/lib/reply-providers"
 
@@ -18,6 +19,11 @@ export interface SettingsPageProps {
   onRecognizerChange: (recognizer: RecognizerId) => void
   translate: boolean
   onTranslateChange: (translate: boolean) => void
+  translateByModel: boolean
+  onTranslateByModelChange: (translateByModel: boolean) => void
+  suggestReply: boolean
+  onSuggestReplyChange: (suggestReply: boolean) => void
+  providerTranslates: boolean
   replyProvider: ReplyProvider
   onReplyProviderChange: (provider: ReplyProvider) => void
   deepseekModel: string
@@ -92,7 +98,8 @@ function OptionCards<Id extends string>({
 export function SettingsPage(props: SettingsPageProps) {
   const recognizer = recognizerById(props.recognizer)
   const replyIsDeepseek = props.replyProvider === "deepseek"
-  const configuredKeys = [recognizer.keyName, ...(replyIsDeepseek ? [DEEPSEEK_KEY] : [])].filter((keyName) => props.configured?.[keyName]).join(",")
+  const use = modelUse(props)
+  const configuredKeys = [recognizer.keyName, ...(use !== "none" && replyIsDeepseek ? [DEEPSEEK_KEY] : [])].filter((keyName) => props.configured?.[keyName]).join(",")
 
   const recognizerOptions = RECOGNIZERS.map((option) => ({ ...option, status: cardStatus(option.keyName, option.modelId, props) }))
   const recognizerCheck = checkOfModel(props.keyChecks[recognizer.keyName], recognizer.modelId)
@@ -135,32 +142,52 @@ export function SettingsPage(props: SettingsPageProps) {
 
       <section className="flex flex-col gap-3 rounded-xl border bg-card p-4">
         <h2 className="text-sm font-medium">翻译与建议回复（模型）</h2>
-        <OptionCards name="模型" options={REPLY_PROVIDERS} value={props.replyProvider} onChange={props.onReplyProviderChange} />
-        {replyIsDeepseek ? (
-          <>
-            <KeyRow keyName={DEEPSEEK_KEY} configured={props.configured?.[DEEPSEEK_KEY]} check={props.keyChecks[DEEPSEEK_KEY]} onSaved={props.onKeySaved} />
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="text-xs text-muted-foreground">DeepSeek 模型</span>
-              <input
-                value={props.deepseekModel}
-                onChange={(event) => props.onDeepseekModelChange(event.target.value)}
-                placeholder={props.reply?.deepseek.model ?? "deepseek-flash"}
-                className={FIELD_CLASS}
-              />
-            </label>
-          </>
-        ) : (
-          <ModelSettings />
-        )}
-        <ReplyStatusLine health={props.replyHealth} />
-
-        <label className="flex flex-col gap-1 text-sm">
-          <span>回复难度</span>
-          <select value={props.difficulty} onChange={(event) => props.onDifficultyChange(event.target.value as "n5" | "n4")} className={FIELD_CLASS}>
-            <option value="n5">最简单（N5）</option>
-            <option value="n4">简单（N4）</option>
-          </select>
+        <label className="flex items-center justify-between gap-3 text-sm">
+          <span>
+            翻译
+            {props.providerTranslates && <span className="ml-1.5 text-xs text-muted-foreground">{recognizer.alwaysTranslates ? "由识别服务翻译（同传）" : `由 ${recognizer.shortName} 翻译`}</span>}
+          </span>
+          <Switch checked={props.translateByModel && !props.providerTranslates} disabled={props.providerTranslates} onCheckedChange={props.onTranslateByModelChange} />
         </label>
+        <label className="flex items-center justify-between gap-3 text-sm">
+          <span>建议回复</span>
+          <Switch checked={props.suggestReply} onCheckedChange={props.onSuggestReplyChange} />
+        </label>
+
+        {use === "none" ? (
+          <p className="text-xs text-muted-foreground">模型未使用</p>
+        ) : (
+          <>
+            <OptionCards name="模型" options={REPLY_PROVIDERS} value={props.replyProvider} onChange={props.onReplyProviderChange} />
+            {replyIsDeepseek ? (
+              <>
+                <KeyRow keyName={DEEPSEEK_KEY} configured={props.configured?.[DEEPSEEK_KEY]} check={props.keyChecks[DEEPSEEK_KEY]} onSaved={props.onKeySaved} />
+                <label className="flex flex-col gap-1 text-sm">
+                  <span className="text-xs text-muted-foreground">DeepSeek 模型</span>
+                  <input
+                    value={props.deepseekModel}
+                    onChange={(event) => props.onDeepseekModelChange(event.target.value)}
+                    placeholder={props.reply?.deepseek.model ?? "deepseek-flash"}
+                    className={FIELD_CLASS}
+                  />
+                </label>
+              </>
+            ) : (
+              <ModelSettings />
+            )}
+            <ReplyStatusLine health={props.replyHealth} />
+
+            {props.suggestReply && (
+              <label className="flex flex-col gap-1 text-sm">
+                <span>回复难度</span>
+                <select value={props.difficulty} onChange={(event) => props.onDifficultyChange(event.target.value as "n5" | "n4")} className={FIELD_CLASS}>
+                  <option value="n5">最简单（N5）</option>
+                  <option value="n4">简单（N4）</option>
+                </select>
+              </label>
+            )}
+          </>
+        )}
       </section>
 
       <section className="flex flex-col gap-1.5 rounded-xl border bg-card p-4">

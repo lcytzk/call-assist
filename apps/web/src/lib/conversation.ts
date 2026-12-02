@@ -4,6 +4,7 @@ import type { ProviderId } from "@api/stt/types"
 import type { ServerMessage, TranscriptEntry } from "@api/types"
 import type { ReplyOutcome } from "./reply-client"
 import { ReplyFailure } from "./reply-client"
+import { automaticMode, type ModelSwitches, modelTranslates } from "./model-use"
 
 export type SttState = "off" | "unconfigured" | "connecting" | "live" | "reconnecting" | "closed" | "error"
 
@@ -24,18 +25,16 @@ export interface ConversationSnapshot {
   pending: Readonly<Record<string, number>>
   /** Entry id -> what that call is for: a suggested reply, or only the Chinese. */
   pendingMode: Readonly<Record<string, ReplyMode>>
+  /** Entry id -> the model is also producing the Chinese of that line. */
+  translating: Readonly<Record<string, boolean>>
   /** A reason replies cannot be had at all (model off, no key): shown once in the reply panel. */
   blocked?: { code: string; message: string }
 }
 
-export interface ConversationContext {
+export interface ConversationContext extends ModelSwitches {
   topic: string
   keyterms: string[]
   difficulty?: ReplyInput["difficulty"]
-  /** Off: a line of the other side is only translated, the one model call per line stays. */
-  suggestReply: boolean
-  /** The recogniser delivers the Chinese itself, so a recognised line needs no model call when suggestions are off. */
-  providerTranslates: boolean
 }
 
 export interface ConversationDeps {
@@ -59,6 +58,7 @@ export class Conversation {
   private stt: SttStatus = EMPTY_STT
   private pending: Record<string, number> = {}
   private modes: Record<string, ReplyMode> = {}
+  private translating: Record<string, boolean> = {}
   private blocked?: { code: string; message: string }
   private manualCounter = 0
   private snapshot!: ConversationSnapshot
@@ -91,6 +91,7 @@ export class Conversation {
       stt: this.stt,
       pending: { ...this.pending },
       pendingMode: { ...this.modes },
+      translating: { ...this.translating },
       blocked: this.blocked,
     }
     for (const listener of this.listeners) listener()
@@ -101,6 +102,7 @@ export class Conversation {
     this.partial = ""
     this.pending = {}
     this.modes = {}
+    this.translating = {}
     this.waiting.length = 0
     this.manualCounter = 0
     this.publish()
@@ -205,17 +207,19 @@ export class Conversation {
 
   private requestAutomatically(id: string): void {
     if (this.blocked) return
-    const { suggestReply, providerTranslates } = this.deps.context()
-    if (suggestReply) return this.enqueue(id, "reply")
-    const fromRecogniser = this.entries.find((entry) => entry.id === id)?.source === "stt"
-    if (providerTranslates && fromRecogniser) return
-    this.enqueue(id, "translate")
+    const mode = automaticMode(this.deps.context(), this.fromRecogniser(id))
+    if (mode) this.enqueue(id, mode)
+  }
+
+  private fromRecogniser(id: string): boolean {
+    return this.entries.find((entry) => entry.id === id)?.source === "stt"
   }
 
   private enqueue(id: string, mode: ReplyMode): void {
     if (this.pending[id] !== undefined || this.waiting.includes(id)) return
     this.pending[id] = this.now()
     this.modes[id] = mode
+    this.translating[id] = mode === "translate" || modelTranslates(this.deps.context(), this.fromRecogniser(id))
     this.waiting.push(id)
     this.publish()
     this.drain()
@@ -249,7 +253,7 @@ export class Conversation {
       keyterms,
       turns,
       difficulty,
-      target: entry.speaker === "me" ? { kind: "intent", text: entry.text } : { kind: "other", text: entry.text, zh: mode === "reply" ? entry.translation : undefined },
+      target: entry.speaker === "me" ? { kind: "intent", text: entry.text } : { kind: "other", text: entry.text, zh: mode === "reply" ? entry.translation : undefined, skipZh: mode === "reply" && !this.translating[id] ? true : undefined },
     }
   }
 
@@ -282,6 +286,7 @@ export class Conversation {
           if (key === id) continue
           delete this.pending[key]
           delete this.modes[key]
+          delete this.translating[key]
         }
       } else {
         this.patchLocal(id, { replyError: failure.message })
@@ -290,6 +295,7 @@ export class Conversation {
     } finally {
       delete this.pending[id]
       delete this.modes[id]
+      delete this.translating[id]
       this.publish()
     }
   }

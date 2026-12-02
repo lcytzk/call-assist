@@ -82,6 +82,12 @@ describe("prompt builder", () => {
     expect(trimHistory(long).length).toBeGreaterThan(0)
   })
 
+  it("tells the model to leave their_zh empty when the Chinese is not wanted from it", () => {
+    const prompt = buildUserPrompt({ ...base, target: { kind: "other", text: "何名様でしょうか", skipZh: true } })
+    expect(prompt).toContain("不需要翻译")
+    expect(prompt).toContain("their_zh 和 intent_zh 都留空字符串")
+  })
+
   it("copes with no topic", () => {
     expect(buildUserPrompt({ turns: [], target: { kind: "other", text: "はい" } })).toContain("用户没有写主题")
   })
