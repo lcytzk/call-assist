@@ -1,20 +1,18 @@
 import type { SourceId } from "@api/types"
-import { Badge } from "@workspace/ui/components/badge"
-import { Button } from "@workspace/ui/components/button"
-import { Switch } from "@workspace/ui/components/switch"
-import { cn } from "@workspace/ui/lib/utils"
-import { Check, Play, Settings } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import { CallBar } from "@/components/call-bar"
 import { CallContext } from "@/components/call-context"
+import { CallHeader, PinnedBar, StatusLine } from "@/components/call-header"
+import { CallLayout } from "@/components/call-layout"
 import { ConversationPanel } from "@/components/conversation-panel"
-import { CaptureErrorAlert, MetersCard } from "@/components/meters-card"
-import { PhoneStatus } from "@/components/phone-status"
+import { DetailsDialog } from "@/components/details-dialog"
+import { CaptureErrorAlert } from "@/components/meters-card"
+import { PhoneAlerts } from "@/components/phone-status"
 import { PrepCard } from "@/components/prep-card"
+import { RecordingsPage } from "@/components/recordings-page"
+import { ReplyPanel } from "@/components/reply-panel"
 import { SettingsPage } from "@/components/settings-page"
-import { SessionsList } from "@/components/sessions-list"
-import { StatusPanel } from "@/components/status-panel"
 import { useCapture } from "@/hooks/use-capture"
+import { useDesktop } from "@/hooks/use-desktop"
 import { useDevices } from "@/hooks/use-devices"
 import { usePathname } from "@/hooks/use-pathname"
 import { useProviders } from "@/hooks/use-providers"
@@ -22,10 +20,10 @@ import { useSessions } from "@/hooks/use-sessions"
 import { ConversationHost } from "@/lib/conversation-host"
 import { applyLatencyDefaults } from "@/lib/os-model"
 import { savedPrep } from "@/lib/prep"
-import { loadPreferences, parseKeyterms, savedReplyPauseMs, savedSource, savePreferences } from "@/lib/preferences"
+import { loadPreferences, parseKeyterms, savedPinned, savedReplyPauseMs, savedSource, savePreferences } from "@/lib/preferences"
 import type { ReplyProvider } from "@/lib/reply-client"
 import { useKeyChecks } from "@/lib/key-check-store"
-import { type Health, recognitionHealth, replyHealth } from "@/lib/health"
+import { recognitionHealth, replyHealth } from "@/lib/health"
 import { MODEL_USE_LABEL, modelUse } from "@/lib/model-use"
 import { defaultRecognizer, effectiveMicMode, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer, suppliesChinese } from "@/lib/recognizers"
 import { replyProviderLabel } from "@/lib/reply-providers"
@@ -37,7 +35,7 @@ const TOPIC_PLACEHOLDER = "想预约明天晚上 7 点 2 个人，问需不需�
 export function App() {
   const { pathname, navigate, back } = usePathname()
   const onSettings = pathname === "/settings"
-  const mainScrollY = useRef(0)
+  const onRecordings = pathname === "/recordings"
   const { devices, loading, fetchError, refresh } = useDevices()
   const sessions = useSessions()
 
@@ -65,6 +63,7 @@ export function App() {
   const [micDeviceId, setMicDeviceId] = useState(() => loadPreferences().micDeviceId)
   const [micGate, setMicGate] = useState(() => loadPreferences().micGate ?? false)
   const [otherGate, setOtherGate] = useState(() => loadPreferences().otherGate ?? false)
+  const [pinned, setPinned] = useState(() => savedPinned(loadPreferences()))
   const [micMode, setMicMode] = useState<"realtime" | "utterance">(() => (loadPreferences().micMode === "utterance" ? "utterance" : "realtime"))
   const providers = useProviders()
   const recognizer = recognizerById(recognizerChoice ?? defaultRecognizer(providers.configured))
@@ -133,8 +132,9 @@ export function App() {
       micGate,
       otherGate,
       micMode,
+      conversationPinned: pinned,
     })
-  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, prep, keytermsText, replyProvider, deepseekModel, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode])
+  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, prep, keytermsText, replyProvider, deepseekModel, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode, pinned])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -145,30 +145,41 @@ export function App() {
   useEffect(() => {
     void refreshSessions()
   }, [recording, refreshSessions])
-  useEffect(() => {
-    if (recording) window.scrollTo({ top: 0, behavior: "smooth" })
-  }, [recording])
-
   const canStart = phoneReady
   const [detailsOpen, setDetailsOpen] = useState(false)
-  const showDetails = !recording || detailsOpen
   const [topicEditing, setTopicEditing] = useState(false)
-  const tidyPhase = useSyncExternalStore(host.topicTidy.subscribe, host.topicTidy.getSnapshot).phase.name
-  const compactCall = recording && !detailsOpen && !topicEditing && tidyPhase === "idle"
+  const desktop = useDesktop()
   const begin = () => {
-    setDetailsOpen(false)
     setTopicEditing(false)
     capture.begin()
   }
   const keyChecks = useKeyChecks()
 
-  const openSettings = () => {
-    mainScrollY.current = window.scrollY
-    navigate("/settings")
-  }
-  useEffect(() => {
-    window.scrollTo(0, onSettings ? 0 : mainScrollY.current)
-  }, [onSettings])
+  const recognitionPart = recognize ? { label: recognizer.shortName, health: recognitionHealth(recognizer, providers.configured, keyChecks) } : undefined
+  const modelPart =
+    currentModelUse === "none"
+      ? undefined
+      : { label: replyProviderLabel(replyProvider), use: MODEL_USE_LABEL[currentModelUse], health: replyHealth(replyProvider, providers.configured, snapshot, keyChecks) }
+  const openSettings = () => navigate("/settings")
+
+  const reply = <ReplyPanel snapshot={snapshot} conversation={conversation} suggestReply={suggestReply} fill={desktop && pinned} />
+  const context = (
+    <div className="flex flex-col gap-2 rounded-xl border bg-card p-2.5">
+      <CallContext
+        editing={topicEditing}
+        onEditingChange={setTopicEditing}
+        topic={topic}
+        onTopicChange={setTopic}
+        topicPlaceholder={TOPIC_PLACEHOLDER}
+        keytermsText={keytermsText}
+        onKeytermsChange={setKeytermsText}
+        recording={recording}
+        recognizer={recognize ? recognizer.id : undefined}
+        tidy={host.topicTidy}
+      />
+      <PrepCard prep={prep} recording={recording} onClear={() => host.topicTidy.clearPrep()} />
+    </div>
+  )
 
   return (
     <>
@@ -214,163 +225,77 @@ export function App() {
           onBack={() => back("/")}
         />
       )}
-      <div hidden={onSettings}>
-        <div className="mx-auto flex w-full max-w-7xl flex-col gap-2 px-3 py-2">
-          <div className={cn("flex flex-col gap-2", compactCall && "h-[max(34rem,calc(100svh-1rem))]")}>
-            <header className="flex flex-wrap items-center gap-x-4 gap-y-0">
-              <h1 className="text-base font-semibold tracking-tight">电话助手</h1>
-              <StatusLine
-                recognition={recognize ? { label: recognizer.shortName, health: recognitionHealth(recognizer, providers.configured, keyChecks) } : undefined}
-                model={
-                  currentModelUse === "none"
-                    ? undefined
-                    : { label: replyProviderLabel(replyProvider), use: MODEL_USE_LABEL[currentModelUse], health: replyHealth(replyProvider, providers.configured, snapshot, keyChecks) }
-                }
-                onOpenSettings={openSettings}
-              />
-              <span className="ml-auto text-xs text-muted-foreground sm:order-last">只录对方的声音</span>
-              <Button variant="ghost" size="icon" className="sm:order-last" aria-label="设置" onClick={openSettings}>
-                <Settings aria-hidden />
-              </Button>
-            </header>
-
-            <PhoneStatus devices={devices} loading={loading} fetchError={fetchError} serial={activeSerial} onSerialChange={setSerial} onRefresh={refresh} />
-
-            {recording && (
-              <CallBar
-                phase={capture.phase}
-                speaking={capture.speaking}
-                elapsedMs={capture.stats.elapsedMs}
-                meter={capture.meter}
-                suggestReply={suggestReply}
-                onSuggestReplyChange={setSuggestReply}
-                expanded={detailsOpen}
-                onToggleExpanded={() => setDetailsOpen((open) => !open)}
-                onStop={capture.stop}
-              />
-            )}
-
-            <CaptureErrorAlert error={capture.error} />
-
-            {showDetails && (
-              <>
-                <section className="flex flex-col gap-2 rounded-xl border bg-card p-3">
-                  <StatusPanel phase={capture.phase} speaking={capture.speaking} phoneConnected={phoneReady} />
-
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-5">
-                    {!recording && (
-                      <div className="flex items-center gap-3 sm:w-56 sm:shrink-0">
-                        <Button size="lg" className="h-10 flex-1 text-base" onClick={begin} disabled={!canStart}>
-                          <Play data-icon="inline-start" aria-hidden />
-                          开始
-                        </Button>
-                        {capture.phase === "ready" && (
-                          <Badge variant="secondary" className="gap-1">
-                            <Check className="size-3" aria-hidden />
-                            已就绪
-                          </Badge>
-                        )}
-                        {capture.phase === "warming" && <span className="text-xs text-muted-foreground">准备中…</span>}
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
-                      <label className="flex min-h-8 items-center gap-2">
-                        <span>识别</span>
-                        <Switch checked={recognize} disabled={recording} onCheckedChange={setRecognize} />
-                      </label>
-                      <label className="flex min-h-8 items-center gap-2">
-                        <span>建议回复</span>
-                        <Switch checked={suggestReply} onCheckedChange={setSuggestReply} />
-                      </label>
-                      <label className="flex min-h-8 items-center gap-2">
-                        <span>自动放大</span>
-                        <Switch checked={autoGain} onCheckedChange={setAutoGain} />
-                      </label>
-                      <label className="flex min-h-8 items-center gap-2">
-                        <span>
-                          监听
-                          <span className="ml-1.5 hidden text-xs text-muted-foreground sm:inline">在这台电脑上播放对方的声音</span>
-                        </span>
-                        <Switch checked={capture.monitoring} onCheckedChange={(checked) => void capture.setMonitoring(checked)} />
-                      </label>
-                      {capture.monitorError && <p className="w-full text-xs text-destructive">无法开启监听：{capture.monitorError}</p>}
-                    </div>
-                  </div>
-                </section>
-
-                <MetersCard capture={capture} autoGain={autoGain} />
-              </>
-            )}
-
+      {onRecordings && <RecordingsPage sessions={sessions} onBack={() => back("/")} />}
+      <div hidden={onSettings || onRecordings}>
+        <CallLayout
+          desktop={desktop}
+          pinned={pinned}
+          header={
+            <CallHeader
+              devices={devices}
+              loading={loading}
+              serial={activeSerial}
+              onSerialChange={setSerial}
+              onRefresh={refresh}
+              recording={recording}
+              warming={capture.phase === "warming"}
+              ready={capture.phase === "ready"}
+              canStart={canStart}
+              onStart={begin}
+              onStop={capture.stop}
+              phase={capture.phase}
+              speaking={capture.speaking}
+              elapsedMs={capture.stats.elapsedMs}
+              meter={capture.meter}
+              recognize={recognize}
+              onRecognizeChange={setRecognize}
+              suggestReply={suggestReply}
+              onSuggestReplyChange={setSuggestReply}
+              autoGain={autoGain}
+              onAutoGainChange={setAutoGain}
+              monitoring={capture.monitoring}
+              onMonitoringChange={(checked) => void capture.setMonitoring(checked)}
+              status={<StatusLine recognition={recognitionPart} model={modelPart} onOpenSettings={openSettings} />}
+              onOpenDetails={() => setDetailsOpen(true)}
+              onOpenRecordings={() => navigate("/recordings")}
+              onOpenSettings={openSettings}
+            />
+          }
+          pinnedBar={<PinnedBar recording={recording} phase={capture.phase} speaking={capture.speaking} elapsedMs={capture.stats.elapsedMs} onStop={capture.stop} onUnpin={() => setPinned(false)} />}
+          alerts={
+            <>
+              <PhoneAlerts devices={devices} fetchError={fetchError} serial={activeSerial} />
+              <CaptureErrorAlert error={capture.error} />
+              {capture.monitorError && (
+                <p role="alert" className="text-xs text-destructive">
+                  无法开启监听：{capture.monitorError}
+                </p>
+              )}
+            </>
+          }
+          conversation={
             <ConversationPanel
               snapshot={snapshot}
               conversation={conversation}
-              suggestReply={suggestReply}
               manualInput={!recognize}
               mic={{ enabled: micActive, state: capture.micState, level: capture.micLevel }}
-              docked={compactCall}
-              className={compactCall ? "flex-1" : "min-h-[max(34rem,calc(100svh-5rem))]"}
-              context={
-                <div className="flex flex-col gap-2">
-                  <CallContext
-                    editing={topicEditing}
-                    onEditingChange={setTopicEditing}
-                    topic={topic}
-                    onTopicChange={setTopic}
-                    topicPlaceholder={TOPIC_PLACEHOLDER}
-                    keytermsText={keytermsText}
-                    onKeytermsChange={setKeytermsText}
-                    recording={recording}
-                    recognizer={recognize ? recognizer.id : undefined}
-                    tidy={host.topicTidy}
-                  />
-                  <PrepCard prep={prep} recording={recording} onClear={() => host.topicTidy.clearPrep()} />
-                </div>
-              }
+              dockedReply={desktop ? undefined : reply}
+              onPin={pinned ? undefined : () => setPinned(true)}
             />
-          </div>
-
-          <section className="rounded-xl border bg-card p-3">
-            <SessionsList sessions={sessions.sessions} error={sessions.error} onDelete={sessions.remove} />
-          </section>
-        </div>
+          }
+          reply={reply}
+          context={context}
+        />
+        <DetailsDialog
+          open={detailsOpen}
+          onOpenChange={setDetailsOpen}
+          capture={capture}
+          phase={capture.phase}
+          phoneConnected={phoneReady}
+          autoGain={autoGain}
+          status={<StatusLine recognition={recognitionPart} model={modelPart} />}
+        />
       </div>
     </>
-  )
-}
-
-interface StatusPart {
-  label: string
-  health: Health
-  use?: string
-}
-
-function HealthText({ health }: { health: Health }) {
-  return (
-    <>
-      {health.kind === "ok" && <span className="text-emerald-600 dark:text-emerald-400"> · 可用</span>}
-      {health.kind === "missing" && <span> · 未配置 {health.names.join("、")}</span>}
-      {health.kind === "error" && <span className="text-destructive"> · 错误：{health.message}</span>}
-    </>
-  )
-}
-
-function StatusLine({ recognition, model, onOpenSettings }: { recognition?: StatusPart; model?: StatusPart; onOpenSettings: () => void }) {
-  return (
-    <p className="order-last flex w-full flex-wrap items-center gap-x-4 text-xs text-muted-foreground sm:order-none sm:w-auto">
-      <span>
-        识别：{recognition ? recognition.label : "已关"}
-        {recognition && <HealthText health={recognition.health} />}
-      </span>
-      <span>
-        模型：{model ? model.label : "未使用"}
-        {model?.use && <span> · {model.use}</span>}
-        {model && <HealthText health={model.health} />}
-      </span>
-      <button type="button" onClick={onOpenSettings} className="py-1 text-primary underline-offset-4 hover:underline">
-        去设置
-      </button>
-    </p>
   )
 }

@@ -191,7 +191,6 @@ export function SessionsList({ sessions, error, onDelete }: Props) {
   const visible = showOlder ? sessions : sessions.slice(0, RECENT_VISIBLE)
   return (
     <section className="flex flex-col gap-1.5">
-      <h2 className="text-sm font-medium">录音</h2>
       {error && <p className="text-xs text-destructive">读不到录音列表：{error}</p>}
       {sessions.length === 0 ? (
         <p className="text-xs text-muted-foreground">每次「开始」到「停止」会自动存成一段录音（只含对方的声音，已去掉前后的无声部分）。</p>

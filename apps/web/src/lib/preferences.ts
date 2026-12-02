@@ -33,6 +33,8 @@ export interface Preferences {
   micMode?: "realtime" | "utterance"
   /** How long the other party must be quiet before a reply is suggested. */
   replyPauseMs?: number
+  /** The conversation fills the whole screen; everything else is hidden. */
+  conversationPinned?: boolean
 }
 
 export const REPLY_PAUSE_OPTIONS_MS = [800, 1200, 1500, 2000, 3000]
@@ -56,6 +58,10 @@ export function savePreferences(preferences: Preferences): void {
   } catch {
     // private windows and blocked storage just forget the choice
   }
+}
+
+export function savedPinned(preferences: Preferences): boolean {
+  return preferences.conversationPinned === true
 }
 
 export function savedSource(preferences: Preferences): SourceId {

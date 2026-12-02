@@ -102,7 +102,7 @@
 
 ## 前端
 
-`apps/web`：App（页面）、`hooks/use-capture`（链路、预热状态与各消费者）、`hooks/use-devices`（SSE + 轮询）、`hooks/use-sessions`、`lib/capture-client`（WebSocket 链路与监听播放）、`components/status-panel`（大状态与说话指示）、`components/sessions-list`、`public/pcm-worklet.js`（监听播放）。主界面没有来源选择：手机状态、一个大的开始 / 停止、状态、电平、自动放大与监听开关、录音列表。设置在 `/settings`（`components/settings-page`、`key-row`；`hooks/use-pathname` 用 `history.pushState` + `popstate` 切换，没有路由库），App 一直挂着 `useCapture` 等，只是切换哪个视图可见（主视图用 `hidden`），所以进出设置不会断手机链路；识别服务定义在 `lib/recognizers.ts`（含旧 `scheme` 的迁移），模型选项和 `DEEPSEEK_KEY` 在 `lib/reply-providers.ts`，申请指引在 `lib/key-guides.ts`。
+`apps/web`：App（页面）、`hooks/use-capture`（链路、预热状态与各消费者）、`hooks/use-devices`（SSE + 轮询）、`hooks/use-sessions`、`lib/capture-client`（WebSocket 链路与监听播放）、`components/status-panel`（大状态与说话指示，在详情里）、`components/sessions-list`、`public/pcm-worklet.js`（监听播放）。主界面没有来源选择，布局见「页面」里的「布局」。设置在 `/settings`（`components/settings-page`、`key-row`；`hooks/use-pathname` 用 `history.pushState` + `popstate` 切换，没有路由库），App 一直挂着 `useCapture` 等，只是切换哪个视图可见（主视图用 `hidden`），所以进出设置不会断手机链路；识别服务定义在 `lib/recognizers.ts`（含旧 `scheme` 的迁移），模型选项和 `DEEPSEEK_KEY` 在 `lib/reply-providers.ts`，申请指引在 `lib/key-guides.ts`。
 
 ## 语音识别（`apps/api/src/stt/`、`stt-session.ts`）
 
@@ -143,11 +143,17 @@
 
 ## 页面（第 2 批）
 
-主界面（`App.tsx`）从上到下：一行标题（识别 / 模型状态与「去设置」）、手机状态一行、设置块（状态、开始、识别 / 建议回复 / 自动放大 / 监听开关）、监视块（电平、波形、一行统计、日志）、「对话」、录音列表。各块都用小内边距（p-3、gap-2），只有对话区拿大尺寸。
+### 布局
 
-**通话中（`recording`）**：设置块和监视块收成一条紧凑状态栏（`call-bar`：状态点和状态字——正在听 / 对方在说话 / 重连中、已录时长、细电平条、建议回复开关、「展开」、停止），手机上状态栏是一行（电平条是下面一条细线）。点「展开」恢复完整的设置块和监视块（包括所有开关、统计、日志）；错误提示（`CaptureErrorAlert`）任何时候都在状态栏下面。这时「标题到对话」整体正好一屏高（`h-[calc(100svh-1rem)]`），对话区占剩下的全部；开始时页面滚到顶。空闲时对话区也是约一屏高。
+主界面正好一屏高（`call-layout`：`h-dvh overflow-hidden`），页面不滚动，只有区块内部滚动，宽度铺满。`useDesktop`（≥1024px 的 `matchMedia`）决定桌面或手机布局，两种布局只渲染其一；`main` 的子项（手机的通话背景、对话、桌面右栏）位置固定，所以固定对话不会让对话区重新挂载（没发出的输入还在）。
 
-**对话区**（`conversation-panel`）：桌面（≥1024px）左边是对话列表（在区内滚动，最新在底；停在底部时自动跟随，往上翻了不拉回并出现「最新」按钮；最新一句对方的话用大号假名和中文），右边一列自上而下是「通话背景」（`call-context`）、建议回复面板、「我想说…」输入；手机上依次是通话背景、列表、建议回复（停靠在对话区底部，最高 40svh，内部滚动，救场用语一排可横滑的小条；通话中对话区定高，列表约占 46%，主题编辑或整理对照面板打开时区块随内容变高）、输入。识别关着时才多一个「输入对方说的日语」，在列表下面。
+- **顶栏**（`call-header`，一行，窄了才换行）：标题、手机（`PhoneBadge`，多台时下拉）、开始；通话中换成状态点 / 字 + 已录时长 + 细电平条 + 停止；识别 / 建议回复 / 自动放大 / 监听四个小开关（手机上单独一行可横滑）；识别与模型状态（`StatusLine`，≥1280px 在顶栏，其余宽度在详情里）；「详情」「录音」「设置」。手机没就绪、scrcpy 不可用、Android 太旧（`PhoneAlerts`）、采集错误（`CaptureErrorAlert`）、监听失败是顶栏下面的细提示行。
+- **详情**（`details-dialog`，对话框）：大状态、识别 / 模型状态、电平与波形、统计、日志（`MetersCard`）。主界面不再放这些。
+- **桌面主区两列**：左边对话（`conversation-panel`：标题与通道状态、列表、「我想说」固定在底部；识别关着时多一个「输入对方说的日语」），右边约 25–28rem 一列（`aside`，内部滚动）：建议回复（`reply-panel`，从对话区里拆出来）、通话背景与预习（通话中通话背景收成一行主题，点「编辑」展开，预习默认收起）。
+- **手机**：单列同样一屏高：通话背景与预习（最高 40svh，内部滚动）、对话列表占满中间、建议回复停靠在列表下面（最高 40svh，救场用语一排可横滑）、「我想说」。
+- **录音**列表在 `/recordings`（`recordings-page`，顶栏「录音」打开，同设置页的返回方式），功能不变。
+- **固定对话**：对话区标题行的图钉按钮（偏好 `conversationPinned`，存 localStorage，`savedPinned`）。固定后整屏只剩一条细顶栏（已录时长、停止、「取消固定」）加对话：桌面左边列表右边建议回复整列，手机列表 + 停靠的建议回复 + 输入。Esc 不取消。列表停在底部时跟随最新（列表尺寸变化时也跟随），往上翻了不拉回并出现「回到最新」。
+
 
 **通话背景**：本次通话主题（`components/topic-field`：默认 6 行，随内容长到 16 行后滚动，可手动拉高）和关键词都在对话区里。空闲时是完整的输入；通话中收成一行主题预览加「编辑」（展开后 3 行，可「收起」），仍可改，页面 0.6 秒后用 ws 消息 `topic:<json 字符串>` 告诉后端，`SessionRecorder.updateTopic` 重写 `session.json`，所以保存的录音记最新的主题。关键词旁有「关键词怎么填」按钮（`keyterms-help`，对话框，手机和桌面都能用）：说明是什么、怎么写、各识别服务怎么用（当前识别服务高亮，数据取自各适配器：ElevenLabs 每个最多 20 字、最多 50 个，超出的丢弃；Soniox 发 terms 和主题；Qwen 把主题和关键词合成最多 4000 字的语料；阿里同传不使用）。选 ElevenLabs 时，被丢弃的词会列在输入框下面（`api/src/stt/keyterm-limits.ts`，后端和页面共用）。
 

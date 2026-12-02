@@ -1,7 +1,7 @@
 import type { AdbDevice, DevicesResponse } from "@api/types"
 import { Button } from "@workspace/ui/components/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@workspace/ui/components/select"
-import { RefreshCw, Smartphone } from "lucide-react"
+import { RefreshCw, Smartphone, TriangleAlert } from "lucide-react"
 
 interface Props {
   devices?: DevicesResponse
@@ -36,54 +36,73 @@ function problem(devices: DevicesResponse | undefined, fetchError: string | unde
   }
 }
 
-export function PhoneStatus({ devices, loading, fetchError, serial, onSerialChange, onRefresh }: Props) {
+function PhoneName({ devices, serial, onSerialChange }: Pick<Props, "devices" | "serial" | "onSerialChange">) {
   const ready = devices?.devices.filter((device) => device.state === "device") ?? []
   const current = ready.find((device) => device.serial === serial)
+
+  if (ready.length > 1) {
+    return (
+      <Select
+        value={current?.serial ?? null}
+        onValueChange={(value) => value && onSerialChange(value)}
+        items={Object.fromEntries(ready.map((device) => [device.serial, describeDevice(device)]))}
+      >
+        <SelectTrigger size="sm" className="min-w-0 max-w-56">
+          <SelectValue placeholder="选择手机" />
+        </SelectTrigger>
+        <SelectContent>
+          {ready.map((device) => (
+            <SelectItem key={device.serial} value={device.serial}>
+              {describeDevice(device)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    )
+  }
+  if (current) {
+    return (
+      <span className="min-w-0 truncate font-medium" title={`${describeDevice(current)} · SDK ${current.sdk ?? "?"} · 已授权`}>
+        {describeDevice(current)}
+      </span>
+    )
+  }
+  return <span className="truncate text-muted-foreground">{devices ? (problem(devices, undefined) ? "手机未就绪" : "未连接手机") : "检查手机…"}</span>
+}
+
+/** The phone in one inline chip for the header. */
+export function PhoneBadge({ devices, loading, serial, onSerialChange, onRefresh }: Omit<Props, "fetchError">) {
+  const ready = devices?.devices.some((device) => device.state === "device" && device.serial === serial) ?? false
+  return (
+    <div className="flex min-w-0 items-center gap-1.5 text-sm">
+      <Smartphone className={ready ? "size-4 shrink-0 text-emerald-600 dark:text-emerald-400" : "size-4 shrink-0 text-muted-foreground"} aria-hidden />
+      <PhoneName devices={devices} serial={serial} onSerialChange={onSerialChange} />
+      <Button variant="ghost" size="icon-sm" onClick={onRefresh} disabled={loading} aria-label="刷新手机状态" title="手机状态会自动刷新">
+        <RefreshCw className={loading ? "animate-spin" : ""} aria-hidden />
+      </Button>
+    </div>
+  )
+}
+
+/** Slim alert rows for what keeps the phone from being used. */
+export function PhoneAlerts({ devices, fetchError, serial }: Pick<Props, "devices" | "fetchError" | "serial">) {
+  const current = devices?.devices.find((device) => device.state === "device" && device.serial === serial)
   const issue = problem(devices, fetchError)
   const tooOld = current?.sdk !== undefined && current.sdk < 30
-
+  if (!issue && !tooOld) return null
   return (
-    <div className="flex flex-col gap-1 rounded-xl border bg-card px-3 py-1 text-sm">
-      <div className="flex min-h-8 items-center gap-2">
-        <Smartphone className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        {ready.length > 1 ? (
-          <Select
-            value={current?.serial ?? null}
-            onValueChange={(value) => value && onSerialChange(value)}
-            items={Object.fromEntries(ready.map((device) => [device.serial, describeDevice(device)]))}
-          >
-            <SelectTrigger size="sm" className="min-w-0 flex-1">
-              <SelectValue placeholder="选择手机" />
-            </SelectTrigger>
-            <SelectContent>
-              {ready.map((device) => (
-                <SelectItem key={device.serial} value={device.serial}>
-                  {describeDevice(device)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ) : (
-          <div className="min-w-0 flex-1 truncate">
-            {current ? (
-              <>
-                <span className="font-medium">{describeDevice(current)}</span>
-                <span className="ml-2 text-muted-foreground">
-                  SDK {current.sdk ?? "?"} · 已授权
-                </span>
-              </>
-            ) : (
-              <span className="text-muted-foreground">{devices ? (problem(devices, fetchError) ? "手机未就绪" : "未连接手机") : "正在检查手机…"}</span>
-            )}
-          </div>
-        )}
-        <Button variant="ghost" size="icon" onClick={onRefresh} disabled={loading} aria-label="刷新手机状态" title="手机状态会自动刷新">
-          <RefreshCw className={loading ? "animate-spin" : ""} aria-hidden />
-        </Button>
-      </div>
-      {issue && <p className="text-[0.8rem] leading-snug text-muted-foreground">{issue}</p>}
+    <div role="status" className="flex flex-col gap-0.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs leading-snug text-amber-800 dark:text-amber-200">
+      {issue && (
+        <p className="flex items-start gap-1.5">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0 break-words">{issue}</span>
+        </p>
+      )}
       {tooOld && (
-        <p className="text-[0.8rem] leading-snug text-destructive">这台手机是 Android {current?.androidVersion}，scrcpy 的音频采集需要 Android 11 以上。</p>
+        <p className="flex items-start gap-1.5 text-destructive">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          这台手机是 Android {current?.androidVersion}，scrcpy 的音频采集需要 Android 11 以上。
+        </p>
       )}
     </div>
   )
