@@ -1,7 +1,7 @@
 import { Hono } from "hono"
 import type { SecretReader } from "../secrets.ts"
 import { finalizeByMode, ReplyError, type ReplyResult } from "./answer.ts"
-import { callDeepSeek, DEFAULT_DEEPSEEK_MODEL, TIDY_MAX_TOKENS } from "./deepseek.ts"
+import { callDeepSeek, DEFAULT_DEEPSEEK_MODEL, DEFAULT_REPLY_THINKING, parseThinking, TIDY_MAX_TOKENS } from "./deepseek.ts"
 import { buildReplyRequest, type ReplyInput, type ReplyMode } from "./prompt.ts"
 import { buildTidyRequest, checkDifficulty, checkTidyInput, finalizeTidy } from "./tidy.ts"
 
@@ -35,14 +35,15 @@ export function replyRoutes({ secrets, fetchImpl }: ReplyServiceOptions): Hono {
   routes.get("/status", (c) => c.json({ deepseek: { configured: Boolean(secrets.get("DEEPSEEK_API_KEY")), model: secrets.get("DEEPSEEK_MODEL") || DEFAULT_DEEPSEEK_MODEL } }))
 
   routes.post("/", async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { input?: unknown; model?: unknown; mode?: unknown } | null
+    const body = (await c.req.json().catch(() => null)) as { input?: unknown; model?: unknown; mode?: unknown; thinking?: unknown } | null
     if (!validInput(body?.input)) return c.json({ ok: false, error: { code: "bad_request", message: "请求里缺少对话内容" } }, 400)
     const apiKey = secrets.get("DEEPSEEK_API_KEY")
     if (!apiKey) return c.json({ ok: false, error: { code: "not_configured", message: "DeepSeek 未配置：在 .env.local 里填 DEEPSEEK_API_KEY" } }, 503)
     const model = typeof body?.model === "string" && body.model.trim() ? body.model.trim() : secrets.get("DEEPSEEK_MODEL")
     const mode = modeOf(body?.mode)
+    const thinking = mode === "reply" ? (parseThinking(body?.thinking) ?? parseThinking(secrets.get("DEEPSEEK_THINKING")) ?? DEFAULT_REPLY_THINKING) : undefined
     try {
-      const answer = await callDeepSeek(buildReplyRequest(body!.input as ReplyInput, mode), { apiKey, model, url: secrets.get("DEEPSEEK_URL"), fetchImpl })
+      const answer = await callDeepSeek(buildReplyRequest(body!.input as ReplyInput, mode), { apiKey, model, thinking, url: secrets.get("DEEPSEEK_URL"), fetchImpl })
       const result: ReplyResult = finalizeByMode(answer.text, { model: answer.model, durationMs: answer.durationMs }, mode)
       return c.json({ ok: true, result })
     } catch (error) {

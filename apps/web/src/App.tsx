@@ -57,6 +57,7 @@ export function App() {
   const [keytermsText, setKeytermsText] = useState(() => loadPreferences().keyterms ?? "")
   const [replyProvider, setReplyProvider] = useState<ReplyProvider>(() => (loadPreferences().replyProvider === "claude-os" ? "claude-os" : "deepseek"))
   const [deepseekModel, setDeepseekModel] = useState(() => loadPreferences().deepseekModel ?? "")
+  const [deepseekThinking, setDeepseekThinking] = useState(() => loadPreferences().deepseekThinking ?? "")
   const [difficulty, setDifficulty] = useState<"n5" | "n4">(() => (loadPreferences().difficulty === "n4" ? "n4" : "n5"))
   const [replyPauseMs, setReplyPauseMs] = useState(() => savedReplyPauseMs(loadPreferences()))
   const [micEnabled, setMicEnabled] = useState(() => loadPreferences().micEnabled ?? true)
@@ -80,8 +81,8 @@ export function App() {
   const topicRef = useRef(topic)
   useEffect(() => {
     topicRef.current = topic
-    host.configure({ topic, keyterms, difficulty, replyPauseMs, suggestReply, translateByModel, providerTranslates }, { provider: replyProvider, deepseekModel })
-  }, [host, topic, keyterms, difficulty, replyPauseMs, suggestReply, translateByModel, providerTranslates, replyProvider, deepseekModel])
+    host.configure({ topic, keyterms, difficulty, replyPauseMs, suggestReply, translateByModel, providerTranslates }, { provider: replyProvider, deepseekModel, deepseekThinking })
+  }, [host, topic, keyterms, difficulty, replyPauseMs, suggestReply, translateByModel, providerTranslates, replyProvider, deepseekModel, deepseekThinking])
 
   const snapshot = useSyncExternalStore(conversation.subscribe, conversation.getSnapshot)
 
@@ -125,6 +126,7 @@ export function App() {
       keyterms: keytermsText,
       replyProvider,
       deepseekModel,
+      deepseekThinking,
       difficulty,
       replyPauseMs,
       micEnabled,
@@ -134,7 +136,7 @@ export function App() {
       micMode,
       conversationPinned: pinned,
     })
-  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, prep, keytermsText, replyProvider, deepseekModel, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode, pinned])
+  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, prep, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode, pinned])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -198,6 +200,8 @@ export function App() {
           onReplyProviderChange={setReplyProvider}
           deepseekModel={deepseekModel}
           onDeepseekModelChange={setDeepseekModel}
+          deepseekThinking={deepseekThinking}
+          onDeepseekThinkingChange={setDeepseekThinking}
           difficulty={difficulty}
           onDifficultyChange={setDifficulty}
           replyPauseMs={replyPauseMs}

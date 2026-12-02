@@ -141,7 +141,7 @@ describe("prompt builder", () => {
 
   it("drives the call through the topic agenda: opening, progress check, answer first, wrap up", () => {
     const system = buildSystemPrompt()
-    for (const part of ["主动打电话来办事", "开场白或寒暄", "直接说明来意", "已经办了、问了、得到了答案", "下一项还没问的", "先照主题里的信息直接回答，再带出下一项", "一次只提一项", "简短复述确认关键信息", "note_zh 给一句简短的进度提示"]) expect(system).toContain(part)
+    for (const part of ["主动打电话来办事", "开场白或寒暄", "直接问出第一个问题", "已经办了、问了、得到了答案", "直接问出下一项还没问的问题", "只回应不提问是错的", "每一项只问一次", "先照主题里的信息直接回答，再带出下一项", "一次只提一项", "简短复述确认关键信息", "note_zh 给一句简短的进度提示"]) expect(system).toContain(part)
   })
 
   it("keeps every few-shot example parseable with the required reply fields", () => {
@@ -251,6 +251,17 @@ const completion = (content: string, finish = "stop") => ({ choices: [{ message:
 describe("DeepSeek call", () => {
   const request = buildReplyRequest(base)
 
+  it("turns thinking on with the chosen reasoning_effort and room for the reasoning tokens", async () => {
+    const sent: Record<string, unknown>[] = []
+    const fetchImpl = async (_url: unknown, init?: RequestInit) => (sent.push(JSON.parse(String(init?.body))), jsonResponse(200, completion('{"reply_ja":"はい。"}')))
+    await callDeepSeek(request, { apiKey: "K", thinking: "high", fetchImpl })
+    await callDeepSeek(request, { apiKey: "K", thinking: "off", fetchImpl })
+    expect(sent[0]).toMatchObject({ thinking: { type: "enabled" }, reasoning_effort: "high" })
+    expect(sent[0].max_tokens).toBeGreaterThan(1000)
+    expect(sent[1]).toMatchObject({ thinking: { type: "disabled" } })
+    expect(sent[1]).not.toHaveProperty("reasoning_effort")
+  })
+
   it("sends the documented request: model, bearer key, thinking disabled, JSON mode, token cap", async () => {
     let seen: { url: string; init: RequestInit } | undefined
     const answer = await callDeepSeek(request, {
@@ -338,6 +349,17 @@ describe("reply routes", () => {
     const bad = await post(app, "/finalize", { raw: "not json" })
     expect(bad.status).toBe(502)
     expect((await bad.json()).error.code).toBe("bad_output")
+  })
+
+  it("thinks at the page's level for suggested replies, high by default, never for translate-only", async () => {
+    const sent: Record<string, unknown>[] = []
+    const app = replyRoutes({ secrets: secrets({ DEEPSEEK_API_KEY: "K" }), fetchImpl: async (_url, init) => (sent.push(JSON.parse(String(init?.body))), jsonResponse(200, completion('{"reply_ja":"はい。","reply_zh":"好","their_zh":"好"}'))) })
+    await post(app, "/", { input: base })
+    await post(app, "/", { input: base, thinking: "off" })
+    await post(app, "/", { input: base, thinking: "max" })
+    await post(app, "/", { input: base, thinking: "nonsense" })
+    await post(app, "/", { input: base, mode: "translate" })
+    expect(sent.map((body) => (body.thinking as { type: string }).type + (body.reasoning_effort ? `:${body.reasoning_effort}` : ""))).toEqual(["enabled:high", "disabled", "enabled:max", "enabled:high", "disabled"])
   })
 
   it("uses the model id from the page or the key file", async () => {

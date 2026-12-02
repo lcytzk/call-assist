@@ -22,6 +22,7 @@ export interface Preferences {
   prep?: TidyPrep
   replyProvider?: string
   deepseekModel?: string
+  deepseekThinking?: string
   difficulty?: string
   /** The user's own microphone as a second input; on unless switched off. */
   micEnabled?: boolean

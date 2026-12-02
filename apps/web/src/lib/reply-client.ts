@@ -7,6 +7,8 @@ export interface ReplySettings {
   provider: ReplyProvider
   /** DeepSeek's model id; empty uses the backend's default. */
   deepseekModel: string
+  /** DeepSeek thinking level for suggested replies (off/low/high/max); empty uses the backend default. */
+  deepseekThinking: string
 }
 
 export interface ReplyOutcome {
@@ -83,6 +85,7 @@ export async function requestReply(settings: ReplySettings, input: ReplyInput, m
         input,
         mode,
         model: settings.deepseekModel || undefined,
+        thinking: settings.deepseekThinking || undefined,
       })
       return { result, roundTripMs: Math.round(performance.now() - started) }
     }

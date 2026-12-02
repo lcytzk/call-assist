@@ -5,18 +5,36 @@ import type { TidyRequest } from "./tidy.ts"
 /**
  * DeepSeek, OpenAI-compatible chat completions: https://api-docs.deepseek.com/ (base URL, bearer key,
  * model ids), /guides/json_mode (`response_format`, the word "json" in the prompt, `max_tokens`),
- * /guides/thinking_mode (thinking is on by default, `thinking: {type: "disabled"}` turns it off),
+ * /guides/thinking_mode (thinking is on by default, `thinking: {type: "disabled"}` turns it off, `reasoning_effort` low/high/max sets the effort),
  * /quick_start/error_codes.
  */
 export const DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
 export const DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
 const MAX_TOKENS = 500
+const THINKING_MAX_TOKENS = 4000
 export const TIDY_MAX_TOKENS = 3000
 const TIMEOUT_MS = 20_000
+
+/** `off` disables thinking; the others enable it with that `reasoning_effort`. */
+export type DeepSeekThinking = "off" | "low" | "high" | "max"
+export const DEEPSEEK_THINKING_LEVELS: readonly DeepSeekThinking[] = ["off", "low", "high", "max"]
+export const DEFAULT_DEEPSEEK_THINKING: DeepSeekThinking = "off"
+
+/** Suggested replies need to ask the next agenda item, not just acknowledge; measured with scripts/dialogue-sim.ts, off misses that in most runs. */
+export const DEFAULT_REPLY_THINKING: DeepSeekThinking = "high"
+
+export function parseThinking(value: unknown): DeepSeekThinking | undefined {
+  return DEEPSEEK_THINKING_LEVELS.find((level) => level === value)
+}
+
+function thinkingParams(thinking: DeepSeekThinking): Record<string, unknown> {
+  return thinking === "off" ? { thinking: { type: "disabled" } } : { thinking: { type: "enabled" }, reasoning_effort: thinking }
+}
 
 export interface DeepSeekSettings {
   apiKey: string
   model?: string
+  thinking?: DeepSeekThinking
   url?: string
   fetchImpl?: typeof fetch
   timeoutMs?: number
@@ -37,6 +55,7 @@ const ERROR_CODES: Record<number, string> = { 401: "unauthorized", 402: "insuffi
 
 export async function callDeepSeek(request: ReplyRequest | TidyRequest, settings: DeepSeekSettings): Promise<{ text: string; model: string; durationMs: number }> {
   const model = settings.model || DEFAULT_DEEPSEEK_MODEL
+  const thinking = settings.thinking ?? DEFAULT_DEEPSEEK_THINKING
   const fetchImpl = settings.fetchImpl ?? fetch
   const started = Date.now()
   let response: Response
@@ -50,9 +69,9 @@ export async function callDeepSeek(request: ReplyRequest | TidyRequest, settings
           { role: "system", content: request.system },
           { role: "user", content: request.prompt },
         ],
-        thinking: { type: "disabled" },
+        ...thinkingParams(thinking),
         response_format: { type: "json_object" },
-        max_tokens: settings.maxTokens ?? MAX_TOKENS,
+        max_tokens: settings.maxTokens ?? (thinking === "off" ? MAX_TOKENS : THINKING_MAX_TOKENS),
         temperature: 0.3,
         stream: false,
       }),

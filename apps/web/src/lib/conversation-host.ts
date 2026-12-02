@@ -22,7 +22,7 @@ export class ConversationHost {
   readonly conversation: Conversation
   readonly topicTidy: TopicTidy
   private context: ConversationContext = { topic: "", keyterms: [], suggestReply: true, translateByModel: true, providerTranslates: false, replyPauseMs: DEFAULT_REPLY_PAUSE_MS }
-  private reply: ReplySettings = { provider: "deepseek", deepseekModel: "" }
+  private reply: ReplySettings = { provider: "deepseek", deepseekModel: "", deepseekThinking: "" }
   private send: Sender = () => {}
 
   constructor(initialPrep?: TidyPrep) {

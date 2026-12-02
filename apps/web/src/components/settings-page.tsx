@@ -17,6 +17,13 @@ import { REPLY_PAUSE_OPTIONS_MS } from "@/lib/preferences"
 import { effectiveMicMode, RECOGNIZERS, type RecognizerId, recognizerById, UTTERANCE_UNSUPPORTED } from "@/lib/recognizers"
 import { DEEPSEEK_KEY, REPLY_PROVIDERS } from "@/lib/reply-providers"
 
+const THINKING_OPTIONS = [
+  { value: "off", label: "关（最快）" },
+  { value: "low", label: "低" },
+  { value: "high", label: "高（推荐）" },
+  { value: "max", label: "最高" },
+]
+
 export interface SettingsPageProps {
   recognizer: RecognizerId
   onRecognizerChange: (recognizer: RecognizerId) => void
@@ -31,6 +38,8 @@ export interface SettingsPageProps {
   onReplyProviderChange: (provider: ReplyProvider) => void
   deepseekModel: string
   onDeepseekModelChange: (model: string) => void
+  deepseekThinking: string
+  onDeepseekThinkingChange: (thinking: string) => void
   difficulty: "n5" | "n4"
   onDifficultyChange: (difficulty: "n5" | "n4") => void
   replyPauseMs: number
@@ -203,6 +212,16 @@ export function SettingsPage(props: SettingsPageProps) {
                     placeholder={props.reply?.deepseek.model ?? "deepseek-flash"}
                     className={FIELD_CLASS}
                   />
+                </label>
+                <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
+                  <span>思考强度</span>
+                  <select value={props.deepseekThinking || "high"} onChange={(event) => props.onDeepseekThinkingChange(event.target.value)} className={cn(FIELD_CLASS, "w-auto")}>
+                    {THINKING_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
                 </label>
               </>
             ) : (
