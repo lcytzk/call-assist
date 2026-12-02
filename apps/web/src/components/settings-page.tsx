@@ -2,11 +2,13 @@ import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import { Switch } from "@workspace/ui/components/switch"
 import { ArrowLeft } from "lucide-react"
+import { useEffect } from "react"
 import { KeyRow } from "@/components/key-row"
 import { ModelSettings } from "@/components/model-settings"
 import type { ReplyBackendStatus } from "@/hooks/use-providers"
 import { FIELD_CLASS } from "@/lib/field-class"
 import type { ReplyProvider } from "@/lib/reply-client"
+import { type KeyChecks, runKeyCheck } from "@/lib/key-check-store"
 import type { Health } from "@/lib/scheme-health"
 import { DEEPSEEK_KEY, SCHEMES, type SchemeId, keysFor, schemeById } from "@/lib/schemes"
 
@@ -28,6 +30,7 @@ export interface SettingsPageProps {
   reply: ReplyBackendStatus | undefined
   statusError: string | undefined
   replyHealth: Health
+  keyChecks: KeyChecks
   onKeySaved: () => void
   onBack: () => void
 }
@@ -35,6 +38,12 @@ export interface SettingsPageProps {
 export function SettingsPage(props: SettingsPageProps) {
   const scheme = schemeById(props.scheme)
   const replyIsDeepseek = props.replyProvider === "deepseek"
+  const keyNames = keysFor(scheme, replyIsDeepseek)
+  const configuredKeys = keyNames.filter((keyName) => props.configured?.[keyName]).join(",")
+
+  useEffect(() => {
+    for (const keyName of configuredKeys.split(",").filter(Boolean)) void runKeyCheck(keyName)
+  }, [configuredKeys])
 
   return (
     <div className="mx-auto flex min-h-svh w-full max-w-2xl flex-col gap-4 px-4 py-4">
@@ -84,7 +93,7 @@ export function SettingsPage(props: SettingsPageProps) {
               回复改用 Claude（OS），不需要
             </p>
           ) : (
-            <KeyRow key={keyName} keyName={keyName} configured={props.configured?.[keyName]} onSaved={props.onKeySaved} />
+            <KeyRow key={keyName} keyName={keyName} configured={props.configured?.[keyName]} check={props.keyChecks[keyName]} onSaved={props.onKeySaved} />
           ),
         )}
         {scheme.id === "soniox" && (

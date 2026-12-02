@@ -18,6 +18,8 @@ export function parseEnvFile(text: string): Record<string, string> {
 
 export interface SecretReader {
   get(name: string): string | undefined
+  /** Stores a non-secret setting learned at run time (a detected region). */
+  remember?(name: string, value: string): void
 }
 
 /** Keys live in a git-ignored file next to the app; it is re-read when it changes, so a new key needs no restart. */
@@ -35,6 +37,10 @@ export class EnvFileSecrets implements SecretReader {
     return this.values[name] ?? (this.fallback[name] || undefined)
   }
 
+  remember(name: string, value: string): void {
+    saveSetting(this.path, name, value)
+  }
+
   private reload(): void {
     try {
       const mtime = statSync(this.path).mtimeMs
@@ -49,6 +55,9 @@ export class EnvFileSecrets implements SecretReader {
 }
 
 export const WRITABLE_SECRET_NAMES = ["ELEVENLABS_API_KEY", "DASHSCOPE_API_KEY", "SONIOX_API_KEY", "DEEPSEEK_API_KEY"] as const
+
+export const DASHSCOPE_REGION_NAME = "DASHSCOPE_REGION"
+const SETTING_NAMES = [DASHSCOPE_REGION_NAME] as const
 
 const MAX_SECRET_LENGTH = 500
 
@@ -81,9 +90,18 @@ export function setEnvValue(text: string, name: string, value: string): string {
 
 export function saveSecret(path: string, name: unknown, value: unknown): void {
   const input = validateSecretInput(name, value)
+  writeEnvValue(path, input.name, input.value)
+}
+
+export function saveSetting(path: string, name: string, value: string): void {
+  if (!(SETTING_NAMES as readonly string[]).includes(name)) throw new SecretInputError("不支持的设置名")
+  writeEnvValue(path, name, value)
+}
+
+function writeEnvValue(path: string, name: string, value: string): void {
   const current = existsSync(path) ? readFileSync(path, "utf8") : ""
   const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.tmp`)
-  writeFileSync(temporary, setEnvValue(current, input.name, input.value), { mode: 0o600 })
+  writeFileSync(temporary, setEnvValue(current, name, value), { mode: 0o600 })
   chmodSync(temporary, 0o600)
   renameSync(temporary, path)
 }

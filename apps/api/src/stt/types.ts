@@ -42,6 +42,8 @@ export interface ProviderSettings {
   model?: string
   /** Extra provider-specific values from the key file. */
   extra?: Record<string, string | undefined>
+  /** Called when the adapter found out which region the key belongs to. */
+  rememberRegion?: (region: string) => void
   /** Waits between reconnect attempts; tests shorten it. */
   backoffMs?: number[]
   /** How long stop() waits for the provider's last results; tests shorten it. */

@@ -10,3 +10,15 @@ export async function saveSecret(name: string, value: string): Promise<void> {
   } | null
   throw new Error(body?.error ?? `保存失败（HTTP ${response.status}）`)
 }
+
+export type KeyCheckResponse = { ok: true; detail: string } | { ok: false; reason: string; configured: boolean }
+
+export async function checkSecret(name: string): Promise<KeyCheckResponse> {
+  const response = await fetch("/api/secrets/check", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name }),
+  })
+  if (!response.ok) return { ok: false, reason: `检测失败（HTTP ${response.status}）`, configured: true }
+  return (await response.json()) as KeyCheckResponse
+}

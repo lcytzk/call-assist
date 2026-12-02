@@ -19,23 +19,17 @@ export const KEY_GUIDES: Record<string, KeyGuide> = {
     ],
   },
   DASHSCOPE_API_KEY: {
-    label: "阿里云 Model Studio API key（国际站）",
+    label: "阿里云 API key（百炼 / Model Studio）",
     steps: [
-      "注册阿里云国际站账号（alibabacloud.com，不是国内的 aliyun.com；不同地域的 key 不通用）",
-      "打开 Model Studio（百炼），地域选「新加坡」，开通服务后有新用户免费额度；语音识别模型需要在工作空间里单独开通",
-      "建议打开「仅使用免费额度」，额度用完自动停，不会扣费",
-      "在 API Key 页面创建 key，粘贴到上面保存",
+      "国内用户：在 bailian.console.aliyun.com（阿里云百炼）开通并创建 API Key",
+      "国际站：在 modelstudio.console.alibabacloud.com（新加坡）开通，有新用户免费额度，可开「仅使用免费额度」，用完自动停",
+      "语音识别（同传）模型需要在控制台单独开通",
+      "两个地域的 key 都能用，保存后自动识别是国内还是国际",
     ],
-    note: "注册时是否需要绑定支付方式，以官网为准。",
     links: [
-      {
-        label: "免费额度说明",
-        href: "https://www.alibabacloud.com/help/en/model-studio/new-free-quota",
-      },
-      {
-        label: "Model Studio 控制台",
-        href: "https://modelstudio.console.alibabacloud.com/",
-      },
+      { label: "百炼控制台（国内）", href: "https://bailian.console.aliyun.com/" },
+      { label: "Model Studio（国际）", href: "https://modelstudio.console.alibabacloud.com/" },
+      { label: "免费额度说明", href: "https://www.alibabacloud.com/help/en/model-studio/new-free-quota" },
     ],
   },
   SONIOX_API_KEY: {

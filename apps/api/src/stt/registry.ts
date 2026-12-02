@@ -1,7 +1,7 @@
 import { ElevenLabsStream } from "./elevenlabs.ts"
 import { QwenStream } from "./qwen.ts"
 import { SonioxStream } from "./soniox.ts"
-import type { SecretReader } from "../secrets.ts"
+import { DASHSCOPE_REGION_NAME, type SecretReader } from "../secrets.ts"
 import type { ProviderId, ProviderSettings, SttEvent, SttProvider, SttStartOptions, SttStream } from "./types.ts"
 
 export const PROVIDERS: Record<ProviderId, SttProvider & { urlName: string; extraNames: string[] }> = {
@@ -15,10 +15,10 @@ export const PROVIDERS: Record<ProviderId, SttProvider & { urlName: string; extr
   },
   qwen: {
     id: "qwen",
-    label: "阿里 Qwen3-ASR（新加坡）",
+    label: "阿里 Qwen3-ASR",
     keyName: "DASHSCOPE_API_KEY",
     urlName: "DASHSCOPE_WS_URL",
-    extraNames: ["QWEN_SILENCE_MS"],
+    extraNames: ["QWEN_SILENCE_MS", DASHSCOPE_REGION_NAME],
     start: (options, emit, settings) => new QwenStream(options, emit, settings).open(),
   },
   soniox: {
@@ -47,7 +47,8 @@ export function settingsFor(id: ProviderId, secrets: SecretReader): ProviderSett
   const apiKey = secrets.get(provider.keyName)
   if (!apiKey) return undefined
   const extra = Object.fromEntries(provider.extraNames.map((name) => [name, secrets.get(name)]))
-  return { apiKey, url: secrets.get(provider.urlName), extra }
+  const rememberRegion = id === "qwen" ? (region: string) => secrets.remember?.(DASHSCOPE_REGION_NAME, region) : undefined
+  return { apiKey, url: secrets.get(provider.urlName), extra, rememberRegion }
 }
 
 export function startProvider(id: ProviderId, options: SttStartOptions, emit: (event: SttEvent) => void, secrets: SecretReader): SttStream | undefined {

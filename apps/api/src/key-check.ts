@@ -1,0 +1,171 @@
+import WebSocket from "ws"
+import { DASHSCOPE_REGIONS, DASHSCOPE_REGION_ORDER, type DashscopeRegion } from "./stt/dashscope.ts"
+import { QWEN_MODEL } from "./stt/qwen.ts"
+
+export type KeyCheckResult =
+  | { ok: true; detail: string; region?: DashscopeRegion }
+  | { ok: false; reason: string; configured: boolean }
+
+export type RealtimeProbe = { kind: "ready" } | { kind: "rejected"; status: number; body: string } | { kind: "failed"; message: string }
+
+export interface KeyCheckDeps {
+  fetch: typeof fetch
+  probeRealtime: (url: string, apiKey: string, timeoutMs: number) => Promise<RealtimeProbe>
+  timeoutMs: number
+}
+
+const CURRENCY_SYMBOLS: Record<string, string> = { CNY: "¥", USD: "$" }
+const PROVIDER_MESSAGE_LIMIT = 160
+
+const failure = (reason: string, configured = true): KeyCheckResult => ({ ok: false, reason, configured })
+
+export async function checkKey(name: string, apiKey: string | undefined, deps: KeyCheckDeps): Promise<KeyCheckResult> {
+  if (!apiKey) return failure("未配置", false)
+  switch (name) {
+    case "DASHSCOPE_API_KEY":
+      return checkDashscope(apiKey, deps)
+    case "DEEPSEEK_API_KEY":
+      return checkDeepseek(apiKey, deps)
+    case "ELEVENLABS_API_KEY":
+      return checkElevenLabs(apiKey, deps)
+    case "SONIOX_API_KEY":
+      return checkSoniox(apiKey, deps)
+    default:
+      return failure("不支持的密钥名")
+  }
+}
+
+async function checkDashscope(apiKey: string, deps: KeyCheckDeps): Promise<KeyCheckResult> {
+  const rejections: string[] = []
+  for (const region of DASHSCOPE_REGION_ORDER) {
+    const { url, label } = DASHSCOPE_REGIONS[region]
+    const probe = await deps.probeRealtime(`${url}?model=${QWEN_MODEL}`, apiKey, deps.timeoutMs)
+    if (probe.kind === "ready") return { ok: true, detail: `可用 · ${label}`, region }
+    if (probe.kind === "failed") return failure(unreachable(new URL(url).host, probe.message))
+    if (probe.status !== 401) return failure(`${label}站拒绝了连接（HTTP ${probe.status}${errorCodeOf(probe.body) ? ` ${errorCodeOf(probe.body)}` : ""}）`)
+    rejections.push(errorCodeOf(probe.body) ?? "HTTP 401")
+  }
+  return failure(`两个地域都不认这个 key（${[...new Set(rejections)].join("、")}）`)
+}
+
+async function checkDeepseek(apiKey: string, deps: KeyCheckDeps): Promise<KeyCheckResult> {
+  const outcome = await request(deps, "https://api.deepseek.com/user/balance", { Authorization: `Bearer ${apiKey}` })
+  if (outcome.kind === "failed") return failure(outcome.message)
+  if (outcome.status === 401) return failure("key 无效")
+  if (outcome.status !== 200) return failure(`DeepSeek 返回 HTTP ${outcome.status}${providerMessage(outcome.body)}`)
+  const body = outcome.json as { is_available?: boolean; balance_infos?: { currency?: string; total_balance?: string }[] } | undefined
+  const amount = formatBalances(body?.balance_infos ?? [])
+  if (body?.is_available === false) return failure(`余额不足${amount ? `（${amount}）` : ""}`)
+  return { ok: true, detail: amount ? `可用 · 余额 ${amount}` : "可用" }
+}
+
+/** DeepSeek lists one entry per currency in no fixed order, and most accounts hold only one of them. */
+function formatBalances(infos: { currency?: string; total_balance?: string }[]): string | undefined {
+  const amounts = infos.filter((info) => info.total_balance).map((info) => ({ text: `${CURRENCY_SYMBOLS[info.currency ?? ""] ?? `${info.currency ?? ""} `}${info.total_balance}`, empty: Number(info.total_balance) === 0 }))
+  const funded = amounts.filter((amount) => !amount.empty)
+  return (funded.length > 0 ? funded : amounts.slice(0, 1)).map((amount) => amount.text).join(" / ") || undefined
+}
+
+async function checkElevenLabs(apiKey: string, deps: KeyCheckDeps): Promise<KeyCheckResult> {
+  const outcome = await request(deps, "https://api.elevenlabs.io/v1/user", { "xi-api-key": apiKey })
+  if (outcome.kind === "failed") return failure(outcome.message)
+  if (outcome.status === 200) return { ok: true, detail: "可用" }
+  const status = elevenLabsStatus(outcome.json)
+  if (status === "invalid_api_key") return failure("key 无效")
+  if ((outcome.status === 401 || outcome.status === 403) && /missing_permissions?/.test(outcome.body)) {
+    return { ok: true, detail: "key 有效（无读取账户权限，识别权限以实际使用为准）" }
+  }
+  return failure(`ElevenLabs 返回 HTTP ${outcome.status}${providerMessage(outcome.body)}`)
+}
+
+async function checkSoniox(apiKey: string, deps: KeyCheckDeps): Promise<KeyCheckResult> {
+  const outcome = await request(deps, "https://api.soniox.com/v1/models", { Authorization: `Bearer ${apiKey}` })
+  if (outcome.kind === "failed") return failure(outcome.message)
+  if (outcome.status === 200) return { ok: true, detail: "可用" }
+  if (outcome.status === 401) return failure("key 无效")
+  return failure(`Soniox 返回 HTTP ${outcome.status}${providerMessage(outcome.body)}`)
+}
+
+type RequestOutcome = { kind: "response"; status: number; body: string; json: unknown } | { kind: "failed"; message: string }
+
+async function request(deps: KeyCheckDeps, url: string, headers: Record<string, string>): Promise<RequestOutcome> {
+  try {
+    const response = await deps.fetch(url, { headers, signal: AbortSignal.timeout(deps.timeoutMs) })
+    const body = (await response.text()).slice(0, 2000)
+    return { kind: "response", status: response.status, body, json: parseJson(body) }
+  } catch (error) {
+    return { kind: "failed", message: unreachable(new URL(url).host, errorText(error)) }
+  }
+}
+
+function unreachable(host: string, message: string): string {
+  return `连不上 ${host}：${message}`
+}
+
+function errorText(error: unknown): string {
+  if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) return "超时"
+  const cause = error instanceof Error ? (error as { cause?: { message?: string } }).cause?.message : undefined
+  return cause ?? (error instanceof Error ? error.message : String(error))
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
+function elevenLabsStatus(json: unknown): string | undefined {
+  const detail = (json as { detail?: unknown } | undefined)?.detail
+  return typeof detail === "object" && detail !== null ? String((detail as { status?: unknown }).status ?? "") : undefined
+}
+
+function errorCodeOf(body: string): string | undefined {
+  const json = parseJson(body) as { code?: unknown; error?: { code?: unknown } } | undefined
+  const code = json?.code ?? json?.error?.code
+  return typeof code === "string" ? code : undefined
+}
+
+function providerMessage(body: string): string {
+  const json = parseJson(body) as { detail?: { message?: unknown } | string; error?: { message?: unknown } | string; message?: unknown } | undefined
+  const candidate = [json?.detail, json?.error, json?.message].map((value) => (typeof value === "object" && value ? (value as { message?: unknown }).message : value)).find((value) => typeof value === "string")
+  const text = (candidate as string | undefined) ?? body
+  return text ? `：${text.slice(0, PROVIDER_MESSAGE_LIMIT)}` : ""
+}
+
+/** The first server message (`session.created`) proves the key was accepted; nothing is sent, the socket is dropped at once. */
+export function probeRealtime(url: string, apiKey: string, timeoutMs: number): Promise<RealtimeProbe> {
+  return new Promise((resolve) => {
+    let ws: WebSocket | undefined
+    const timer = setTimeout(() => settle({ kind: "failed", message: "超时" }), timeoutMs)
+    const settle = (probe: RealtimeProbe) => {
+      clearTimeout(timer)
+      ws?.removeAllListeners()
+      ws?.on("error", () => {})
+      ws?.terminate()
+      resolve(probe)
+    }
+    try {
+      ws = new WebSocket(url, { headers: { Authorization: `Bearer ${apiKey}`, "OpenAI-Beta": "realtime=v1" }, handshakeTimeout: timeoutMs })
+    } catch (error) {
+      settle({ kind: "failed", message: errorText(error) })
+      return
+    }
+    const socket = ws
+    socket.on("message", (data) => {
+      const type = (parseJson(data.toString()) as { type?: string } | undefined)?.type
+      if (type === "session.created") settle({ kind: "ready" })
+      else if (type === "error") settle({ kind: "rejected", status: 403, body: data.toString() })
+    })
+    socket.on("unexpected-response", (_request, response) => {
+      const chunks: Buffer[] = []
+      const finish = () => settle({ kind: "rejected", status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8").slice(0, 500) })
+      response.on("data", (chunk: Buffer) => chunks.push(chunk))
+      response.on("end", finish)
+      response.on("error", finish)
+    })
+    socket.on("error", (error) => settle({ kind: "failed", message: errorText(error) }))
+    socket.on("close", () => settle({ kind: "failed", message: "连接被关闭" }))
+  })
+}

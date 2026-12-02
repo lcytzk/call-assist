@@ -11,7 +11,8 @@ import { sessionRoutes } from "./session-routes.ts"
 import { SessionStore } from "./session-store.ts"
 import { initAnalyzer } from "./kana/index.ts"
 import { SessionManager, parseBeginConfig } from "./sessions.ts"
-import { EnvFileSecrets, SecretInputError, saveSecret } from "./secrets.ts"
+import { checkKey, probeRealtime } from "./key-check.ts"
+import { DASHSCOPE_REGION_NAME, EnvFileSecrets, SecretInputError, WRITABLE_SECRET_NAMES, saveSecret } from "./secrets.ts"
 import { replyRoutes } from "./reply/service.ts"
 import { providerStatuses } from "./stt/registry.ts"
 import { readingOf } from "./stt-session.ts"
@@ -105,6 +106,17 @@ app.post("/api/secrets", async (c) => {
     return c.json({ error: "写入 .env.local 失败" }, 500)
   }
   return c.json({ ok: true })
+})
+
+const KEY_CHECK_TIMEOUT_MS = 8000
+
+app.post("/api/secrets/check", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { name?: unknown } | null
+  const name = typeof body?.name === "string" ? body.name : ""
+  if (!(WRITABLE_SECRET_NAMES as readonly string[]).includes(name)) return c.json({ error: "不支持的密钥名" }, 400)
+  const result = await checkKey(name, secrets.get(name), { fetch, probeRealtime, timeoutMs: KEY_CHECK_TIMEOUT_MS })
+  if (result.ok && result.region) secrets.remember(DASHSCOPE_REGION_NAME, result.region)
+  return c.json(result)
 })
 
 app.post("/api/kana", async (c) => {

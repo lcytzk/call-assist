@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { collectEvents, type FakeServer, fakeServer, frame, waitFor } from "./fake-server.ts"
 import { QwenStream } from "./qwen.ts"
-import type { SttStartOptions } from "./types.ts"
+import { DASHSCOPE_REGIONS } from "./dashscope.ts"
+import type { ProviderSettings, SttStartOptions } from "./types.ts"
 
 const OPTIONS: SttStartOptions = { sampleRate: 16000, language: "ja", topic: "预约明天晚上", keyterms: ["ヤマダ電機"] }
 let server: FakeServer | undefined
@@ -95,6 +96,52 @@ describe("Qwen3-ASR-Flash-Realtime", () => {
     await waitFor(() => server!.connections.length === 2 && server!.connections[1].received.length >= 1)
     expect(stream.reconnects).toBe(1)
     expect(JSON.parse(server.connections[1].received[0] as string).type).toBe("session.update")
+    await stream.stop()
+  })
+})
+
+class RegionProbe extends QwenStream {
+  constructor(settings: ProviderSettings, private readonly fakeUrl?: string) {
+    super(OPTIONS, () => {}, settings)
+  }
+  protected override url(): string {
+    return this.fakeUrl ?? super.url()
+  }
+  endpoint = () => super.url()
+  reject = (status: number) => this.classifyHandshake(status, "")
+}
+
+describe("Qwen region", () => {
+  const key = { apiKey: "DASH-KEY" }
+  const modelQuery = "?model=qwen3-asr-flash-realtime"
+
+  it("uses the stored region, and DASHSCOPE_WS_URL over it", () => {
+    expect(new RegionProbe({ ...key, extra: { DASHSCOPE_REGION: "cn" } }).endpoint()).toBe(`${DASHSCOPE_REGIONS.cn.url}${modelQuery}`)
+    expect(new RegionProbe(key).endpoint()).toBe(`${DASHSCOPE_REGIONS.intl.url}${modelQuery}`)
+    expect(new RegionProbe({ ...key, url: "wss://example.test/realtime", extra: { DASHSCOPE_REGION: "cn" } }).endpoint()).toBe(`wss://example.test/realtime${modelQuery}`)
+  })
+
+  it("with no known region, a 401 on the international site switches to China mainland once", () => {
+    const probe = new RegionProbe(key)
+    expect(probe.reject(401).verdict).toBe("retry")
+    expect(probe.endpoint()).toBe(`${DASHSCOPE_REGIONS.cn.url}${modelQuery}`)
+    expect(probe.reject(401).verdict).toBe("fatal")
+  })
+
+  it("does not switch when the region is known", () => {
+    const probe = new RegionProbe({ ...key, extra: { DASHSCOPE_REGION: "intl" } })
+    expect(probe.reject(401).verdict).toBe("fatal")
+    expect(probe.endpoint()).toBe(`${DASHSCOPE_REGIONS.intl.url}${modelQuery}`)
+  })
+
+  it("remembers China mainland once the fallback connection starts a session", async () => {
+    server = await qwenServer()
+    server.rejectNext(401, '{"code":"InvalidApiKey"}')
+    const remembered: string[] = []
+    const stream = new RegionProbe({ ...key, backoffMs: [20], flushTimeoutMs: 300, rememberRegion: (region) => remembered.push(region) }, server.url)
+    stream.open()
+    await waitFor(() => remembered.length === 1)
+    expect(remembered).toEqual(["cn"])
     await stream.stop()
   })
 })

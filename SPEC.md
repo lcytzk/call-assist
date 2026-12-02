@@ -36,7 +36,7 @@
 ## 已做（第 2 批：实时日语识别、假名、中文与建议回复）
 
 - [x] 后端流式识别层（与服务商无关）：接口 `start({sampleRate:16000, language:'ja', keyterms, topic, translate}) → {push(pcm), stop()}`，事件 `partial / final / timing / translation / status / reconnect / error`。录音链路里放大后的 PCM 同时降到 16 kHz 送给选中的服务商；音频不经浏览器，key 只在这台 Mac 上。
-- [x] 三家适配器：ElevenLabs Scribe v2 Realtime、阿里 Qwen3-ASR-Flash-Realtime（新加坡）、Soniox（stt-rt-v6，翻译默认关）。断线、服务端限时（ElevenLabs 约 10 分钟、Soniox 413）自动重连并接上时间线；错误原文显示。没配置的服务商显示「未配置」，录音照常。
+- [x] 三家适配器：ElevenLabs Scribe v2 Realtime、阿里 Qwen3-ASR-Flash-Realtime（国际站和中国大陆站都支持）、Soniox（stt-rt-v6，翻译默认关）。断线、服务端限时（ElevenLabs 约 10 分钟、Soniox 413）自动重连并接上时间线；错误原文显示。没配置的服务商显示「未配置」，录音照常。
 - [x] 每次录音存 `transcript.jsonl`（时间已换算成裁剪后的音频时间，带 出字 / 定稿 / 回复 延迟、读音、中文、建议回复）；录音列表里可展开文字记录，点一行跳到那句音频。
 - [x] 「本次通话主题」（多行中文，回复的唯一事实依据）与「关键词」（逗号分隔，传给支持偏置的服务商）；每次录音的 `session.json` 记着它们。
 - [x] 假名：全部由代码算，不用模型。UniDic 形态分析（lindera）+ 数字和量词读法表（いっぽん／さんぼん／ろっぽん／はっぷん／ひとり／ついたち／よじ／しちじ／くじ／はたち／さんぜんごひゃくえん …）+ 领域词典（`apps/api/src/kana/user-dict.tsv`）+ 多音词表（`heteronyms.tsv`，≥ 60 条）。读音随上下文变的词用点状下划线标出并给出其他读法，词典没有读音的词原样显示并标「读音未知」，从不猜。
@@ -52,7 +52,7 @@
 | 方案 | 识别 | 中文与建议回复 | 要的 key |
 |---|---|---|---|
 | ElevenLabs 识别 + DeepSeek（免费起步） | ElevenLabs Scribe v2 Realtime | DeepSeek | `ELEVENLABS_API_KEY`、`DEEPSEEK_API_KEY` |
-| 阿里 Qwen 识别 + DeepSeek | 阿里 Qwen3-ASR（国际站·新加坡） | DeepSeek | `DASHSCOPE_API_KEY`、`DEEPSEEK_API_KEY` |
+| 阿里 Qwen 识别 + DeepSeek | 阿里 Qwen3-ASR（国内 / 国际站自动识别） | DeepSeek | `DASHSCOPE_API_KEY`、`DEEPSEEK_API_KEY` |
 | Soniox 识别 + DeepSeek | Soniox（可同时出中文） | DeepSeek | `SONIOX_API_KEY`、`DEEPSEEK_API_KEY` |
 | 只要建议回复 | 不识别，对方的话手动输入 | DeepSeek | `DEEPSEEK_API_KEY` |
 
@@ -60,16 +60,27 @@
 
 ## 密钥放哪里
 
-在设置页的方案里直接填 key（只写不读：页面看不到已存的值，只显示「已配置 / 未配置」），后端写进应用目录（`data/apps/call-assist/`）下的 `.env.local`（已在 `.gitignore`，样板是 `.env.local.example`）；也可以手动编辑，格式 `名字=值`，改完不用重启：
+在设置页的方案里直接填 key（只写不读：页面看不到已存的值，只显示「已配置 / 未配置」，已配置的会自动检测是否可用，见下），后端写进应用目录（`data/apps/call-assist/`）下的 `.env.local`（已在 `.gitignore`，样板是 `.env.local.example`）；也可以手动编辑，格式 `名字=值`，改完不用重启：
 
 | 名字 | 用途 |
 |---|---|
 | `ELEVENLABS_API_KEY` | ElevenLabs Scribe v2 Realtime |
-| `DASHSCOPE_API_KEY` | 阿里 Model Studio **国际站（新加坡）**的 key，不同地域的 key 不通用 |
+| `DASHSCOPE_API_KEY` | 阿里百炼（国内，北京）或 Model Studio（国际，新加坡）的 key，两个地域的 key 互不通用，由后端自动识别 |
+| `DASHSCOPE_REGION` | `intl` 或 `cn`，检测 key 时自动写入，不在设置页输入；没有时按 intl 试，401 再试 cn 并记下 |
 | `SONIOX_API_KEY` | Soniox |
 | `DEEPSEEK_API_KEY` | 回复建议（DeepSeek）；`DEEPSEEK_MODEL` 可选，默认 `deepseek-flash` |
 
-可选：`ELEVENLABS_VAD_SILENCE_SECS`、`QWEN_SILENCE_MS`、`SONIOX_MAX_ENDPOINT_DELAY_MS` 调断句；`DASHSCOPE_WS_URL`（新的 `<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com` 域名）、`ELEVENLABS_WS_URL`、`SONIOX_WS_URL`、`DEEPSEEK_URL` 改地址。Key 不进日志、不发给页面。
+### Key 检测
+
+设置页打开时和保存 key 后，对已配置的 key 自动检测，每个 key 旁显示「检测中… / 可用 · … / 失败原因」和「重新检测」。后端 `POST /api/secrets/check {name}`（不回显 key）：
+
+- 阿里：先后用 key 连国际站、国内站的实时识别端点（收到 `session.created` 即可，不发音频、立刻断开）；401 表示不是这个地域；认得的地域写进 `DASHSCOPE_REGION`，识别时用它，两边都不认显示服务商的错误码。
+- DeepSeek：`GET /user/balance`，显示余额（各币种里有钱的）；余额不足、key 无效分别说明。
+- ElevenLabs：`GET /v1/user`；`invalid_api_key` 是 key 无效，缺 `user_read` 权限（`missing_permissions`）按 key 有效处理并提示。
+- Soniox：`GET /v1/models`。
+- 网络不通显示「连不上 主机：原因」，每步超时 8 秒。主界面的一行状态用页面里最近一次检测结果，失败时显示「阿里 key：…」。
+
+可选：`ELEVENLABS_VAD_SILENCE_SECS`、`QWEN_SILENCE_MS`、`SONIOX_MAX_ENDPOINT_DELAY_MS` 调断句；`DASHSCOPE_WS_URL`（优先于地域；如新的 `<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com` 域名）、`ELEVENLABS_WS_URL`、`SONIOX_WS_URL`、`DEEPSEEK_URL` 改地址。Key 不进日志、不发给页面。
 
 ## 待验证（需要用户实测）
 

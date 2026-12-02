@@ -1,12 +1,12 @@
 import type WebSocket from "ws"
-import { WsStreamAdapter } from "./base-adapter.ts"
+import { type FailureInfo, WsStreamAdapter } from "./base-adapter.ts"
+import { DASHSCOPE_REGIONS, type DashscopeRegion, parseDashscopeRegion } from "./dashscope.ts"
 
 /**
- * Qwen3-ASR-Flash-Realtime on Alibaba Cloud Model Studio, international (Singapore) endpoint.
+ * Qwen3-ASR-Flash-Realtime on Alibaba Cloud Model Studio, international (Singapore) or China mainland (Beijing) endpoint.
  * https://www.alibabacloud.com/help/en/model-studio/qwen-asr-realtime-api (client and server events,
  * interaction flow). The API key of one region does not work in another.
  */
-export const QWEN_URL = "wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime"
 export const QWEN_MODEL = "qwen3-asr-flash-realtime"
 const MAX_CORPUS_CHARS = 4000
 
@@ -24,14 +24,27 @@ export class QwenStream extends WsStreamAdapter {
   private readonly items = new Map<string, ItemTiming>()
   private readonly finished = new Set<string>()
   private firstSeenMs = new Map<string, number>()
+  private regionKnown = parseDashscopeRegion(this.settings.extra?.DASHSCOPE_REGION)
+  private region: DashscopeRegion = this.regionKnown ?? "intl"
+  private fellBackToCn = false
 
   private eventId(): string {
     return `event_${++this.eventCounter}`
   }
 
   protected url(): string {
-    const base = this.settings.url ?? QWEN_URL
+    const base = this.settings.url ?? DASHSCOPE_REGIONS[this.region].url
     return `${base}${base.includes("?") ? "&" : "?"}model=${this.settings.model ?? QWEN_MODEL}`
+  }
+
+  /** With no known region, a rejection on the international site may only mean the key is a mainland one: try that once. */
+  protected classifyHandshake(status: number, body: string): FailureInfo {
+    if (status === 401 && !this.settings.url && !this.regionKnown && this.region === "intl") {
+      this.region = "cn"
+      this.fellBackToCn = true
+      return { message: "国际站不认这个 key，改试中国大陆站", verdict: "retry" }
+    }
+    return super.classifyHandshake(status, body)
   }
 
   protected headers(): Record<string, string> {
@@ -71,6 +84,11 @@ export class QwenStream extends WsStreamAdapter {
 
     switch (message.type) {
       case "session.updated":
+        if (this.fellBackToCn) {
+          this.fellBackToCn = false
+          this.regionKnown = "cn"
+          this.settings.rememberRegion?.("cn")
+        }
         return this.markReady()
       case "input_audio_buffer.speech_started": {
         const timing = this.itemTiming(itemId)

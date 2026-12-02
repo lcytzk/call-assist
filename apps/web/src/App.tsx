@@ -21,6 +21,7 @@ import { FIELD_CLASS } from "@/lib/field-class"
 import { applyLatencyDefaults } from "@/lib/os-model"
 import { loadPreferences, parseKeyterms, savedSource, savePreferences } from "@/lib/preferences"
 import type { ReplyProvider } from "@/lib/reply-client"
+import { useKeyChecks } from "@/lib/key-check-store"
 import { type Health, replyHealth, schemeHealth } from "@/lib/scheme-health"
 import { resolveScheme, schemeById, type SchemeId } from "@/lib/schemes"
 import { ORDINARY_CALL, PHONE_SOUND } from "@/lib/sources"
@@ -109,7 +110,8 @@ export function App() {
   const canStart = phoneReady
   const kilobytesPerSecond = capture.stats.bytesPerSec / 1000
   const selectedScheme = schemeById(scheme)
-  const health = schemeHealth(selectedScheme, replyProvider, providers.configured, snapshot)
+  const keyChecks = useKeyChecks()
+  const health = schemeHealth(selectedScheme, replyProvider, providers.configured, snapshot, keyChecks)
 
   const openSettings = () => {
     mainScrollY.current = window.scrollY
@@ -139,7 +141,8 @@ export function App() {
           configured={providers.configured}
           reply={providers.reply}
           statusError={providers.error}
-          replyHealth={replyHealth(replyProvider, providers.configured, snapshot)}
+          replyHealth={replyHealth(replyProvider, providers.configured, snapshot, keyChecks)}
+          keyChecks={keyChecks}
           onKeySaved={() => void providers.refresh()}
           onBack={() => back("/")}
         />

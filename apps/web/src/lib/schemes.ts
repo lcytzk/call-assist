@@ -7,6 +7,7 @@ export interface Scheme {
   tag?: string
   sttProvider: "elevenlabs" | "qwen" | "soniox" | ""
   sttKey?: string
+  sttName?: string
 }
 
 export const DEEPSEEK_KEY = "DEEPSEEK_API_KEY"
@@ -19,13 +20,15 @@ export const SCHEMES: Scheme[] = [
     tag: "免费起步",
     sttProvider: "elevenlabs",
     sttKey: "ELEVENLABS_API_KEY",
+    sttName: "ElevenLabs",
   },
   {
     id: "qwen",
     label: "阿里 Qwen 识别 + DeepSeek",
-    summary: "识别 阿里 Qwen3-ASR（国际站·新加坡）；中文与建议回复 DeepSeek",
+    summary: "识别 阿里 Qwen3-ASR；中文与建议回复 DeepSeek",
     sttProvider: "qwen",
     sttKey: "DASHSCOPE_API_KEY",
+    sttName: "阿里",
   },
   {
     id: "soniox",
@@ -33,6 +36,7 @@ export const SCHEMES: Scheme[] = [
     summary: "识别 Soniox（可同时出中文）；建议回复 DeepSeek",
     sttProvider: "soniox",
     sttKey: "SONIOX_API_KEY",
+    sttName: "Soniox",
   },
   {
     id: "manual",

@@ -1,18 +1,20 @@
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
-import { ExternalLink } from "lucide-react"
+import { ExternalLink, RefreshCw } from "lucide-react"
 import { useState } from "react"
 import { FIELD_CLASS } from "@/lib/field-class"
+import { type KeyCheckState, runKeyCheck } from "@/lib/key-check-store"
 import { KEY_GUIDES } from "@/lib/key-guides"
 import { saveSecret } from "@/lib/secrets-client"
 
 interface KeyRowProps {
   keyName: string
   configured: boolean | undefined
+  check: KeyCheckState | undefined
   onSaved: () => void
 }
 
-export function KeyRow({ keyName, configured, onSaved }: KeyRowProps) {
+export function KeyRow({ keyName, configured, check, onSaved }: KeyRowProps) {
   const guide = KEY_GUIDES[keyName]
   const [value, setValue] = useState("")
   const [saving, setSaving] = useState(false)
@@ -25,6 +27,7 @@ export function KeyRow({ keyName, configured, onSaved }: KeyRowProps) {
       setValue("")
       setError(undefined)
       onSaved()
+      void runKeyCheck(keyName)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
     } finally {
@@ -34,12 +37,16 @@ export function KeyRow({ keyName, configured, onSaved }: KeyRowProps) {
 
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between gap-2 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
         <span className="font-medium">{guide.label}</span>
-        {configured !== undefined && (
-          <Badge variant={configured ? "secondary" : "outline"} className={configured ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}>
-            {configured ? "已配置" : "未配置"}
-          </Badge>
+        {configured && check ? (
+          <CheckStatus check={check} onRecheck={() => void runKeyCheck(keyName)} />
+        ) : (
+          configured !== undefined && (
+            <Badge variant={configured ? "secondary" : "outline"} className={configured ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}>
+              {configured ? "已配置" : "未配置"}
+            </Badge>
+          )
         )}
       </div>
       <form
@@ -93,5 +100,19 @@ export function KeyRow({ keyName, configured, onSaved }: KeyRowProps) {
         </p>
       </details>
     </div>
+  )
+}
+
+function CheckStatus({ check, onRecheck }: { check: KeyCheckState; onRecheck: () => void }) {
+  const checking = check.status === "checking"
+  return (
+    <span role="status" className="flex min-w-0 items-center gap-1 text-xs">
+      {checking && <span className="text-muted-foreground">检测中…</span>}
+      {check.status === "ok" && <span className="text-emerald-600 dark:text-emerald-400">{check.detail}</span>}
+      {check.status === "failed" && <span className="text-destructive">{check.reason}</span>}
+      <Button type="button" variant="ghost" size="icon-xs" aria-label="重新检测" disabled={checking} onClick={onRecheck}>
+        <RefreshCw className={checking ? "animate-spin" : undefined} aria-hidden />
+      </Button>
+    </span>
   )
 }
