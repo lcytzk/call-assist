@@ -176,3 +176,7 @@ export type ServerMessage =
   | { type: "partial"; speaker?: "other" | "me"; text: string }
   | { type: "final"; entry: TranscriptEntry }
   | { type: "entry_update"; id: string; patch: Partial<TranscriptEntry> }
+  /** Utterance mode only: the user started speaking; the line is a placeholder until its `final` (same id) arrives. */
+  | { type: "utterance_pending"; id: string; startMs: number }
+  | { type: "utterance_discard"; id: string }
+  | { type: "utterance_error"; id: string; message: string }

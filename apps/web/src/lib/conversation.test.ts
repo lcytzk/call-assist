@@ -661,3 +661,132 @@ describe("Conversation waiting for the other party to pause", () => {
     expect(conversation.getSnapshot().awaitingPauseFor).toBeUndefined()
   })
 })
+
+describe("Conversation with the microphone recognised one utterance at a time", () => {
+  const pending = (id: string, startMs: number): ServerMessage => ({ type: "utterance_pending", id, startMs })
+  const spoken = (id: string, text: string, startMs: number): ServerMessage => ({
+    type: "final",
+    entry: { id, speaker: "me", source: "stt", text, startMs, endMs: startMs + 800, timing: "estimated", reading: reading(text) } as TranscriptEntry,
+  })
+  const otherAt = (id: string, text: string, startMs: number): ServerMessage => ({
+    type: "final",
+    entry: { id, speaker: "other", source: "stt", text, startMs, endMs: startMs + 1000, timing: "provider", reading: reading(text) } as TranscriptEntry,
+  })
+  const ids = (conversation: Conversation) => conversation.getSnapshot().entries.map((entry) => entry.id)
+  const quiet = { replyPauseMs: 1500 }
+
+  it("shows a placeholder for the utterance at once, and replaces it in place with the result", () => {
+    const { conversation } = setup(async () => outcome("はい。", "好。"), quiet)
+    conversation.handleServer(pending("me-u1", 3000))
+    expect(conversation.getSnapshot().entries).toMatchObject([{ id: "me-u1", speaker: "me", text: "", startMs: 3000 }])
+    expect(conversation.getSnapshot().recognizing).toEqual({ "me-u1": {} })
+
+    conversation.handleServer(spoken("me-u1", "二人です", 3000))
+    expect(conversation.getSnapshot().entries).toMatchObject([{ id: "me-u1", text: "二人です" }])
+    expect(conversation.getSnapshot().recognizing).toEqual({})
+  })
+
+  it("puts the placeholder where the speech began, even though lines with later starts have already arrived", () => {
+    const { conversation } = setup(async () => outcome("はい。", "好。"), quiet)
+    conversation.handleServer(pending("me-u1", 1000))
+    conversation.handleServer(otherAt("s2", "何名様でしょうか", 9000))
+    conversation.handleServer(pending("me-u2", 6000))
+    expect(ids(conversation)).toEqual(["me-u1", "me-u2", "s2"])
+  })
+
+  it("keeps a line of the other party that began earlier before a later placeholder, whatever order they arrive in", () => {
+    const { conversation } = setup(async () => outcome("はい。", "好。"), quiet)
+    conversation.handleServer(pending("me-u1", 3000))
+    conversation.handleServer(otherAt("s1", "いらっしゃいませ", 0))
+    expect(ids(conversation)).toEqual(["s1", "me-u1"])
+    conversation.handleServer(spoken("me-u1", "こんにちは", 3000))
+    expect(ids(conversation)).toEqual(["s1", "me-u1"])
+  })
+
+  it("keeps the slot when a result arrives after later utterances were announced", () => {
+    const { conversation } = setup(async () => outcome("はい。", "好。"), quiet)
+    conversation.handleServer(pending("me-u1", 1000))
+    conversation.handleServer(pending("me-u2", 5000))
+    conversation.handleServer(spoken("me-u2", "二つ目", 5000))
+    conversation.handleServer(spoken("me-u1", "一つ目", 1000))
+    expect(conversation.getSnapshot().entries.map((entry) => entry.text)).toEqual(["一つ目", "二つ目"])
+  })
+
+  it("removes the placeholder when nothing was recognised", () => {
+    const { conversation } = setup(async () => outcome("はい。", "好。"), quiet)
+    conversation.handleServer(pending("me-u1", 1000))
+    conversation.handleServer({ type: "utterance_discard", id: "me-u1" })
+    expect(conversation.getSnapshot().entries).toEqual([])
+    expect(conversation.getSnapshot().recognizing).toEqual({})
+  })
+
+  it("keeps the placeholder with the error when recognition failed", () => {
+    const { conversation } = setup(async () => outcome("はい。", "好。"), quiet)
+    conversation.handleServer(pending("me-u1", 1000))
+    conversation.handleServer({ type: "utterance_error", id: "me-u1", message: "Soniox 请求超时" })
+    expect(ids(conversation)).toEqual(["me-u1"])
+    expect(conversation.getSnapshot().recognizing).toEqual({ "me-u1": { error: "Soniox 请求超时" } })
+  })
+
+  it("ignores a discard or an error for a line that is not waiting", () => {
+    const { conversation, final } = setup(async () => outcome("はい。", "好。"), quiet)
+    conversation.handleServer(final("s1", "もしもし"))
+    conversation.handleServer({ type: "utterance_discard", id: "s1" })
+    conversation.handleServer({ type: "utterance_error", id: "s1", message: "x" })
+    expect(ids(conversation)).toEqual(["s1"])
+  })
+
+  it("cancels the reply being waited for as soon as the user starts speaking, and still translates that line", async () => {
+    const modes: ReplyMode[] = []
+    const { conversation, final, timers } = setup(async (_input, mode) => (modes.push(mode), translated("请问几位？")), quiet)
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    expect(timers.size).toBe(1)
+    conversation.handleServer(pending("me-u1", 4000))
+    expect(timers.size).toBe(0)
+    expect(conversation.getSnapshot().awaitingPauseFor).toBeUndefined()
+    await settle()
+    expect(modes).toEqual(["translate"])
+  })
+
+  it("does not cancel a wait started after the utterance began when its result comes in late", () => {
+    const { conversation, final, timers } = setup(async () => outcome("はい。", "好。"), quiet)
+    conversation.handleServer(pending("me-u1", 100))
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    expect(timers.size).toBe(1)
+    conversation.handleServer(spoken("me-u1", "はい", 100))
+    expect(timers.size).toBe(1)
+  })
+
+  it("leaves a line that is still being recognised out of the history sent to the model", async () => {
+    const calls: ReplyInput[] = []
+    const { conversation, final } = setup(async (input) => (calls.push(input), outcome("はい。", "好。")))
+    conversation.handleServer(pending("me-u1", 0))
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    await settle()
+    expect(calls[0].turns).toEqual([])
+  })
+
+  it("counts a recognised utterance as the user having spoken, so the reply suggested before it is stale", () => {
+    const { conversation, final } = setup(async () => outcome("はい。", "好。"))
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    conversation.handleServer(pending("me-u1", 5000))
+    conversation.handleServer(spoken("me-u1", "二人です", 5000))
+    const snapshot = conversation.getSnapshot()
+    expect(isReplyStale(snapshot, snapshot.entries[0])).toBe(true)
+  })
+
+  it("keeps arrival order without any utterance mode, whatever the start times say", () => {
+    const { conversation } = setup(async () => outcome("はい。", "好。"))
+    conversation.handleServer(otherAt("s1", "二つ目", 9000))
+    conversation.handleServer(otherAt("s2", "一つ目", 1000))
+    expect(ids(conversation)).toEqual(["s1", "s2"])
+  })
+
+  it("forgets the placeholders on reset", () => {
+    const { conversation } = setup(async () => outcome("はい。", "好。"))
+    conversation.handleServer(pending("me-u1", 1000))
+    conversation.reset()
+    expect(conversation.getSnapshot().recognizing).toEqual({})
+    expect(conversation.getSnapshot().entries).toEqual([])
+  })
+})

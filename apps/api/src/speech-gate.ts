@@ -22,6 +22,8 @@ export const OTHER_GATE: SpeechGateOptions = { preRollMs: 700, hangoverMs: 1500 
 export interface GateRun {
   pcm: Int16Array
   startSample: number
+  /** Where the speech itself began, set on the first run after the gate opened; `startSample` is earlier by the pre-roll. */
+  speechStartSample?: number
 }
 
 interface Frame {
@@ -37,6 +39,7 @@ export class SpeechGate {
   private leftover = new Int16Array(0)
   private consumedSamples = 0
   private open = false
+  private speechStartSample?: number
 
   constructor(options: SpeechGateOptions = MIC_GATE) {
     this.preRollFrames = Math.ceil(options.preRollMs / 1000 / FRAME_SECONDS) + ONSET_FRAMES
@@ -54,9 +57,11 @@ export class SpeechGate {
 
     const runs: GateRun[] = []
     let current: Frame[] = []
+    let openedRun = false
     const endRun = () => {
-      if (current.length) runs.push(toRun(current))
+      if (current.length) runs.push(openedRun ? { ...toRun(current), speechStartSample: this.speechStartSample } : toRun(current))
       current = []
+      openedRun = false
     }
     for (let i = 0; i < frameCount; i++) {
       const frame: Frame = { startSample: this.consumedSamples, samples: input.slice(i * FRAME_SAMPLES, (i + 1) * FRAME_SAMPLES) }
@@ -67,6 +72,8 @@ export class SpeechGate {
           this.open = true
           current = this.ring
           this.ring = []
+          this.speechStartSample = Math.max(current[0]?.startSample ?? frame.startSample, frame.startSample - (ONSET_FRAMES - 1) * FRAME_SAMPLES)
+          openedRun = true
         }
         current.push(frame)
       } else {

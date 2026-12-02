@@ -24,6 +24,8 @@ export interface BeginConfig {
   /** Hold silence back from each recogniser (saves its cost); both off unless chosen. */
   micGate?: boolean
   otherGate?: boolean
+  /** Recognise the microphone one utterance at a time instead of streaming it; streamed unless this says so. */
+  micMode?: "utterance"
 }
 
 export interface LinkCallbacks {
@@ -37,7 +39,7 @@ export interface LinkCallbacks {
   /** The socket failed without a word from the server; retrying may help. */
   onTransportError(): void
   onRecorded(session: SessionSummary): void
-  /** Transcript messages: partial, final, entry_update, stt_status, stt_error. */
+  /** Transcript messages: partial, final, entry_update, stt_status, stt_error, utterance_*. */
   onTranscript(message: ServerMessage): void
   /** Fired once however the link ends; `final` is false when retrying may help (it was not closed by us or by a server-reported error). */
   onClosed(final: boolean): void
@@ -108,6 +110,9 @@ export function openLink(options: LinkOptions, callbacks: LinkCallbacks): LinkHa
       case "entry_update":
       case "stt_status":
       case "stt_error":
+      case "utterance_pending":
+      case "utterance_discard":
+      case "utterance_error":
         callbacks.onTranscript(message)
         break
       case "error":

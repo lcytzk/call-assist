@@ -26,6 +26,8 @@ export interface ConversationSnapshot {
   stt: SttStatus
   /** The user's own microphone recogniser. */
   sttMe: SttStatus
+  /** The user's lines (utterance mode) that were heard but not recognised yet; the entry in `entries` is a placeholder with no text. */
+  recognizing: Readonly<Record<string, { error?: string }>>
   /** Entry id -> when its model call began. */
   pending: Readonly<Record<string, number>>
   /** Entry id -> what that call is for: a suggested reply, or only the Chinese. */
@@ -69,6 +71,9 @@ export class Conversation {
   private partialMe = ""
   private stt: SttStatus = EMPTY_STT
   private sttMe: SttStatus = EMPTY_STT
+  private recognizing: Record<string, { error?: string }> = {}
+  /** Utterance results arrive late, so once one has been heard the lines are kept in the order they were spoken. */
+  private orderedByStart = false
   private pending: Record<string, number> = {}
   private modes: Record<string, ReplyMode> = {}
   private translating: Record<string, boolean> = {}
@@ -108,6 +113,7 @@ export class Conversation {
       partialMe: this.partialMe,
       stt: this.stt,
       sttMe: this.sttMe,
+      recognizing: { ...this.recognizing },
       pending: { ...this.pending },
       pendingMode: { ...this.modes },
       translating: { ...this.translating },
@@ -124,6 +130,8 @@ export class Conversation {
     this.entries = []
     this.partial = ""
     this.partialMe = ""
+    this.recognizing = {}
+    this.orderedByStart = false
     this.pending = {}
     this.modes = {}
     this.translating = {}
@@ -148,14 +156,36 @@ export class Conversation {
         const mine = message.entry.speaker === "me"
         if (mine) {
           this.partialMe = ""
-          this.cancelPause()
+          // an utterance's own start already cancelled the wait; its late result must not cancel one for lines spoken since
+          if (!this.recognizing[message.entry.id]) this.cancelPause()
         } else this.partial = ""
-        if (!this.entries.some((entry) => entry.id === message.entry.id)) {
-          this.entries.push(message.entry)
+        const known = this.entries.findIndex((entry) => entry.id === message.entry.id)
+        if (known >= 0 && this.recognizing[message.entry.id]) {
+          this.entries[known] = message.entry
+          delete this.recognizing[message.entry.id]
+        } else if (known < 0) {
+          this.place(message.entry)
           if (!mine) this.requestAutomatically(message.entry.id)
         }
         break
       }
+      case "utterance_pending": {
+        this.cancelPause()
+        if (this.entries.some((entry) => entry.id === message.id)) break
+        this.orderedByStart = true
+        this.place({ id: message.id, speaker: "me", source: "stt", text: "", startMs: message.startMs, endMs: message.startMs, timing: "estimated" })
+        this.recognizing[message.id] = {}
+        break
+      }
+      case "utterance_discard":
+        if (!this.recognizing[message.id]) return
+        delete this.recognizing[message.id]
+        this.entries = this.entries.filter((entry) => entry.id !== message.id)
+        break
+      case "utterance_error":
+        if (!this.recognizing[message.id]) return
+        this.recognizing[message.id] = { error: message.message }
+        break
       case "entry_update":
         this.entries = this.entries.map((entry) => (entry.id === message.id ? { ...entry, ...message.patch } : entry))
         break
@@ -182,6 +212,13 @@ export class Conversation {
         return
     }
     this.publish()
+  }
+
+  private place(entry: TranscriptEntry): void {
+    if (!this.orderedByStart) return void this.entries.push(entry)
+    let at = this.entries.length
+    while (at > 0 && this.entries[at - 1].timing !== "manual" && this.entries[at - 1].startMs > entry.startMs) at--
+    this.entries.splice(at, 0, entry)
   }
 
   /** The other party's line typed by hand: it goes through the same path as one from speech recognition. */
@@ -338,6 +375,7 @@ export class Conversation {
     const earlier = mode === "reply" ? this.earlierTexts(id) : undefined
     const turns: ReplyTurn[] = this.entries
       .slice(0, index)
+      .filter((earlier) => !this.recognizing[earlier.id])
       .map((earlier) => ({
         speaker: earlier.speaker,
         text: earlier.text,

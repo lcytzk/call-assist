@@ -48,6 +48,16 @@ describe("SpeechGate", () => {
     expect(gate.sending).toBe(false)
   })
 
+  it("marks where the speech began on the first run only, after the pre-roll", () => {
+    const gate = new SpeechGate(MIC_GATE)
+    feed(gate, silence(3000))
+    const runs = feed(gate, new Int16Array([...tone(1000), ...silence(2000)]))
+    expect(runs[0].speechStartSample! / 16).toBeGreaterThan(2950)
+    expect(runs[0].speechStartSample! / 16).toBeLessThan(3080)
+    expect(runs[0].speechStartSample).toBeGreaterThan(runs[0].startSample)
+    expect(runs.slice(1).every((run) => run.speechStartSample === undefined)).toBe(true)
+  })
+
   it("keeps one utterance contiguous, and a second one after a pause starts a new run", () => {
     const gate = new SpeechGate()
     feed(gate, silence(2000))

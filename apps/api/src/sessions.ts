@@ -8,7 +8,9 @@ import type { SecretReader } from "./secrets.ts"
 import { SCRCPY_AUDIO_SOURCES } from "./scrcpy.ts"
 import { MIC_GATE, OTHER_GATE } from "./speech-gate.ts"
 import { type GateSummary, SttSession, type SttSessionConfig } from "./stt-session.ts"
+import { supportsUtterance } from "./stt/batch/index.ts"
 import { isProviderId, type ProviderId } from "./stt/types.ts"
+import { UtteranceSession, type UtteranceSessionDependencies } from "./utterance-session.ts"
 import type { SessionRecorder, SessionStore } from "./session-store.ts"
 import { ToneCapture } from "./test-tone.ts"
 import { locateAdb, locateScrcpy } from "./tools.ts"
@@ -41,6 +43,19 @@ export interface LinkDependencies {
   secrets: SecretReader
   /** Replaces the real providers in tests. */
   startProvider?: SttSessionDependenciesStart
+  utteranceCall?: UtteranceSessionDependencies["call"]
+}
+
+/** What the page's microphone recogniser must do, whether it streams or recognises one utterance at a time. */
+interface MicRecognizer {
+  readonly config: { provider?: ProviderId }
+  readonly entries: TranscriptEntry[]
+  readonly gateSummary?: GateSummary
+  start(): void
+  push(samples: Int16Array): void
+  stop(): Promise<TranscriptEntry[]>
+  abort(): void
+  upsert(patch: Partial<TranscriptEntry> & { id: string }): void
 }
 
 type SttSessionDependenciesStart = NonNullable<ConstructorParameters<typeof SttSession>[1]["start"]>
@@ -56,6 +71,8 @@ export interface BeginConfig {
   micGate?: boolean
   /** Same for the other party's channel. */
   otherGate?: boolean
+  /** How the microphone is recognised: streamed (the default) or one utterance at a time with the provider's batch API. */
+  micMode?: "realtime" | "utterance"
 }
 
 export function parseBeginConfig(text: string): BeginConfig {
@@ -92,7 +109,7 @@ export class CaptureLink {
   private readonly speech = new SpeechTracker(FRAME_SECONDS * 1000)
   private recorder?: SessionRecorder
   private stt?: SttSession
-  private micStt?: SttSession
+  private micStt?: MicRecognizer
   private firstStreamingAt?: number
   private totalBytes = 0
   private bytesThisSecond = 0
@@ -186,7 +203,19 @@ export class CaptureLink {
       start: this.dependencies.startProvider,
     })
     this.stt.start()
-    if (config.mic && stt.provider) {
+    if (config.mic && stt.provider && config.micMode === "utterance" && supportsUtterance(stt.provider)) {
+      this.micStt = new UtteranceSession(
+        { provider: stt.provider, topic: stt.topic, keyterms: stt.keyterms, translate: stt.translate },
+        {
+          secrets: this.dependencies.secrets,
+          send: (message) => {
+            if (!this.ended) this.sink.sendJson(message)
+          },
+          call: this.dependencies.utteranceCall,
+        },
+      )
+      this.micStt.start()
+    } else if (config.mic && stt.provider) {
       this.micStt = new SttSession(
         { ...stt, speaker: "me", sampleRate: 16000, idPrefix: "me", gate: config.micGate === true ? MIC_GATE : undefined },
         {

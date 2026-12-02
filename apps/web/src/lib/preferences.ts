@@ -26,6 +26,8 @@ export interface Preferences {
   /** Hold silence back from the recogniser to save its cost; both off unless chosen. */
   micGate?: boolean
   otherGate?: boolean
+  /** How the microphone is recognised: streamed (default) or one utterance at a time. */
+  micMode?: "realtime" | "utterance"
   /** How long the other party must be quiet before a reply is suggested. */
   replyPauseMs?: number
 }

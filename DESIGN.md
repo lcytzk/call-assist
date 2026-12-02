@@ -24,6 +24,15 @@
 
 识别按推流时长计费，两路各有一个开关（设置里「对方：没说话时不上传」「我的麦克风 → 没说话时不上传」，`BeginConfig.micGate` / `otherGate`，都是 `true` 才开；关着时行为和以前完全一样，整路推流）。开了之后 `SttSession` 在 16 kHz 之后、推给识别服务之前过一道 `SpeechGate`（`speech-gate.ts`，自包含，只依赖 `measureFrame` 和 `VoiceActivityDetector`）：20 ms 一帧，噪声底自适应的能量检测，连续约 60 ms 超过阈值才开；开时先补发开口前的预滚（我 500 ms / 对方 700 ms），说完后再多发一段拖尾（我 1200 ms / 对方 1500 ms，必须比识别服务自己的句尾静音 0.5–0.8 s 长，否则它收不到句尾），然后停发。录音（audio.wav）和电平表不受影响，只是不把静音送给识别。静音期间 `SttSession` 每 5 s 调 `SttStream.keepAlive()`：Soniox 发 `{"type":"keepalive"}`；ElevenLabs（官方：15 s 没有任何客户端消息就关连接，不可调）、Qwen3-ASR 和 Qwen LiveTranslate（文档没写空闲超时）发 100 ms 数字静音，这 100 ms 计入已上传时长。识别服务给的时间只算上传出去的音频，`SttSession` 用一张（流时间, 真实时间）分段表把条目的 `startMs/endMs` 映射回通话的真实时间线，所以两路条目的先后顺序不受影响。通话结束时各发一条日志：「对方的声音 / 我的声音：收到 N 秒，上传识别 M 秒（省 X%）」。注意 Soniox 文档写明按「整条流的时长」计费，所以对它只关音频并不省钱，要省得断开连接再重连（未做）。
 
+### 麦克风逐句识别（非实时，默认关）
+
+设置「我的麦克风 → 识别方式」：「实时」（默认，上面的 `SttSession`）或「逐句（非实时）」（`BeginConfig.micMode: "utterance"`，偏好 `micMode`；识别服务没有批量接口时选项禁用并显示「该识别服务不支持逐句」，调用退回实时）。默认配置下麦克风一路仍是实时 `SttSession`，有测试守着。逐句模式只替换麦克风这一路（`utterance-session.ts`），对方一路不变：
+
+- **切句**（`utterance-segmenter.ts`）：16 kHz PCM 过 `SpeechGate`（`UTTERANCE_GATE`：预滚 500 ms、拖尾 700 ms，`MIC_GATE` 不动；`GateRun.speechStartSample` 标出真正开口的位置），一次停顿或满 30 s（强制切）切出一句。
+- **消息**：开口时发 `utterance_pending {id: "me-u<N>", startMs}`（`startMs` 是开口位置，麦克风收到的样本数换算，和实时一样）；一句结束后把它包成 WAV 调批量接口，结果发普通的 `final`（同 id，`startMs/endMs` 取自切句，`timing:"estimated"`，`finalMs` = 句尾检测到结果的时间），空文本发 `utterance_discard {id}`，失败发 `utterance_error {id, message}` + 一行日志。key 或账户错误（401/402/403）只报一次 `stt_status error`，之后不再送音频。同时最多 2 个请求在途，结果按 id 应用，停止录音时最多等 15 s 还没回来的。
+- **批量接口**（`stt/batch/<provider>.ts`，统一 `transcribeUtterance(wav, opts) => {text, translation?}`，fetch 可注入）：ElevenLabs `POST https://api.elevenlabs.io/v1/speech-to-text`（`xi-api-key`，multipart `file`、`model_id=scribe_v2`、`language_code=ja`、`tag_audio_events=false`、重复的 `keyterms`，文档 <https://elevenlabs.io/docs/api-reference/speech-to-text/convert>）；阿里（`qwen` 与 `qwen-livetranslate` 共用）`qwen3-asr-flash` 走 OpenAI 兼容 `POST <base>/chat/completions`，`input_audio` 是 `data:audio/wav;base64,…`，`asr_options:{language:"ja"}`，主题与关键词放 system 消息（被 400 拒绝就去掉重发一次），base 取旧域名 `dashscope-intl.aliyuncs.com` / `dashscope.aliyuncs.com` 的 `/compatible-mode/v1`，地域沿用 `DASHSCOPE_REGION`（未知时国际站 401 改试大陆站并记下），文档现在推荐的工作空间域名用 `DASHSCOPE_HTTP_URL` 设置（<https://www.alibabacloud.com/help/en/model-studio/qwen-asr-api-reference>）；Soniox 异步接口 `https://api.soniox.com/v1`：`POST /files` → `POST /transcriptions`（`stt-async-v6`、`language_hints`、`context`，需要翻译时 `translation`）→ 每 400 ms 轮询到 `completed`（最多 60 s）→ `GET …/transcript` → 删转写和文件（<https://docs.soniox.com/stt/async/async-transcription>）。只有 Soniox 在开了翻译时顺带返回中文；其他不返回，也不额外调用模型。
+- **页面**（`lib/conversation.ts`）：`utterance_pending` 先取消等待中的建议回复（和自己的 partial 一样），并在 `entries` 里按 `startMs` 插一个无文字的占位（`snapshot.recognizing[id]`，右侧蓝色虚线气泡「识别中…」+ 动点，失败时换成「识别失败：…」），`final` 同 id 原位替换；一旦出现过逐句占位，之后的识别结果都按 `startMs` 插入（遇到手动输入的行停止回溯），所以结果晚到也排在开口先后的位置；没出现过逐句时仍按到达顺序，和以前一样。占位不进发给模型的历史。录音里的转写本来就按 `startMs` 排序。
+
 ## 来源
 
 用户只看到一个：「手机声音」。其余是后端能力，不进主界面。

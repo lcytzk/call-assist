@@ -12,6 +12,8 @@ export interface Recognizer {
   translateOption?: boolean
   /** The provider always returns the Chinese itself. */
   alwaysTranslates?: boolean
+  /** The provider has a non-realtime API for the one-utterance-at-a-time microphone mode. */
+  utterance: boolean
   /** Which model of a shared key this is, as the key check names it. */
   modelId?: string
 }
@@ -28,6 +30,7 @@ export const RECOGNIZERS: Recognizer[] = [
     keyName: "DASHSCOPE_API_KEY",
     shortName: "阿里同传",
     alwaysTranslates: true,
+    utterance: true,
     modelId: "qwen-livetranslate",
   },
   {
@@ -37,6 +40,7 @@ export const RECOGNIZERS: Recognizer[] = [
     tag: "免费起步",
     keyName: "ELEVENLABS_API_KEY",
     shortName: "ElevenLabs",
+    utterance: true,
   },
   {
     id: "qwen",
@@ -44,6 +48,7 @@ export const RECOGNIZERS: Recognizer[] = [
     summary: "Qwen3-ASR，国内外都能用",
     keyName: "DASHSCOPE_API_KEY",
     shortName: "阿里 Qwen",
+    utterance: true,
     modelId: "qwen",
   },
   {
@@ -52,9 +57,17 @@ export const RECOGNIZERS: Recognizer[] = [
     summary: "可同时出中文",
     keyName: "SONIOX_API_KEY",
     shortName: "Soniox",
+    utterance: true,
     translateOption: true,
   },
 ]
+
+export const UTTERANCE_UNSUPPORTED = "该识别服务不支持逐句"
+
+/** The microphone mode that is actually used: utterance mode needs a provider that has a batch API, and falls back to realtime without one. */
+export function effectiveMicMode(wanted: "realtime" | "utterance" | undefined, recognizer: Recognizer): "realtime" | "utterance" {
+  return wanted === "utterance" && recognizer.utterance ? "utterance" : "realtime"
+}
 
 export function recognizerById(id: RecognizerId): Recognizer {
   return RECOGNIZERS.find((recognizer) => recognizer.id === id) ?? RECOGNIZERS[0]

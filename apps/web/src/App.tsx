@@ -25,7 +25,7 @@ import type { ReplyProvider } from "@/lib/reply-client"
 import { useKeyChecks } from "@/lib/key-check-store"
 import { type Health, recognitionHealth, replyHealth } from "@/lib/health"
 import { MODEL_USE_LABEL, modelUse } from "@/lib/model-use"
-import { defaultRecognizer, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer, suppliesChinese } from "@/lib/recognizers"
+import { defaultRecognizer, effectiveMicMode, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer, suppliesChinese } from "@/lib/recognizers"
 import { replyProviderLabel } from "@/lib/reply-providers"
 import { ORDINARY_CALL, PHONE_SOUND } from "@/lib/sources"
 
@@ -63,9 +63,11 @@ export function App() {
   const [micDeviceId, setMicDeviceId] = useState(() => loadPreferences().micDeviceId)
   const [micGate, setMicGate] = useState(() => loadPreferences().micGate ?? false)
   const [otherGate, setOtherGate] = useState(() => loadPreferences().otherGate ?? false)
+  const [micMode, setMicMode] = useState<"realtime" | "utterance">(() => (loadPreferences().micMode === "utterance" ? "utterance" : "realtime"))
   const providers = useProviders()
   const recognizer = recognizerById(recognizerChoice ?? defaultRecognizer(providers.configured))
   const providerTranslates = recognize && suppliesChinese(recognizer, translate)
+  const usedMicMode = effectiveMicMode(micMode, recognizer)
   const micActive = micEnabled && recognize
   const micSettings = useMemo(() => ({ enabled: micActive, deviceId: micDeviceId }), [micActive, micDeviceId])
   const currentModelUse = modelUse({ suggestReply, translateByModel, providerTranslates })
@@ -94,8 +96,9 @@ export function App() {
       mic: micActive,
       micGate,
       otherGate,
+      micMode: usedMicMode === "utterance" ? ("utterance" as const) : undefined,
     }),
-    [keyterms, recognize, recognizer.id, providerTranslates, micActive, micGate, otherGate],
+    [keyterms, recognize, recognizer.id, providerTranslates, micActive, micGate, otherGate, usedMicMode],
   )
   const { refresh: refreshSessions } = sessions
   const onRecorded = useCallback(() => void refreshSessions(), [refreshSessions])
@@ -125,8 +128,9 @@ export function App() {
       micDeviceId,
       micGate,
       otherGate,
+      micMode,
     })
-  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, keytermsText, replyProvider, deepseekModel, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate])
+  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, keytermsText, replyProvider, deepseekModel, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -187,6 +191,8 @@ export function App() {
           onMicEnabledChange={setMicEnabled}
           micGate={micGate}
           onMicGateChange={setMicGate}
+          micMode={micMode}
+          onMicModeChange={setMicMode}
           otherGate={otherGate}
           onOtherGateChange={setOtherGate}
           micDeviceId={micDeviceId}

@@ -129,6 +129,24 @@ function IntentEntry({ entry }: { entry: TranscriptEntry }) {
   )
 }
 
+function RecognizingEntry({ entry, error }: { entry: TranscriptEntry; error?: string }) {
+  return (
+    <li className="flex justify-end py-1.5" aria-live="polite">
+      <div className={cn(BUBBLE, "rounded-tr-sm border-dashed border-sky-500/40 bg-sky-500/5")}>
+        <BubbleHeader entry={entry} name="我" tone={SPEAKER_STYLE.me.label} />
+        {error ? (
+          <p className="text-xs break-words text-destructive">识别失败：{error}</p>
+        ) : (
+          <p className="text-sm text-muted-foreground italic">
+            识别中…
+            <Dots />
+          </p>
+        )}
+      </div>
+    </li>
+  )
+}
+
 function MineEntry({ entry }: { entry: TranscriptEntry }) {
   return entry.source === "stt" ? <SpokenEntry entry={entry} /> : <IntentEntry entry={entry} />
 }
@@ -403,7 +421,9 @@ export function ConversationPanel({ snapshot, conversation, suggestReply, manual
             </li>
           ) : (
             snapshot.entries.map((entry) =>
-              entry.speaker === "me" ? (
+              snapshot.recognizing[entry.id] ? (
+                <RecognizingEntry key={entry.id} entry={entry} error={snapshot.recognizing[entry.id].error} />
+              ) : entry.speaker === "me" ? (
                 <MineEntry key={entry.id} entry={entry} />
               ) : (
                 <OtherEntry

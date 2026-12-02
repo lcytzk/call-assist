@@ -14,7 +14,7 @@ import type { Health } from "@/lib/health"
 import { cn } from "@workspace/ui/lib/utils"
 import { modelUse } from "@/lib/model-use"
 import { REPLY_PAUSE_OPTIONS_MS } from "@/lib/preferences"
-import { RECOGNIZERS, type RecognizerId, recognizerById } from "@/lib/recognizers"
+import { effectiveMicMode, RECOGNIZERS, type RecognizerId, recognizerById, UTTERANCE_UNSUPPORTED } from "@/lib/recognizers"
 import { DEEPSEEK_KEY, REPLY_PROVIDERS } from "@/lib/reply-providers"
 
 export interface SettingsPageProps {
@@ -39,6 +39,8 @@ export interface SettingsPageProps {
   onMicEnabledChange: (enabled: boolean) => void
   micGate: boolean
   onMicGateChange: (enabled: boolean) => void
+  micMode: "realtime" | "utterance"
+  onMicModeChange: (mode: "realtime" | "utterance") => void
   otherGate: boolean
   onOtherGateChange: (enabled: boolean) => void
   micDeviceId: string | undefined
@@ -117,6 +119,8 @@ function OptionCards<Id extends string>({
 
 export function SettingsPage(props: SettingsPageProps) {
   const recognizer = recognizerById(props.recognizer)
+  const utteranceUnsupported = !recognizer.utterance
+  const micMode = effectiveMicMode(props.micMode, recognizer)
   const replyIsDeepseek = props.replyProvider === "deepseek"
   const use = modelUse(props)
   const recognizerKeys = [...new Set(RECOGNIZERS.map((option) => option.keyName))]
@@ -245,6 +249,27 @@ export function SettingsPage(props: SettingsPageProps) {
           <Switch checked={props.micEnabled} disabled={props.recording} onCheckedChange={props.onMicEnabledChange} />
         </label>
         {props.micEnabled && (
+          <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
+            <span>
+              识别方式
+              <span className="ml-1.5 text-xs text-muted-foreground">
+                {utteranceUnsupported ? UTTERANCE_UNSUPPORTED : micMode === "utterance" ? "说完一句再识别，结果晚一点出现，按说话先后排好" : "边说边出字"}
+              </span>
+            </span>
+            <select
+              value={micMode}
+              disabled={props.recording}
+              onChange={(event) => props.onMicModeChange(event.target.value as "realtime" | "utterance")}
+              className={cn(FIELD_CLASS, "w-auto")}
+            >
+              <option value="realtime">实时</option>
+              <option value="utterance" disabled={utteranceUnsupported}>
+                逐句（非实时）
+              </option>
+            </select>
+          </label>
+        )}
+        {props.micEnabled && micMode === "realtime" && (
           <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
             <span>
               没说话时不上传

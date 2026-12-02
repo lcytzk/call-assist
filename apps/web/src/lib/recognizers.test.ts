@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { defaultRecognizer, recognizerById, RECOGNIZERS, resolveRecognize, resolveRecognizer, suppliesChinese } from "./recognizers"
+import { defaultRecognizer, effectiveMicMode, recognizerById, RECOGNIZERS, resolveRecognize, resolveRecognizer, suppliesChinese } from "./recognizers"
 
 describe("migrating the saved scheme", () => {
   it("keeps the recogniser of an old scheme and recognition on", () => {
@@ -33,5 +33,19 @@ describe("which recognisers supply the Chinese", () => {
     expect(suppliesChinese(recognizerById("soniox"), false)).toBe(false)
     expect(suppliesChinese(recognizerById("soniox"), true)).toBe(true)
     expect(suppliesChinese(recognizerById("qwen"), true)).toBe(false)
+  })
+})
+
+describe("effectiveMicMode", () => {
+  it("is realtime unless utterance mode was chosen", () => {
+    for (const recognizer of RECOGNIZERS) {
+      expect(effectiveMicMode(undefined, recognizer)).toBe("realtime")
+      expect(effectiveMicMode("realtime", recognizer)).toBe("realtime")
+      expect(effectiveMicMode("utterance", recognizer)).toBe("utterance")
+    }
+  })
+
+  it("falls back to realtime for a recogniser without a batch API", () => {
+    expect(effectiveMicMode("utterance", { ...recognizerById("soniox"), utterance: false })).toBe("realtime")
   })
 })
