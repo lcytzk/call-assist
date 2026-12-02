@@ -45,9 +45,22 @@
 - [x] 「我想说…」：通话中随时用中文敲几个关键词（晚10分／包间?／2人 7点），模型结合主题和最近几轮补全成完整意思（`intent_zh`，「理解为：…」显示在回复上方）并给出日语；「说明」模式是给之后回复加的一条要求。按 `/` 聚焦。
 - [x] 基准：`pnpm --filter api bench -- <wav…>` 三家同台比出字 / 定稿延迟、CER（含假名 CER）、重连与错误；`pnpm --filter api reply-bench` 比回复模型的 p50 / p95。
 
+## 设置页与方案
+
+设置是独立的一页（`/settings`，主界面右上角齿轮进入，浏览器「后退」可回）。顶部选一个**方案**，下面只显示当前方案要配的东西（key、怎么申请、Soniox 的同时翻译），再下面是「通用」（回复用的模型 DeepSeek / Claude（OS）、回复难度）和「实验：普通电话」。录音中不能换方案。主界面只留一行「方案：… · 可用 / 未配置 XXX / 错误」和「去设置」。
+
+| 方案 | 识别 | 中文与建议回复 | 要的 key |
+|---|---|---|---|
+| ElevenLabs 识别 + DeepSeek（免费起步） | ElevenLabs Scribe v2 Realtime | DeepSeek | `ELEVENLABS_API_KEY`、`DEEPSEEK_API_KEY` |
+| 阿里 Qwen 识别 + DeepSeek | 阿里 Qwen3-ASR（国际站·新加坡） | DeepSeek | `DASHSCOPE_API_KEY`、`DEEPSEEK_API_KEY` |
+| Soniox 识别 + DeepSeek | Soniox（可同时出中文） | DeepSeek | `SONIOX_API_KEY`、`DEEPSEEK_API_KEY` |
+| 只要建议回复 | 不识别，对方的话手动输入 | DeepSeek | `DEEPSEEK_API_KEY` |
+
+回复用的模型选 Claude（OS）时不需要 DeepSeek key。方案记在浏览器本地（`scheme`），没有时按旧的识别服务选择迁移。
+
 ## 密钥放哪里
 
-应用目录（`data/apps/call-assist/`）下的 `.env.local`（已在 `.gitignore`，样板是 `.env.local.example`），格式 `名字=值`，改完不用重启：
+在设置页的方案里直接填 key（只写不读：页面看不到已存的值，只显示「已配置 / 未配置」），后端写进应用目录（`data/apps/call-assist/`）下的 `.env.local`（已在 `.gitignore`，样板是 `.env.local.example`）；也可以手动编辑，格式 `名字=值`，改完不用重启：
 
 | 名字 | 用途 |
 |---|---|

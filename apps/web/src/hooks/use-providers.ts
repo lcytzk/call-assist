@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { DEEPSEEK_KEY } from "@/lib/schemes"
+
 export interface ProviderStatus {
   id: string
   label: string
@@ -32,5 +34,16 @@ export function useProviders() {
     return () => clearTimeout(first)
   }, [refresh])
 
-  return { stt, reply, error, refresh }
+  const configured = useMemo(
+    () =>
+      reply
+        ? {
+            ...Object.fromEntries(stt.map((provider) => [provider.keyName, provider.configured])),
+            [DEEPSEEK_KEY]: reply.deepseek.configured,
+          }
+        : undefined,
+    [stt, reply],
+  )
+
+  return { stt, reply, configured, error, refresh }
 }

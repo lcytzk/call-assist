@@ -85,7 +85,7 @@
 
 ## 前端
 
-`apps/web`：App（页面）、`hooks/use-capture`（链路、预热状态与各消费者）、`hooks/use-devices`（SSE + 轮询）、`hooks/use-sessions`、`lib/capture-client`（WebSocket 链路与监听播放）、`components/status-panel`（大状态与说话指示）、`components/sessions-list`、`public/pcm-worklet.js`（监听播放）。主界面没有来源选择：手机状态、一个大的开始 / 停止、状态、电平、自动放大与监听开关、录音列表；设置里折叠着实验选项。
+`apps/web`：App（页面）、`hooks/use-capture`（链路、预热状态与各消费者）、`hooks/use-devices`（SSE + 轮询）、`hooks/use-sessions`、`lib/capture-client`（WebSocket 链路与监听播放）、`components/status-panel`（大状态与说话指示）、`components/sessions-list`、`public/pcm-worklet.js`（监听播放）。主界面没有来源选择：手机状态、一个大的开始 / 停止、状态、电平、自动放大与监听开关、录音列表。设置在 `/settings`（`components/settings-page`、`key-row`；`hooks/use-pathname` 用 `history.pushState` + `popstate` 切换，没有路由库），App 一直挂着 `useCapture` 等，只是切换哪个视图可见（主视图用 `hidden`），所以进出设置不会断手机链路；方案定义在 `lib/schemes.ts`，申请指引在 `lib/key-guides.ts`。
 
 ## 语音识别（`apps/api/src/stt/`、`stt-session.ts`）
 
@@ -95,7 +95,7 @@
 - **阿里 Qwen3-ASR**（`qwen.ts`，<https://www.alibabacloud.com/help/en/model-studio/qwen-asr-realtime-api> 及其 client / server events 页）：国际站 `wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime?model=qwen3-asr-flash-realtime`（文档现在写的新域名 `<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com` 用 `DASHSCOPE_WS_URL` 改；旧域名文档说仍可用），`Authorization: Bearer`。连上发 `session.update`（`input_audio_format:"pcm"`、`sample_rate:16000`、语言 `ja`、`corpus.text` = 主题 + 关键词、`turn_detection:{type:"server_vad", threshold:0.2, silence_duration_ms:500}`），收到 `session.updated` 才发 `input_audio_buffer.append`（base64）。`…transcription.text` 的 `text + stash` 是灰字，`…completed` 的 `transcript` 是定稿，`speech_started/stopped` 的 `audio_start_ms/audio_end_ms` 是时间；停止发 `session.finish` 等 `session.finished`。该模型没有词级时间。
 - **Soniox**（`soniox.ts`，<https://docs.soniox.com/stt/api-reference/websocket-api>、`/stt/rt/endpoint-detection`、`/stt/rt/real-time-translation`、`/stt/concepts/context>）：`wss://stt-rt.soniox.com/transcribe-websocket`，`Authorization: Bearer`；第一条是配置 JSON（`model:"stt-rt-v6"`、`audio_format:"s16le"`、16000、1 声道、`language_hints:["ja"]`、`enable_endpoint_detection`、`max_endpoint_delay_ms:800`、`context:{text, terms}`，开了翻译再加 `translation:{type:"one_way", target_language:"zh"}`），之后是二进制音频，结束发空文本帧并等 `finished`。非 final token 是灰字，final token 累积，`<end>` 时发出一句（token 自带 `start_ms/end_ms`）。翻译 token 按到达顺序归到前一句（文档说两路不保证对齐，所以是尽力而为）。`413` 静默换连接，`401/402/403/400` 致命，`408/429/5xx` 重试。
 - **SttSession**（`stt-session.ts`）：每次录音一个。把放大后的 48 kHz 帧降到 16 kHz 送给服务商；把事件变成回合（`TranscriptEntry`）发给页面；`出字` = 这一句的第一个 partial 相对我们自己的说话检测（`SpeechTracker`）的开始，`定稿` = final 相对我们检测到的说话结束（`utterance-metrics.ts`，实时界面和基准用同一个函数）；页面发来的回合和模型答案（`entry:{json}`）也并进来。
-- **密钥**（`secrets.ts`）：从 `.env.local` 读，文件一变就重读，没有再退到环境变量；不进日志、不发给页面。`GET /api/stt/providers` 只回「已配置 / 未配置」。
+- **密钥**（`secrets.ts`）：从 `.env.local` 读，文件一变就重读，没有再退到环境变量；不进日志、不发给页面。`GET /api/stt/providers` 只回「已配置 / 未配置」。`POST /api/secrets {name, value}` 把四个 key 之一写进 `.env.local`（名字白名单；值去首尾空白、1–500 字符、不含空白 / `#` / 引号；换掉原来的那一行或追加，保留其余行和注释，临时文件 + rename 原子写，权限 0600；同源检查与其他 `/api/*` 一样），返回 `{ok:true}`，不回显值；读取方下次读文件时看到新值，不用重启。
 
 ## 假名（`apps/api/src/kana/`，全部由代码计算）
 
@@ -122,7 +122,7 @@
 
 ## 页面（第 2 批）
 
-主界面左列：通话主题（多行）、关键词、开始 / 停止、自动放大、监听、设置（折叠：语音识别服务与各家配置状态、Soniox 翻译、回复用的模型与难度）。右列是监视（电平、波形、统计）。监视下面是「对话」：识别状态、每句（时间、手动标记、出字 / 定稿 / 回复用时、日语、大号假名、中文）、灰色的正在说的一句、两个输入框（对方说的日语 / 我想说…）、粘在视口底部的「建议回复」面板（超大假名、带注音的日语、中文、理解为…、提示、偏长、重新生成）和四张救场卡。录音列表里每条可展开文字记录。
+主界面左列：通话主题（多行）、关键词、开始 / 停止、自动放大、监听、一行「方案：… · 状态」加「去设置」。右列是监视（电平、波形、统计）。监视下面是「对话」：识别状态、每句（时间、手动标记、出字 / 定稿 / 回复用时、日语、大号假名、中文）、灰色的正在说的一句、两个输入框（对方说的日语 / 我想说…）、粘在视口底部的「建议回复」面板（超大假名、带注音的日语、中文、理解为…、提示、偏长、重新生成）和四张救场卡。录音列表里每条可展开文字记录。
 
 ## 基准
 

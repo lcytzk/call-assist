@@ -1,4 +1,5 @@
-import { readFileSync, statSync } from "node:fs"
+import { chmodSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs"
+import { basename, dirname, join } from "node:path"
 
 export function parseEnvFile(text: string): Record<string, string> {
   const values: Record<string, string> = {}
@@ -45,4 +46,44 @@ export class EnvFileSecrets implements SecretReader {
       this.loadedMtime = -1
     }
   }
+}
+
+export const WRITABLE_SECRET_NAMES = ["ELEVENLABS_API_KEY", "DASHSCOPE_API_KEY", "SONIOX_API_KEY", "DEEPSEEK_API_KEY"] as const
+
+const MAX_SECRET_LENGTH = 500
+
+export class SecretInputError extends Error {}
+
+export function validateSecretInput(name: unknown, value: unknown): { name: string; value: string } {
+  if (typeof name !== "string" || !(WRITABLE_SECRET_NAMES as readonly string[]).includes(name)) throw new SecretInputError("不支持的密钥名")
+  const trimmed = typeof value === "string" ? value.trim() : ""
+  if (!trimmed || trimmed.length > MAX_SECRET_LENGTH) throw new SecretInputError(`密钥长度需在 1 到 ${MAX_SECRET_LENGTH} 个字符之间`)
+  if (/[\s#"'`\\]/.test(trimmed)) throw new SecretInputError("密钥里不能有空白、# 或引号")
+  return { name, value: trimmed }
+}
+
+export function setEnvValue(text: string, name: string, value: string): string {
+  const assignment = new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=`)
+  const lines = text.split("\n")
+  let replaced = false
+  const kept: string[] = []
+  for (const line of lines) {
+    if (!assignment.test(line)) kept.push(line)
+    else if (!replaced) {
+      kept.push(`${name}=${value}`)
+      replaced = true
+    }
+  }
+  if (replaced) return kept.join("\n")
+  const body = text === "" || text.endsWith("\n") ? text : `${text}\n`
+  return `${body}${name}=${value}\n`
+}
+
+export function saveSecret(path: string, name: unknown, value: unknown): void {
+  const input = validateSecretInput(name, value)
+  const current = existsSync(path) ? readFileSync(path, "utf8") : ""
+  const temporary = join(dirname(path), `.${basename(path)}.${process.pid}.tmp`)
+  writeFileSync(temporary, setEnvValue(current, input.name, input.value), { mode: 0o600 })
+  chmodSync(temporary, 0o600)
+  renameSync(temporary, path)
 }

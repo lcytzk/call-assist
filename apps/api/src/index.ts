@@ -11,7 +11,7 @@ import { sessionRoutes } from "./session-routes.ts"
 import { SessionStore } from "./session-store.ts"
 import { initAnalyzer } from "./kana/index.ts"
 import { SessionManager, parseBeginConfig } from "./sessions.ts"
-import { EnvFileSecrets } from "./secrets.ts"
+import { EnvFileSecrets, SecretInputError, saveSecret } from "./secrets.ts"
 import { replyRoutes } from "./reply/service.ts"
 import { providerStatuses } from "./stt/registry.ts"
 import { readingOf } from "./stt-session.ts"
@@ -38,7 +38,8 @@ const deviceStates = {
 }
 
 const appRoot = join(import.meta.dirname, "..", "..", "..")
-const secrets = new EnvFileSecrets(process.env.CALL_ASSIST_ENV_FILE ?? join(appRoot, ".env.local"))
+const envFilePath = process.env.CALL_ASSIST_ENV_FILE ?? join(appRoot, ".env.local")
+const secrets = new EnvFileSecrets(envFilePath)
 initAnalyzer()
 const sessions = new SessionManager({ store, devices: deviceStates, secrets })
 const app = new Hono()
@@ -93,6 +94,18 @@ app.get("/api/devices/events", (c) =>
 )
 
 app.get("/api/stt/providers", (c) => c.json(providerStatuses(secrets)))
+
+app.post("/api/secrets", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { name?: unknown; value?: unknown } | null
+  try {
+    saveSecret(envFilePath, body?.name, body?.value)
+  } catch (error) {
+    if (error instanceof SecretInputError) return c.json({ error: error.message }, 400)
+    console.error("saving a secret failed:", (error as NodeJS.ErrnoException).code ?? "unknown")
+    return c.json({ error: "写入 .env.local 失败" }, 500)
+  }
+  return c.json({ ok: true })
+})
 
 app.post("/api/kana", async (c) => {
   const body = (await c.req.json().catch(() => null)) as { texts?: unknown } | null

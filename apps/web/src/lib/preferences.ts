@@ -7,6 +7,8 @@ export interface Preferences {
   source?: string
   serial?: string
   autoGain?: boolean
+  scheme?: string
+  /** Written before schemes existed; only read to pick the first scheme. */
   sttProvider?: string
   translate?: boolean
   keyterms?: string
