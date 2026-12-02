@@ -22,6 +22,7 @@ function makeLink(options: { key?: string; onProvider?: (emit: (event: SttEvent)
   const messages: ServerMessage[] = []
   const sink = { sendJson: (message: ServerMessage) => void messages.push(message), sendPcm: () => {}, bufferedBytes: () => 0, close: () => {} }
   const pushedSamples = { count: 0 }
+  const pushedPerStream: number[] = []
   const link = new CaptureLink("test-tone", undefined, sink, {
     store,
     devices: { stateOf: () => "device", onChange: () => () => {} },
@@ -29,10 +30,11 @@ function makeLink(options: { key?: string; onProvider?: (emit: (event: SttEvent)
     startProvider: (_id, _options, emit) => {
       if (!options.key) return undefined
       options.onProvider?.(emit)
-      return { push: (pcm) => void (pushedSamples.count += pcm.length), stop: async () => {}, reconnects: 0 }
+      const index = pushedPerStream.push(0) - 1
+      return { push: (pcm) => void ((pushedSamples.count += pcm.length), (pushedPerStream[index] += pcm.length)), stop: async () => {}, reconnects: 0 }
     },
   }, { autoGain: true, record: false })
-  return { link, messages, pushedSamples }
+  return { link, messages, pushedSamples, pushedPerStream }
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -66,6 +68,35 @@ describe("recording with speech recognition", () => {
     expect(final.reading.kana).toBe("よやくきん は ふよう です")
     expect(lines.find((line) => line.id === "m1")).toMatchObject({ speaker: "me", text: "晚10分", kind: "intent" })
     expect(store.transcript(recorded.session.id)).toHaveLength(2)
+  })
+
+  it("with mic on, starts a second recogniser for the page's microphone and tags its messages speaker me", async () => {
+    const emits: ((event: SttEvent) => void)[] = []
+    const { link, messages, pushedPerStream } = makeLink({ key: "K", onProvider: (fn) => emits.push(fn) })
+    void link.start()
+    await wait(300)
+    link.begin({ provider: "soniox", mic: true })
+    expect(emits).toHaveLength(2)
+    link.pushMicPcm(Buffer.alloc(3200))
+    expect(pushedPerStream[1]).toBe(1600)
+
+    emits[1]({ type: "partial", text: "はい", receivedAt: Date.now() })
+    emits[1]({ type: "final", segmentId: 1, text: "はい、お願いします", startMs: 100, endMs: 900, timing: "provider", receivedAt: Date.now() })
+    expect(messages).toContainEqual(expect.objectContaining({ type: "partial", speaker: "me", text: "はい" }))
+    expect(messages).toContainEqual(expect.objectContaining({ type: "final", entry: expect.objectContaining({ id: "me1", speaker: "me", source: "stt" }) }))
+    await link.endRecording()
+  })
+
+  it("ignores microphone audio and starts one recogniser when mic is off", async () => {
+    const emits: ((event: SttEvent) => void)[] = []
+    const { link, pushedPerStream } = makeLink({ key: "K", onProvider: (fn) => emits.push(fn) })
+    void link.start()
+    await wait(300)
+    link.begin({ provider: "soniox" })
+    link.pushMicPcm(Buffer.alloc(3200))
+    expect(emits).toHaveLength(1)
+    expect(pushedPerStream).toHaveLength(1)
+    await link.endRecording()
   })
 
   it("keeps the topic as edited during the call in session.json, while it records", async () => {

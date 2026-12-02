@@ -5,8 +5,10 @@ import { cn } from "@workspace/ui/lib/utils"
 import { ArrowDown, CornerDownLeft, Loader2, RefreshCw, TriangleAlert } from "lucide-react"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { RubyLine } from "@/components/reading-line"
-import { type Conversation, type ConversationSnapshot, currentReplyEntry, type SttStatus } from "@/lib/conversation"
+import { ChannelStatus, type MicView } from "@/components/channel-status"
+import { type Conversation, type ConversationSnapshot, currentReplyEntry, isReplyStale } from "@/lib/conversation"
 import { formatEntryTime, formatSeconds } from "@/lib/format"
+import { SPEAKER_STYLE } from "@/lib/speaker-style"
 
 const RESCUE_CARDS = [
   {
@@ -21,35 +23,6 @@ const RESCUE_CARDS = [
 const SUGGESTION_PANEL_ID = "suggested-reply"
 const INPUT_CLASS =
   "h-8 min-w-0 flex-1 rounded-lg border bg-background px-2.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
-
-function sttLabel(stt: SttStatus): { text: string; tone: "idle" | "ok" | "warn" | "bad" } | undefined {
-  switch (stt.state) {
-    case "unconfigured":
-      return { text: "未配置", tone: "warn" }
-    case "connecting":
-      return { text: "识别连接中", tone: "idle" }
-    case "live":
-      return { text: "识别中", tone: "ok" }
-    case "reconnecting":
-      return {
-        text: `识别重连中${stt.reconnects ? `（第 ${stt.reconnects} 次）` : ""}`,
-        tone: "warn",
-      }
-    case "error":
-      return { text: "识别出错", tone: "bad" }
-    case "closed":
-      return { text: "识别已断开", tone: "warn" }
-    default:
-      return undefined
-  }
-}
-
-const TONE: Record<string, string> = {
-  idle: "bg-muted text-muted-foreground",
-  ok: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-  warn: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-  bad: "bg-destructive/15 text-destructive",
-}
 
 function latencyTone(ms: number): string | undefined {
   if (ms >= 4000) return "font-medium text-destructive"
@@ -95,36 +68,89 @@ function ChineseSlot({ entry, pending, featured }: { entry: TranscriptEntry; pen
   )
 }
 
+const BUBBLE = "flex min-w-0 max-w-[80%] flex-col gap-1 rounded-2xl border px-3 py-2 lg:max-w-[70%]"
+
+function BubbleHeader({ entry, name, tone, children }: { entry: TranscriptEntry; name: string; tone: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+      <span className={cn("font-medium", tone)}>{name}</span>
+      <span className="tabular-nums">{formatEntryTime(entry)}</span>
+      {children}
+      <span className="flex-1" />
+      <Metrics entry={entry} />
+    </div>
+  )
+}
+
 function OtherEntry({ entry, pending, featured }: { entry: TranscriptEntry; pending: boolean; featured: boolean }) {
   return (
-    <li className="flex flex-col gap-1 border-b py-2 last:border-b-0">
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span className="tabular-nums">{formatEntryTime(entry)}</span>
-        {entry.source === "manual" && <Badge variant="secondary">手动</Badge>}
-        <span className="flex-1" />
-        <Metrics entry={entry} />
+    <li className="flex justify-start py-1.5">
+      <div className={cn(BUBBLE, "rounded-tl-sm", SPEAKER_STYLE.other.bubble)}>
+        <BubbleHeader entry={entry} name="对方" tone={SPEAKER_STYLE.other.label}>
+          {entry.source === "manual" && <Badge variant="secondary">手动</Badge>}
+        </BubbleHeader>
+        <p className={cn("leading-relaxed break-words", featured ? "text-xl font-semibold lg:text-2xl" : "text-base font-medium")} lang="ja">
+          {entry.text}
+        </p>
+        <ChineseSlot entry={entry} pending={pending} featured={featured} />
+        {entry.replyError && <p className="text-xs break-words text-destructive">模型调用失败：{entry.replyError}</p>}
       </div>
-      <p className={cn("leading-relaxed break-words", featured ? "text-xl font-semibold lg:text-2xl" : "text-base font-medium")} lang="ja">
-        {entry.text}
-      </p>
-      <ChineseSlot entry={entry} pending={pending} featured={featured} />
-      {entry.replyError && <p className="text-xs break-words text-destructive">模型调用失败：{entry.replyError}</p>}
+    </li>
+  )
+}
+
+function SpokenEntry({ entry }: { entry: TranscriptEntry }) {
+  const translation = entry.zh ?? entry.translation
+  return (
+    <li className="flex justify-end py-1.5">
+      <div className={cn(BUBBLE, "rounded-tr-sm", SPEAKER_STYLE.me.bubble)}>
+        <BubbleHeader entry={entry} name="我" tone={SPEAKER_STYLE.me.label} />
+        <p className="text-base leading-relaxed font-medium break-words" lang="ja">
+          {entry.text}
+        </p>
+        {translation && <p className="text-xs break-words text-muted-foreground">{translation}</p>}
+      </div>
+    </li>
+  )
+}
+
+function IntentEntry({ entry }: { entry: TranscriptEntry }) {
+  return (
+    <li className="flex justify-end py-1.5">
+      <div className={cn(BUBBLE, "rounded-tr-sm border-dashed bg-transparent", "border-sky-500/40")}>
+        <BubbleHeader entry={entry} name="我想说" tone={SPEAKER_STYLE.me.label} />
+        <p className="text-sm break-words">{entry.text}</p>
+        {entry.reply && <RubyLine reading={entry.reply.reading} className="text-xs text-muted-foreground" />}
+        {entry.replyError && <p className="text-xs break-words text-destructive">模型调用失败：{entry.replyError}</p>}
+      </div>
     </li>
   )
 }
 
 function MineEntry({ entry }: { entry: TranscriptEntry }) {
+  return entry.source === "stt" ? <SpokenEntry entry={entry} /> : <IntentEntry entry={entry} />
+}
+
+function Dots() {
   return (
-    <li className="flex flex-col gap-0.5 border-b bg-primary/5 px-2 py-1.5 text-sm last:border-b-0">
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span className="tabular-nums">{formatEntryTime(entry)}</span>
-        <Badge variant="outline">我想说</Badge>
-        <span className="flex-1" />
-        <Metrics entry={entry} />
+    <span className="ml-1 inline-flex gap-0.5 align-middle" aria-hidden>
+      {[0, 150, 300].map((delay) => (
+        <span key={delay} className="size-1 animate-pulse rounded-full bg-current" style={{ animationDelay: `${delay}ms` }} />
+      ))}
+    </span>
+  )
+}
+
+function GhostBubble({ side, text }: { side: "other" | "me"; text: string }) {
+  const mine = side === "me"
+  return (
+    <li className={cn("flex py-1.5", mine ? "justify-end" : "justify-start")} aria-live="polite">
+      <div className={cn(BUBBLE, "border-dashed text-lg text-muted-foreground italic", mine ? "rounded-tr-sm border-sky-500/40 bg-sky-500/5" : "rounded-tl-sm bg-muted/30")}>
+        <span lang="ja">
+          {text}
+          <Dots />
+        </span>
       </div>
-      <p>{entry.text}</p>
-      {entry.reply && <RubyLine reading={entry.reply.reading} className="text-xs text-muted-foreground" />}
-      {entry.replyError && <p className="text-xs break-words text-destructive">模型调用失败：{entry.replyError}</p>}
     </li>
   )
 }
@@ -157,6 +183,7 @@ function ReplyPanel({ snapshot, conversation, suggestReply }: ReplyPanelProps) {
   const reply = entry?.reply
   const pinnedCard = pinned === undefined ? undefined : RESCUE_CARDS[pinned]
   const retry = () => entry && conversation.regenerate(entry.id)
+  const stale = entry ? isReplyStale(snapshot, entry) : false
 
   return (
     <section
@@ -164,9 +191,10 @@ function ReplyPanel({ snapshot, conversation, suggestReply }: ReplyPanelProps) {
       aria-label="建议回复"
       className="flex max-h-[40svh] min-h-0 flex-auto flex-col gap-1 rounded-xl border bg-card p-2 shadow-sm lg:h-full lg:max-h-none lg:p-3"
     >
-      <div className="flex min-h-0 min-w-0 flex-auto flex-col gap-1 overflow-y-auto lg:gap-1.5">
+      <div className={cn("flex min-h-0 min-w-0 flex-auto flex-col gap-1 overflow-y-auto transition-opacity lg:gap-1.5", stale && !pinnedCard && "opacity-60")}>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <h3 className="shrink-0 text-sm font-medium whitespace-nowrap text-foreground">建议回复</h3>
+          {stale && !pinnedCard && <Badge variant="outline">你已回复</Badge>}
           {pinnedCard ? (
             <Button variant="ghost" size="xs" onClick={() => setPinned(undefined)}>
               返回建议
@@ -261,6 +289,8 @@ interface Props {
   suggestReply: boolean
   /** Recognition is off: the other side's lines are typed in as a test aid. */
   manualInput: boolean
+  /** The user's own microphone: switched on, its state and level. */
+  mic: MicView
   /** The call's topic and key words, shown above the suggested reply (top of the section on a phone). */
   context: ReactNode
   /** The section has a fixed height (a call is on): on a phone the list keeps half of it and the reply panel takes the rest. */
@@ -270,14 +300,13 @@ interface Props {
 
 const AT_BOTTOM_PX = 24
 
-export function ConversationPanel({ snapshot, conversation, suggestReply, manualInput, context, docked, className }: Props) {
+export function ConversationPanel({ snapshot, conversation, suggestReply, manualInput, mic, context, docked, className }: Props) {
   const listRef = useRef<HTMLUListElement>(null)
   const stickToBottom = useRef(true)
   const [awayFromLatest, setAwayFromLatest] = useState(false)
   const [otherText, setOtherText] = useState("")
   const [mineText, setMineText] = useState("")
   const mineRef = useRef<HTMLInputElement>(null)
-  const label = sttLabel(snapshot.stt)
   const latestOtherId = snapshot.entries.findLast((entry) => entry.speaker === "other")?.id
   const latestTimed = snapshot.entries.findLast(
     (entry) => entry.source === "stt" && (entry.firstPartialMs !== undefined || entry.finalMs !== undefined || entry.zhMs !== undefined),
@@ -286,7 +315,7 @@ export function ConversationPanel({ snapshot, conversation, suggestReply, manual
   useEffect(() => {
     const list = listRef.current
     if (list && stickToBottom.current) list.scrollTop = list.scrollHeight
-  }, [snapshot.entries, snapshot.partial])
+  }, [snapshot.entries, snapshot.partial, snapshot.partialMe])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -327,22 +356,24 @@ export function ConversationPanel({ snapshot, conversation, suggestReply, manual
     >
       <div className="flex flex-wrap items-center gap-2 lg:col-span-2 lg:row-start-1">
         <h2 className="text-sm font-medium">对话</h2>
-        {label && (
-          <span className={cn("rounded-full px-2 py-0.5 text-xs", TONE[label.tone])} title={snapshot.stt.message}>
-            {label.text}
-          </span>
-        )}
+        <ChannelStatus other={snapshot.stt} me={snapshot.sttMe} mic={mic} />
         {snapshot.stt.state === "unconfigured" && snapshot.stt.message && <span className="text-xs text-muted-foreground">{snapshot.stt.message}</span>}
         {latestTimed && (
           <span className="ml-auto text-xs text-muted-foreground">
             <Metrics entry={latestTimed} prefix="最近 " />
           </span>
         )}
-        {snapshot.stt.error && (
-          <p role="alert" className="flex w-full items-start gap-1.5 text-xs break-words text-destructive">
-            <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-            {snapshot.stt.error}
-          </p>
+        {[
+          { who: "对方", error: snapshot.stt.error },
+          { who: "我", error: snapshot.sttMe.error },
+        ].map(
+          ({ who, error }) =>
+            error && (
+              <p key={who} role="alert" className="flex w-full items-start gap-1.5 text-xs break-words text-destructive">
+                <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                {who}：{error}
+              </p>
+            ),
         )}
       </div>
 
@@ -357,11 +388,11 @@ export function ConversationPanel({ snapshot, conversation, suggestReply, manual
             stickToBottom.current = atBottom
             setAwayFromLatest(!atBottom)
           }}
-          className="absolute inset-0 overflow-y-auto rounded-lg border bg-background/50 px-2.5"
+          className="absolute inset-0 overflow-y-auto rounded-lg border bg-background/50 px-2 sm:px-2.5"
         >
-          {snapshot.entries.length === 0 && !snapshot.partial ? (
+          {snapshot.entries.length === 0 && !snapshot.partial && !snapshot.partialMe ? (
             <li className="py-3 text-sm text-muted-foreground">
-              {manualInput ? "识别已关：在下面输入对方说的日语，每句下面是假名和中文。" : "对方说的话会一句一句出现在这里，每句下面是假名和中文。"}
+              {manualInput ? "识别已关：在下面输入对方说的日语，每句下面是假名和中文。" : "对话会一句一句出现在这里：对方在左，你在右，对方每句下面是假名和中文。"}
             </li>
           ) : (
             snapshot.entries.map((entry) =>
@@ -377,11 +408,8 @@ export function ConversationPanel({ snapshot, conversation, suggestReply, manual
               ),
             )
           )}
-          {snapshot.partial && (
-            <li className="py-2 text-lg text-muted-foreground italic" lang="ja" aria-live="polite">
-              {snapshot.partial}
-            </li>
-          )}
+          {snapshot.partial && <GhostBubble side="other" text={snapshot.partial} />}
+          {snapshot.partialMe && <GhostBubble side="me" text={snapshot.partialMe} />}
         </ul>
         {awayFromLatest && (
           <Button variant="secondary" size="sm" className="absolute right-3 bottom-3 shadow-md" onClick={jumpToLatest}>

@@ -2,7 +2,7 @@ import type { Reading } from "@api/kana/types"
 import type { ReplyInput, ReplyMode } from "@api/reply/types"
 import type { ServerMessage, TranscriptEntry } from "@api/types"
 import { describe, expect, it, vi } from "vitest"
-import { Conversation, type ConversationContext, currentReplyEntry } from "./conversation"
+import { Conversation, type ConversationContext, currentReplyEntry, isReplyStale } from "./conversation"
 import { ReplyFailure, type ReplyOutcome } from "./reply-client"
 
 const reading = (kana: string): Reading => ({
@@ -392,5 +392,74 @@ describe("Conversation with the model's translation off", () => {
     await settle()
     expect(calls[0].target).toMatchObject({ kind: "other", skipZh: undefined })
     expect(conversation.getSnapshot().entries[0].zh).toBe("请问几位？")
+  })
+})
+
+describe("Conversation with the user's own microphone", () => {
+  const mine = (id: string, text: string): ServerMessage => ({
+    type: "final",
+    entry: { id, speaker: "me", source: "stt", text, startMs: 0, endMs: 1, timing: "provider" } as TranscriptEntry,
+  })
+
+  it("keeps the two live partials apart, and a final clears only its own speaker's", () => {
+    const { conversation, final } = setup(async () => outcome("はい。", "好。"))
+    conversation.handleServer({ type: "partial", text: "何名" })
+    conversation.handleServer({ type: "partial", speaker: "me", text: "はい" })
+    expect(conversation.getSnapshot()).toMatchObject({ partial: "何名", partialMe: "はい" })
+    conversation.handleServer(mine("me1", "はい、お願いします"))
+    expect(conversation.getSnapshot()).toMatchObject({ partial: "何名", partialMe: "" })
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    expect(conversation.getSnapshot().partial).toBe("")
+  })
+
+  it("keeps each channel's status and error to itself", () => {
+    const { conversation } = setup(async () => outcome("はい。", "好。"))
+    conversation.handleServer({ type: "stt_status", provider: "soniox", state: "live" })
+    conversation.handleServer({ type: "stt_status", speaker: "me", provider: "soniox", state: "reconnecting", reconnects: 2 })
+    conversation.handleServer({ type: "stt_error", speaker: "me", message: "boom", fatal: false })
+    const snapshot = conversation.getSnapshot()
+    expect(snapshot.stt).toMatchObject({ state: "live", error: undefined })
+    expect(snapshot.sttMe).toMatchObject({ state: "reconnecting", reconnects: 2, error: "boom" })
+  })
+
+  it("makes no model call for what the user said", async () => {
+    const calls: ReplyMode[] = []
+    const { conversation } = setup(async (_input, mode) => (calls.push(mode), outcome("はい。", "好。")))
+    conversation.handleServer(mine("me1", "はい、お願いします"))
+    await settle()
+    expect(calls).toEqual([])
+    expect(conversation.getSnapshot().entries).toHaveLength(1)
+    expect(conversation.getSnapshot().pending).toEqual({})
+  })
+
+  it("flags what the user said as spoken in the turns of the next call", async () => {
+    const calls: ReplyInput[] = []
+    const { conversation, final } = setup(async (input) => (calls.push(input), outcome("はい。", "好。")))
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    await settle()
+    conversation.handleServer(mine("me1", "二人です"))
+    conversation.submitIntent("晚十分钟")
+    await settle()
+    conversation.handleServer(final("s2", "お名前をお願いします"))
+    await settle()
+    const last = calls.at(-1)!
+    expect(last.turns).toEqual([
+      { speaker: "other", text: "何名様でしょうか", replyJa: "はい。" },
+      { speaker: "me", text: "二人です", spoken: true },
+      { speaker: "me", text: "晚十分钟", replyJa: "はい。" },
+    ])
+  })
+
+  it("calls a reply stale once the user has spoken after it", async () => {
+    const { conversation, final } = setup(async () => outcome("はい。", "好。"))
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    await settle()
+    const first = () => conversation.getSnapshot().entries[0]
+    expect(isReplyStale(conversation.getSnapshot(), first())).toBe(false)
+    conversation.handleServer(mine("me1", "二人です"))
+    expect(isReplyStale(conversation.getSnapshot(), first())).toBe(true)
+    conversation.handleServer(final("s2", "お名前をお願いします"))
+    await settle()
+    expect(isReplyStale(conversation.getSnapshot(), conversation.getSnapshot().entries[2])).toBe(false)
   })
 })

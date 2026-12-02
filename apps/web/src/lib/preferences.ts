@@ -20,6 +20,9 @@ export interface Preferences {
   replyProvider?: string
   deepseekModel?: string
   difficulty?: string
+  /** The user's own microphone as a second input; on unless switched off. */
+  micEnabled?: boolean
+  micDeviceId?: string
 }
 
 export function loadPreferences(): Preferences {

@@ -19,8 +19,13 @@ export interface SttStatus {
 
 export interface ConversationSnapshot {
   entries: readonly TranscriptEntry[]
+  /** What the other party is saying right now. */
   partial: string
+  /** What the user is saying right now (own microphone). */
+  partialMe: string
   stt: SttStatus
+  /** The user's own microphone recogniser. */
+  sttMe: SttStatus
   /** Entry id -> when its model call began. */
   pending: Readonly<Record<string, number>>
   /** Entry id -> what that call is for: a suggested reply, or only the Chinese. */
@@ -55,7 +60,9 @@ type Listener = () => void
 export class Conversation {
   private entries: TranscriptEntry[] = []
   private partial = ""
+  private partialMe = ""
   private stt: SttStatus = EMPTY_STT
+  private sttMe: SttStatus = EMPTY_STT
   private pending: Record<string, number> = {}
   private modes: Record<string, ReplyMode> = {}
   private translating: Record<string, boolean> = {}
@@ -88,7 +95,9 @@ export class Conversation {
     this.snapshot = {
       entries: [...this.entries],
       partial: this.partial,
+      partialMe: this.partialMe,
       stt: this.stt,
+      sttMe: this.sttMe,
       pending: { ...this.pending },
       pendingMode: { ...this.modes },
       translating: { ...this.translating },
@@ -100,6 +109,7 @@ export class Conversation {
   reset(): void {
     this.entries = []
     this.partial = ""
+    this.partialMe = ""
     this.pending = {}
     this.modes = {}
     this.translating = {}
@@ -112,30 +122,40 @@ export class Conversation {
   handleServer(message: ServerMessage): void {
     switch (message.type) {
       case "partial":
-        this.partial = message.text
+        if (message.speaker === "me") this.partialMe = message.text
+        else this.partial = message.text
         break
-      case "final":
-        this.partial = ""
+      case "final": {
+        const mine = message.entry.speaker === "me"
+        if (mine) this.partialMe = ""
+        else this.partial = ""
         if (!this.entries.some((entry) => entry.id === message.entry.id)) {
           this.entries.push(message.entry)
-          this.requestAutomatically(message.entry.id)
+          if (!mine) this.requestAutomatically(message.entry.id)
         }
         break
+      }
       case "entry_update":
         this.entries = this.entries.map((entry) => (entry.id === message.id ? { ...entry, ...message.patch } : entry))
         break
-      case "stt_status":
-        this.stt = {
-          ...this.stt,
+      case "stt_status": {
+        const mine = message.speaker === "me"
+        const current = mine ? this.sttMe : this.stt
+        let next: SttStatus = {
+          ...current,
           state: message.state,
-          provider: message.provider ?? this.stt.provider,
+          provider: message.provider ?? current.provider,
           message: message.message,
-          reconnects: message.reconnects ?? this.stt.reconnects,
+          reconnects: message.reconnects ?? current.reconnects,
         }
-        if (message.state === "live") this.stt = { ...this.stt, error: undefined }
+        if (message.state === "live") next = { ...next, error: undefined }
+        if (mine) this.sttMe = next
+        else this.stt = next
         break
+      }
       case "stt_error":
-        this.stt = { ...this.stt, error: message.message }
+        if (message.speaker === "me") this.sttMe = { ...this.sttMe, error: message.message }
+        else this.stt = { ...this.stt, error: message.message }
         break
       default:
         return
@@ -246,6 +266,7 @@ export class Conversation {
       .map((earlier) => ({
         speaker: earlier.speaker,
         text: earlier.text,
+        spoken: earlier.speaker === "me" && earlier.source === "stt" ? true : undefined,
         replyJa: earlier.reply?.ja,
       }))
     return {
@@ -313,4 +334,11 @@ export function currentReplyEntry(snapshot: ConversationSnapshot): TranscriptEnt
     if (entry.reply || snapshot.pendingMode[entry.id] === "reply" || entry.replyError) return entry
   }
   return undefined
+}
+
+/** The user has spoken since this entry, so the reply suggested for it is probably already used or overtaken. */
+export function isReplyStale(snapshot: ConversationSnapshot, entry: TranscriptEntry): boolean {
+  const index = snapshot.entries.findIndex((candidate) => candidate.id === entry.id)
+  if (index < 0) return false
+  return snapshot.entries.slice(index + 1).some((later) => later.speaker === "me" && later.source === "stt")
 }

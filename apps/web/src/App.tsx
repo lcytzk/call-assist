@@ -58,9 +58,13 @@ export function App() {
   const [replyProvider, setReplyProvider] = useState<ReplyProvider>(() => (loadPreferences().replyProvider === "claude-os" ? "claude-os" : "deepseek"))
   const [deepseekModel, setDeepseekModel] = useState(() => loadPreferences().deepseekModel ?? "")
   const [difficulty, setDifficulty] = useState<"n5" | "n4">(() => (loadPreferences().difficulty === "n4" ? "n4" : "n5"))
+  const [micEnabled, setMicEnabled] = useState(() => loadPreferences().micEnabled ?? true)
+  const [micDeviceId, setMicDeviceId] = useState(() => loadPreferences().micDeviceId)
   const providers = useProviders()
   const recognizer = recognizerById(recognizerChoice ?? defaultRecognizer(providers.configured))
   const providerTranslates = recognize && suppliesChinese(recognizer, translate)
+  const micActive = micEnabled && recognize
+  const micSettings = useMemo(() => ({ enabled: micActive, deviceId: micDeviceId }), [micActive, micDeviceId])
   const currentModelUse = modelUse({ suggestReply, translateByModel, providerTranslates })
 
   const [host] = useState(() => new ConversationHost())
@@ -84,12 +88,13 @@ export function App() {
       keyterms,
       provider: recognize ? recognizer.id : undefined,
       translate: providerTranslates,
+      mic: micActive,
     }),
-    [keyterms, recognize, recognizer.id, providerTranslates],
+    [keyterms, recognize, recognizer.id, providerTranslates, micActive],
   )
   const { refresh: refreshSessions } = sessions
   const onRecorded = useCallback(() => void refreshSessions(), [refreshSessions])
-  const capture = useCapture(target, autoGain, onRecorded, conversation, getBeginConfig)
+  const capture = useCapture(target, autoGain, onRecorded, conversation, getBeginConfig, micSettings)
   const { sendEntry } = capture
   useEffect(() => {
     host.attachSender(sendEntry)
@@ -110,8 +115,10 @@ export function App() {
       replyProvider,
       deepseekModel,
       difficulty,
+      micEnabled,
+      micDeviceId,
     })
-  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, keytermsText, replyProvider, deepseekModel, difficulty])
+  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, keytermsText, replyProvider, deepseekModel, difficulty, micEnabled, micDeviceId])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -166,6 +173,10 @@ export function App() {
           onDeepseekModelChange={setDeepseekModel}
           difficulty={difficulty}
           onDifficultyChange={setDifficulty}
+          micEnabled={micEnabled}
+          onMicEnabledChange={setMicEnabled}
+          micDeviceId={micDeviceId}
+          onMicDeviceIdChange={setMicDeviceId}
           ordinaryCall={source === ORDINARY_CALL}
           onOrdinaryCallChange={(enabled) => setSource(enabled ? ORDINARY_CALL : PHONE_SOUND)}
           recording={recording}
@@ -273,6 +284,7 @@ export function App() {
               conversation={conversation}
               suggestReply={suggestReply}
               manualInput={!recognize}
+              mic={{ enabled: micActive, state: capture.micState, level: capture.micLevel }}
               docked={compactCall}
               className={compactCall ? "flex-1" : "min-h-[max(34rem,calc(100svh-5rem))]"}
               context={

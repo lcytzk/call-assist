@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { type BeginConfig, type LinkHandle, MonitorPlayer, openLink } from "@/lib/capture-client"
 import type { Conversation } from "@/lib/conversation"
 import { LevelMeter } from "@/lib/level-meter"
+import { MicCapture, type MicState } from "@/lib/mic-capture"
 import { PcmBus, SAMPLE_RATE } from "@/lib/pcm"
 import { SessionStats, type SessionStatsSnapshot } from "@/lib/session-stats"
 import { WaveformBuffer } from "@/lib/waveform"
@@ -46,12 +47,18 @@ const EMPTY_STATS: SessionStatsSnapshot = {
 }
 const NO_SERVER_STATS: ServerStats = { stalls: 0, reconnects: 0 }
 
+export interface MicSettings {
+  enabled: boolean
+  deviceId?: string
+}
+
 export function useCapture(
   target: CaptureTarget | undefined,
   autoGain: boolean,
   onRecorded: (session: SessionSummary) => void,
   conversation: Conversation,
   getBeginConfig: () => BeginConfig,
+  micSettings: MicSettings,
 ) {
   const [linkState, setLinkState] = useState<StatusMessage["state"] | "none">("none")
   const [recording, setRecording] = useState(false)
@@ -63,6 +70,7 @@ export function useCapture(
   const [startLatencyMs, setStartLatencyMs] = useState<number>()
   const [monitoring, setMonitoringState] = useState(false)
   const [monitorError, setMonitorError] = useState<string>()
+  const [micState, setMicState] = useState<MicState>({ kind: "off" })
 
   const parts = useMemo(
     () => ({
@@ -74,6 +82,8 @@ export function useCapture(
     [],
   )
   const link = useRef<LinkHandle>(undefined)
+  const [mic] = useState(() => new MicCapture())
+  const micSettingsRef = useRef(micSettings)
   const openRef = useRef<(record: boolean) => void>(() => {})
   const monitor = useRef<MonitorPlayer>(undefined)
   const recordingRef = useRef(false)
@@ -86,6 +96,18 @@ export function useCapture(
     autoGainRef.current = autoGain
     link.current?.setAutoGain(autoGain)
   }, [autoGain])
+
+  useEffect(() => {
+    micSettingsRef.current = micSettings
+  }, [micSettings])
+
+  useEffect(() => {
+    mic.setCallbacks({
+      onChunk: (pcm) => link.current?.sendPcm(pcm.buffer as ArrayBuffer),
+      onState: setMicState,
+    })
+    return () => mic.stop()
+  }, [mic])
 
   useEffect(() => {
     onRecordedRef.current = onRecorded
@@ -166,6 +188,7 @@ export function useCapture(
             if (link.current !== handle) return
             link.current = undefined
             recordingRef.current = false
+            mic.stop()
             setRecording(false)
             setLinkState("none")
             if (replaced) {
@@ -194,7 +217,7 @@ export function useCapture(
     }
     // the target is compared by value through targetKey
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetKey, parts, appendLog, conversation])
+  }, [targetKey, parts, appendLog, conversation, mic])
 
   const begin = useCallback(() => {
     parts.bus.reset()
@@ -209,7 +232,9 @@ export function useCapture(
     conversation.reset()
     if (link.current) link.current.begin(configRef.current())
     else openRef.current(true)
-  }, [parts, conversation])
+    const { enabled, deviceId } = micSettingsRef.current
+    if (enabled) mic.start(deviceId)
+  }, [parts, conversation, mic])
 
   const sendEntry = useCallback((patch: Partial<TranscriptEntry> & { id: string }) => link.current?.sendEntry(patch), [])
 
@@ -218,8 +243,9 @@ export function useCapture(
   const stop = useCallback(() => {
     recordingRef.current = false
     setRecording(false)
+    mic.stop()
     link.current?.stop()
-  }, [])
+  }, [mic])
 
   useEffect(() => {
     if (!recording) return
@@ -277,6 +303,8 @@ export function useCapture(
     startLatencyMs,
     monitoring,
     monitorError,
+    micState,
+    micLevel: mic.level,
     meter: parts.meter,
     waveform: parts.waveform,
     bus: parts.bus,

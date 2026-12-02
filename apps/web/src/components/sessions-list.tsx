@@ -1,9 +1,11 @@
 import type { SessionSummary, TranscriptEntry } from "@api/types"
 import { Button } from "@workspace/ui/components/button"
+import { cn } from "@workspace/ui/lib/utils"
 import { ChevronDown, ChevronUp, Download, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { RubyLine } from "@/components/reading-line"
 import { formatClock, formatDuration, formatSeconds, formatSessionTime } from "@/lib/format"
+import { SPEAKER_STYLE } from "@/lib/speaker-style"
 import { sourceLabel } from "@/lib/sources"
 
 interface Props {
@@ -45,9 +47,15 @@ function TranscriptView({ session, onSeek }: { session: SessionSummary; onSeek(s
         文字记录（{session.transcript?.count}）{session.provider ? ` · ${session.provider}` : ""}
       </summary>
       {error && <p className="text-xs text-destructive">读不到文字记录：{error}</p>}
-      <ul className="mt-1 flex max-h-96 flex-col overflow-y-auto">
+      <ul className="mt-1 flex max-h-96 flex-col gap-1.5 overflow-y-auto">
         {entries?.map((entry) => (
-          <li key={entry.id} className="border-b py-1.5 last:border-b-0">
+          <li
+            key={entry.id}
+            className={cn(
+              "w-fit max-w-[88%] rounded-xl border px-2.5 py-1.5",
+              entry.speaker === "me" ? cn("ml-auto", SPEAKER_STYLE.me.bubble) : cn("mr-auto", SPEAKER_STYLE.other.bubble),
+            )}
+          >
             <button
               type="button"
               onClick={() => seek(entry)}
@@ -56,7 +64,9 @@ function TranscriptView({ session, onSeek }: { session: SessionSummary; onSeek(s
             >
               <span className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span className="tabular-nums">{entry.timing === "manual" ? "手动" : formatClock(entry.startMs)}</span>
-                {entry.speaker === "me" && <span>{entry.kind === "note" ? "说明" : "我想说"}</span>}
+                <span className={cn("font-medium", entry.speaker === "me" ? SPEAKER_STYLE.me.label : SPEAKER_STYLE.other.label)}>
+                  {entry.speaker === "other" ? "对方" : entry.source === "stt" ? "我" : entry.kind === "note" ? "说明" : "我想说"}
+                </span>
                 <span className="flex-1" />
                 {[
                   entry.firstPartialMs !== undefined && `出字 ${formatSeconds(entry.firstPartialMs)}`,
@@ -67,7 +77,7 @@ function TranscriptView({ session, onSeek }: { session: SessionSummary; onSeek(s
                   .filter(Boolean)
                   .join(" · ")}
               </span>
-              <span lang={entry.speaker === "me" ? "zh" : "ja"}>{entry.text}</span>
+              <span lang={entry.speaker === "me" && entry.source !== "stt" ? "zh" : "ja"}>{entry.text}</span>
             </button>
             {(entry.zh ?? entry.translation) && <p className="border-l-2 pl-2 text-sm">{entry.zh ?? entry.translation}</p>}
             {entry.reply && (

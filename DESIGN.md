@@ -16,6 +16,10 @@
 
 `PcmConsumer { onPcm(samples: Int16Array, sampleRate: number); onReset?() }` 是下游唯一要实现的接口（`apps/web/src/lib/pcm.ts`），收到的是放大之后的音频。
 
+## 第二路输入：用户自己的麦克风
+
+浏览器（`lib/mic-capture.ts`）用 `getUserMedia`（回声消除 / 降噪 / 自动增益）取 Mac 麦克风，AudioWorklet（`public/mic-worklet.js`）每约 20 ms 交出一块，页面降到 16 kHz s16le（`lib/mic-pcm.ts` 的 `Downsampler`），作为二进制消息发到同一条 `/api/stream` ──► `CaptureLink.pushMicPcm` ──► 第二个 `SttSession`（`speaker:"me"`、id 前缀 `me`）。`begin` 配置带 `mic:true`（设置里开着且识别开着），后端不管设备此刻在不在都会启动第二路识别。找不到麦克风时每 3 秒和每次 `devicechange` 重试，中途插上耳机会自动接上；选中的设备被拔掉时退回系统默认。第二路没有说话检测和录音，只有转写；`partial` / `stt_status` / `stt_error` 带 `speaker:"me"`，页面分开存（`partialMe`、`sttMe`）。用户说的定稿不调用模型；之后发给模型的回合里它标 `spoken`，提示词写成「用户（刚才说）」。建议回复在用户说话之后标「你已回复」并变淡（`isReplyStale`）。
+
 ## 来源
 
 用户只看到一个：「手机声音」。其余是后端能力，不进主界面。

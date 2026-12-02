@@ -19,6 +19,8 @@ export interface BeginConfig {
   keyterms?: string[]
   provider?: string
   translate?: boolean
+  /** The page sends its own microphone as binary frames; the backend recognises it as the user's side. */
+  mic?: boolean
 }
 
 export interface LinkCallbacks {
@@ -40,6 +42,8 @@ export interface LinkCallbacks {
 
 export interface LinkHandle {
   begin(config?: BeginConfig): void
+  /** 16 kHz mono s16le from the microphone; dropped unless the socket is open. */
+  sendPcm(pcm: ArrayBuffer): void
   sendEntry(patch: Partial<TranscriptEntry> & { id: string }): void
   /** The topic as edited during the call, for the saved session. */
   setTopic(topic: string): void
@@ -116,6 +120,9 @@ export function openLink(options: LinkOptions, callbacks: LinkCallbacks): LinkHa
 
   return {
     begin: (config) => send(config ? `begin:${JSON.stringify(config)}` : "begin"),
+    sendPcm: (pcm) => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(pcm)
+    },
     sendEntry: (patch) => send(`entry:${JSON.stringify(patch)}`),
     setTopic: (topic) => send(`topic:${JSON.stringify(topic)}`),
     stop: () => send("stop"),

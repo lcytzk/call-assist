@@ -1,10 +1,11 @@
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import { Switch } from "@workspace/ui/components/switch"
-import { ArrowLeft } from "lucide-react"
+import { ArrowLeft, Mic } from "lucide-react"
 import { useEffect } from "react"
 import { KeyRow } from "@/components/key-row"
 import { ModelSettings } from "@/components/model-settings"
+import { useAudioInputs } from "@/hooks/use-audio-inputs"
 import type { ProviderStatus, ReplyBackendStatus } from "@/hooks/use-providers"
 import { FIELD_CLASS } from "@/lib/field-class"
 import type { ReplyProvider } from "@/lib/reply-client"
@@ -30,6 +31,10 @@ export interface SettingsPageProps {
   onDeepseekModelChange: (model: string) => void
   difficulty: "n5" | "n4"
   onDifficultyChange: (difficulty: "n5" | "n4") => void
+  micEnabled: boolean
+  onMicEnabledChange: (enabled: boolean) => void
+  micDeviceId: string | undefined
+  onMicDeviceIdChange: (deviceId: string | undefined) => void
   ordinaryCall: boolean
   onOrdinaryCallChange: (enabled: boolean) => void
   recording: boolean
@@ -109,6 +114,7 @@ export function SettingsPage(props: SettingsPageProps) {
   const recognizerKeys = [...new Set(RECOGNIZERS.map((option) => option.keyName))]
   const configuredKeys = [...recognizerKeys, ...(use !== "none" && replyIsDeepseek ? [DEEPSEEK_KEY] : [])].filter((keyName) => props.configured?.[keyName]).join(",")
 
+  const audioInputs = useAudioInputs()
   const recognizerOptions = RECOGNIZERS.map((option) => ({ ...option, status: cardStatus(option.keyName, option.modelId, props) }))
   const recognizerCheck = checkOfModel(props.keyChecks[recognizer.keyName], recognizer.modelId)
 
@@ -196,6 +202,40 @@ export function SettingsPage(props: SettingsPageProps) {
             )}
           </>
         )}
+      </section>
+
+      <section className="flex flex-col gap-2 rounded-xl border bg-card p-3">
+        <h2 className="flex items-center gap-1.5 text-sm font-medium">
+          <Mic className="size-4" aria-hidden />
+          我的麦克风
+        </h2>
+        <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
+          <span>
+            识别我说的话
+            <span className="ml-1.5 text-xs text-muted-foreground">识别你说的日语，让建议回复知道你实际说了什么</span>
+          </span>
+          <Switch checked={props.micEnabled} disabled={props.recording} onCheckedChange={props.onMicEnabledChange} />
+        </label>
+        {props.micEnabled && (
+          <label className="flex flex-col gap-0.5 text-sm">
+            <span className="text-xs text-muted-foreground">麦克风</span>
+            <select
+              value={props.micDeviceId ?? ""}
+              disabled={props.recording}
+              onChange={(event) => props.onMicDeviceIdChange(event.target.value || undefined)}
+              className={FIELD_CLASS}
+            >
+              <option value="">默认麦克风</option>
+              {props.micDeviceId && !audioInputs.some((input) => input.deviceId === props.micDeviceId) && <option value={props.micDeviceId}>已保存的麦克风（未连接）</option>}
+              {audioInputs.map((input) => (
+                <option key={input.deviceId} value={input.deviceId}>
+                  {input.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {props.recording && <p className="text-xs text-muted-foreground">正在录音，停止后才能更改。</p>}
       </section>
 
       <section className="flex flex-col gap-1 rounded-xl border bg-card p-3">
