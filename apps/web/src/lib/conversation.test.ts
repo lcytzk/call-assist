@@ -1,8 +1,8 @@
 import type { Reading } from "@api/kana/types"
-import type { ReplyInput } from "@api/reply/types"
+import type { ReplyInput, ReplyMode } from "@api/reply/types"
 import type { ServerMessage, TranscriptEntry } from "@api/types"
 import { describe, expect, it, vi } from "vitest"
-import { Conversation, currentReplyEntry } from "./conversation"
+import { Conversation, type ConversationContext, currentReplyEntry } from "./conversation"
 import { ReplyFailure, type ReplyOutcome } from "./reply-client"
 
 const reading = (kana: string): Reading => ({
@@ -24,7 +24,9 @@ const outcome = (ja: string, zh: string, extra: { their_zh?: string; intent?: st
   },
 })
 
-function setup(requestReply: (input: ReplyInput) => Promise<ReplyOutcome>) {
+const translated = (their_zh: string): ReplyOutcome => ({ roundTripMs: 80, result: { their_zh } })
+
+function setup(requestReply: (input: ReplyInput, mode: ReplyMode) => Promise<ReplyOutcome>, switches: Partial<ConversationContext> = {}) {
   let clock = 1000
   const sent: unknown[] = []
   const conversation = new Conversation({
@@ -34,6 +36,9 @@ function setup(requestReply: (input: ReplyInput) => Promise<ReplyOutcome>) {
     context: () => ({
       topic: "预约明天晚上 7 点 2 个人",
       keyterms: ["ヤマダ電機"],
+      suggestReply: true,
+      providerTranslates: false,
+      ...switches,
     }),
     now: () => (clock += 500),
   })
@@ -50,9 +55,65 @@ function setup(requestReply: (input: ReplyInput) => Promise<ReplyOutcome>) {
       reading: reading(text),
     } as TranscriptEntry,
   })
-  return { conversation, sent, final }
+  return { conversation, sent, final, switches }
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+describe("Conversation with 建议回复 off", () => {
+  it("makes the one call in translate mode and keeps only the Chinese and its time", async () => {
+    const modes: ReplyMode[] = []
+    const { conversation, final, sent } = setup(async (_input, mode) => (modes.push(mode), translated("请问几位？")), { suggestReply: false })
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    expect(conversation.getSnapshot().pendingMode).toEqual({ s1: "translate" })
+    await settle()
+    const entry = conversation.getSnapshot().entries[0]
+    expect(modes).toEqual(["translate"])
+    expect(entry).toMatchObject({ zh: "请问几位？", zhMs: 500 })
+    expect(entry.reply).toBeUndefined()
+    expect(entry.replyMs).toBeUndefined()
+    expect(sent).toContainEqual({ id: "s1", zh: "请问几位？", zhMs: 500 })
+    expect(currentReplyEntry(conversation.getSnapshot())).toBeUndefined()
+  })
+
+  it("makes no call for a recognised line when the recogniser already translates, but still translates a typed one", async () => {
+    const modes: ReplyMode[] = []
+    const { conversation, final } = setup(async (_input, mode) => (modes.push(mode), translated("你好")), { suggestReply: false, providerTranslates: true })
+    conversation.handleServer(final("s1", "もしもし"))
+    await settle()
+    expect(modes).toEqual([])
+    expect(conversation.getSnapshot().pending).toEqual({})
+    await conversation.addManual("ご予約でしょうか")
+    await settle()
+    expect(modes).toEqual(["translate"])
+  })
+
+  it("still makes a reply for the user's own 我想说, and an explicit 重新生成 asks for a reply", async () => {
+    const modes: ReplyMode[] = []
+    const { conversation, final } = setup(async (_input, mode) => (modes.push(mode), mode === "reply" ? outcome("はい。", "好。") : translated("请问几位？")), { suggestReply: false })
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    await settle()
+    conversation.submitIntent("好的")
+    await settle()
+    conversation.regenerate("s1")
+    await settle()
+    expect(modes).toEqual(["translate", "reply", "reply"])
+    expect(conversation.getSnapshot().entries[0].reply?.ja).toBe("はい。")
+  })
+
+  it("follows the switch live: the next line is a reply again, the earlier one is untouched", async () => {
+    const modes: ReplyMode[] = []
+    const { conversation, final, switches } = setup(async (_input, mode) => (modes.push(mode), mode === "reply" ? outcome("はい。", "好。", { their_zh: "二" }) : translated("一")), { suggestReply: false })
+    conversation.handleServer(final("s1", "一つ目"))
+    await settle()
+    switches.suggestReply = true
+    conversation.handleServer(final("s2", "二つ目"))
+    await settle()
+    expect(modes).toEqual(["translate", "reply"])
+    const [first, second] = conversation.getSnapshot().entries
+    expect(first.reply).toBeUndefined()
+    expect(second.reply?.ja).toBe("はい。")
+  })
+})
 
 describe("Conversation", () => {
   it("asks the model once per final line and keeps the answer, the Chinese and the time from final to reply", async () => {

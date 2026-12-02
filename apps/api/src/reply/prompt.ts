@@ -1,7 +1,7 @@
 import { heteronyms } from "../kana/lexicon.ts"
-import type { Difficulty, ReplyInput, ReplyTurn } from "./types.ts"
+import type { Difficulty, ReplyInput, ReplyMode, ReplyTurn } from "./types.ts"
 
-export type { Difficulty, ReplyInput, ReplyTarget, ReplyTurn } from "./types.ts"
+export type { Difficulty, ReplyInput, ReplyMode, ReplyTarget, ReplyTurn } from "./types.ts"
 
 export const DEFAULT_DIFFICULTY: Difficulty = "n5"
 export const DIFFICULTY_LABELS: Record<Difficulty, string> = { n5: "最简单", n4: "简单" }
@@ -23,6 +23,15 @@ export const REPLY_SCHEMA = {
     note_zh: { type: "string", description: "可选：一句话提示" },
   },
   required: ["their_zh", "intent_zh", "reply_ja", "reply_zh"],
+  additionalProperties: false,
+} as const
+
+export const TRANSLATE_SCHEMA = {
+  type: "object",
+  properties: {
+    their_zh: { type: "string", description: "对方这句话的完整中文翻译：逐句忠实翻译，不概括、不评论、不遗漏" },
+  },
+  required: ["their_zh"],
   additionalProperties: false,
 } as const
 
@@ -50,7 +59,7 @@ export function buildSystemPrompt(difficulty: Difficulty = DEFAULT_DIFFICULTY): 
   return `你是一个打日语电话时的实时助手。用户是日语初学者（只会读假名），正在给日本的店铺打电话，只想把「本次通话主题」里的事办成。
 你的任务：根据对方刚说的话（或用户用中文敲的很简略的意思），给出用户下一句要说的日语，并让用户看懂对方的话。
 只输出一个 json 对象，不要输出任何别的文字。字段：
-- their_zh：对方刚说的话的完整中文翻译（用户自己输入意图时留空字符串）。对方说的每一句都要翻，顺序不变，语气和口吻照原样（随意的就随意，俚语、网络用语译成自然的中文，人名和专有名词保留）；不概括、不提炼、不评论、不加判断、不遗漏。内容再长、再乱、再没有意义也照实翻译。
+- their_zh：对方刚说的话的完整中文翻译（用户自己输入意图时留空字符串）。${FAITHFUL_TRANSLATION_RULE}
 - intent_zh：用户想说的意思，补全成一句完整的中文，以「理解为：」开头（对方的话触发的回复时留空字符串）。
 - reply_ja：用户下一句要说的日语，不超过 ${MAX_REPLY_JA_CHARS} 个字符。
 - reply_zh：reply_ja 的中文意思。
@@ -66,6 +75,19 @@ export function buildSystemPrompt(difficulty: Difficulty = DEFAULT_DIFFICULTY): 
 7. reply_ja 是正常的日语书写，词与词之间不要加空格（程序会自己分词、加空格和注音）；不要写读音注释、括号、罗马字。
 
 ${FEW_SHOT}`
+}
+
+const FAITHFUL_TRANSLATION_RULE =
+  "对方说的每一句都要翻，顺序不变，语气和口吻照原样（随意的就随意，俚语、网络用语译成自然的中文，人名和专有名词保留）；不概括、不提炼、不评论、不加判断、不遗漏。内容再长、再乱、再没有意义也照实翻译。"
+
+export function buildTranslateSystemPrompt(): string {
+  return `你是日语到中文的翻译。用户是日语初学者，正在听日本店铺的人打电话，只需要看懂对方刚说的话。
+只输出一个 json 对象，不要输出任何别的文字。字段：
+- their_zh：对方刚说的话的完整中文翻译。${FAITHFUL_TRANSLATION_RULE}
+
+例子：
+- 对方说「何名様でしょうか」→ {"their_zh":"请问几位？"}
+- 对方说「十七時半からでしたら空いております」→ {"their_zh":"如果是从 17 点半开始的话，有空位。"}`
 }
 
 function clip(text: string, limit: number): string {
@@ -112,9 +134,18 @@ export function buildUserPrompt(input: ReplyInput): string {
 export interface ReplyRequest {
   system: string
   prompt: string
-  schema: typeof REPLY_SCHEMA
+  schema: typeof REPLY_SCHEMA | typeof TRANSLATE_SCHEMA
 }
 
-export function buildReplyRequest(input: ReplyInput): ReplyRequest {
+export function buildTranslatePrompt(input: ReplyInput): string {
+  const keyterms = (input.keyterms ?? []).filter(Boolean)
+  const lines = keyterms.length ? [`【关键词】${keyterms.join("、")}`] : []
+  lines.push(`【现在要翻译】对方刚说：「${clip(input.target.text, 400)}」\n只输出 their_zh，完整翻译这句话，不要概括。输出 json。`)
+  return lines.join("\n\n")
+}
+
+/** A line of the user's own needs a reply by definition, so translate-only applies to the other side's lines only. */
+export function buildReplyRequest(input: ReplyInput, mode: ReplyMode = "reply"): ReplyRequest {
+  if (mode === "translate" && input.target.kind === "other") return { system: buildTranslateSystemPrompt(), prompt: buildTranslatePrompt(input), schema: TRANSLATE_SCHEMA }
   return { system: buildSystemPrompt(input.difficulty), prompt: buildUserPrompt(input), schema: REPLY_SCHEMA }
 }

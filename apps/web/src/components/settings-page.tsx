@@ -9,12 +9,13 @@ import type { ReplyBackendStatus } from "@/hooks/use-providers"
 import { FIELD_CLASS } from "@/lib/field-class"
 import type { ReplyProvider } from "@/lib/reply-client"
 import { type KeyChecks, runKeyCheck } from "@/lib/key-check-store"
-import type { Health } from "@/lib/scheme-health"
-import { DEEPSEEK_KEY, SCHEMES, type SchemeId, keysFor, schemeById } from "@/lib/schemes"
+import type { Health } from "@/lib/health"
+import { RECOGNIZERS, type RecognizerId, recognizerById } from "@/lib/recognizers"
+import { DEEPSEEK_KEY, REPLY_PROVIDERS } from "@/lib/reply-providers"
 
 export interface SettingsPageProps {
-  scheme: SchemeId
-  onSchemeChange: (scheme: SchemeId) => void
+  recognizer: RecognizerId
+  onRecognizerChange: (recognizer: RecognizerId) => void
   translate: boolean
   onTranslateChange: (translate: boolean) => void
   replyProvider: ReplyProvider
@@ -35,11 +36,59 @@ export interface SettingsPageProps {
   onBack: () => void
 }
 
+interface Option<Id extends string> {
+  id: Id
+  label: string
+  summary: string
+  tag?: string
+}
+
+function OptionCards<Id extends string>({
+  name,
+  options,
+  value,
+  disabled,
+  onChange,
+}: {
+  name: string
+  options: Option<Id>[]
+  value: Id
+  disabled?: boolean
+  onChange: (id: Id) => void
+}) {
+  return (
+    <div role="radiogroup" aria-label={name} className="grid gap-1.5 grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))]">
+      {options.map((option) => (
+        <label
+          key={option.id}
+          className="flex cursor-pointer items-start gap-2 rounded-lg border bg-card px-2.5 py-2 has-checked:border-primary has-checked:bg-primary/5 has-focus-visible:ring-2 has-focus-visible:ring-ring has-disabled:cursor-not-allowed has-disabled:opacity-60"
+        >
+          <input
+            type="radio"
+            name={name}
+            value={option.id}
+            checked={option.id === value}
+            disabled={disabled}
+            onChange={() => onChange(option.id)}
+            className="mt-1 accent-primary"
+          />
+          <span className="flex min-w-0 flex-col">
+            <span className="flex flex-wrap items-center gap-x-2 text-sm font-medium">
+              {option.label}
+              {option.tag && <Badge variant="secondary">{option.tag}</Badge>}
+            </span>
+            <span className="text-xs text-muted-foreground">{option.summary}</span>
+          </span>
+        </label>
+      ))}
+    </div>
+  )
+}
+
 export function SettingsPage(props: SettingsPageProps) {
-  const scheme = schemeById(props.scheme)
+  const recognizer = recognizerById(props.recognizer)
   const replyIsDeepseek = props.replyProvider === "deepseek"
-  const keyNames = keysFor(scheme, replyIsDeepseek)
-  const configuredKeys = keyNames.filter((keyName) => props.configured?.[keyName]).join(",")
+  const configuredKeys = [recognizer.keyName, ...(replyIsDeepseek ? [DEEPSEEK_KEY] : [])].filter((keyName) => props.configured?.[keyName]).join(",")
 
   useEffect(() => {
     for (const keyName of configuredKeys.split(",").filter(Boolean)) void runKeyCheck(keyName)
@@ -54,49 +103,13 @@ export function SettingsPage(props: SettingsPageProps) {
         <h1 className="text-base font-semibold tracking-tight">设置</h1>
       </header>
 
-      <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-medium">方案</h2>
-        <div role="radiogroup" aria-label="方案" className="flex flex-col gap-1.5">
-          {SCHEMES.map((option) => (
-            <label
-              key={option.id}
-              className="flex cursor-pointer items-start gap-3 rounded-lg border bg-card px-3 py-2 has-checked:border-primary has-checked:bg-primary/5 has-focus-visible:ring-2 has-focus-visible:ring-ring has-disabled:cursor-not-allowed has-disabled:opacity-60"
-            >
-              <input
-                type="radio"
-                name="scheme"
-                value={option.id}
-                checked={option.id === props.scheme}
-                disabled={props.recording}
-                onChange={() => props.onSchemeChange(option.id)}
-                className="mt-1 accent-primary"
-              />
-              <span className="flex min-w-0 flex-col">
-                <span className="flex items-center gap-2 text-sm font-medium">
-                  {option.label}
-                  {option.tag && <Badge variant="secondary">{option.tag}</Badge>}
-                </span>
-                <span className="text-xs text-muted-foreground">{option.summary}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-        {props.recording && <p className="text-xs text-muted-foreground">正在录音，停止后才能换方案。</p>}
-      </section>
-
       <section className="flex flex-col gap-3 rounded-xl border bg-card p-4">
-        <h2 className="text-sm font-medium">{scheme.label}</h2>
+        <h2 className="text-sm font-medium">识别</h2>
+        <OptionCards name="识别服务" options={RECOGNIZERS} value={props.recognizer} disabled={props.recording} onChange={props.onRecognizerChange} />
+        {props.recording && <p className="text-xs text-muted-foreground">正在录音，停止后才能换识别服务。</p>}
         {props.statusError && <p className="text-xs text-destructive">读不到配置状态：{props.statusError}</p>}
-        {keysFor(scheme, true).map((keyName) =>
-          keyName === DEEPSEEK_KEY && !replyIsDeepseek ? (
-            <p key={keyName} className="text-sm text-muted-foreground">
-              回复改用 Claude（OS），不需要
-            </p>
-          ) : (
-            <KeyRow key={keyName} keyName={keyName} configured={props.configured?.[keyName]} check={props.keyChecks[keyName]} onSaved={props.onKeySaved} />
-          ),
-        )}
-        {scheme.id === "soniox" && (
+        <KeyRow keyName={recognizer.keyName} configured={props.configured?.[recognizer.keyName]} check={props.keyChecks[recognizer.keyName]} onSaved={props.onKeySaved} />
+        {recognizer.translateOption && (
           <label className="flex items-center justify-between gap-3 text-sm">
             <span>
               同时翻译成中文
@@ -108,24 +121,21 @@ export function SettingsPage(props: SettingsPageProps) {
       </section>
 
       <section className="flex flex-col gap-3 rounded-xl border bg-card p-4">
-        <h2 className="text-sm font-medium">通用</h2>
-        <label className="flex flex-col gap-1 text-sm">
-          <span>回复用的模型</span>
-          <select value={props.replyProvider} onChange={(event) => props.onReplyProviderChange(event.target.value as ReplyProvider)} className={FIELD_CLASS}>
-            <option value="deepseek">DeepSeek</option>
-            <option value="claude-os">Claude（OS）</option>
-          </select>
-        </label>
+        <h2 className="text-sm font-medium">翻译与建议回复（模型）</h2>
+        <OptionCards name="模型" options={REPLY_PROVIDERS} value={props.replyProvider} onChange={props.onReplyProviderChange} />
         {replyIsDeepseek ? (
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="text-xs text-muted-foreground">DeepSeek 模型</span>
-            <input
-              value={props.deepseekModel}
-              onChange={(event) => props.onDeepseekModelChange(event.target.value)}
-              placeholder={props.reply?.deepseek.model ?? "deepseek-flash"}
-              className={FIELD_CLASS}
-            />
-          </label>
+          <>
+            <KeyRow keyName={DEEPSEEK_KEY} configured={props.configured?.[DEEPSEEK_KEY]} check={props.keyChecks[DEEPSEEK_KEY]} onSaved={props.onKeySaved} />
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="text-xs text-muted-foreground">DeepSeek 模型</span>
+              <input
+                value={props.deepseekModel}
+                onChange={(event) => props.onDeepseekModelChange(event.target.value)}
+                placeholder={props.reply?.deepseek.model ?? "deepseek-flash"}
+                className={FIELD_CLASS}
+              />
+            </label>
+          </>
         ) : (
           <ModelSettings />
         )}
@@ -161,7 +171,7 @@ function ReplyStatusLine({ health }: { health: Health }) {
   if (health.kind === "unknown") return null
   return (
     <p className="text-xs">
-      回复状态：
+      模型状态：
       {health.kind === "ok" && <span className="text-emerald-600 dark:text-emerald-400">可用</span>}
       {health.kind === "missing" && <span className="text-muted-foreground">未配置（{health.names.join("、")}）</span>}
       {health.kind === "error" && <span className="text-destructive">错误：{health.message}</span>}

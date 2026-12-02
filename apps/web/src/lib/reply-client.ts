@@ -1,4 +1,4 @@
-import type { ReplyInput, ReplyResult } from "@api/reply/types"
+import type { ReplyInput, ReplyMode, ReplyResult } from "@api/reply/types"
 import { ask, LlmError } from "./llm"
 
 export type ReplyProvider = "deepseek" | "claude-os"
@@ -56,12 +56,13 @@ function fromLlmError(error: unknown): ReplyFailure {
   return new ReplyFailure("failed", error instanceof Error ? error.message : String(error))
 }
 
-export async function requestReply(settings: ReplySettings, input: ReplyInput): Promise<ReplyOutcome> {
+export async function requestReply(settings: ReplySettings, input: ReplyInput, mode: ReplyMode = "reply"): Promise<ReplyOutcome> {
   const started = performance.now()
   try {
     if (settings.provider === "deepseek") {
       const { result } = await postJson<{ result: ReplyResult }>("/api/reply", {
         input,
+        mode,
         model: settings.deepseekModel || undefined,
       })
       return { result, roundTripMs: Math.round(performance.now() - started) }
@@ -72,13 +73,14 @@ export async function requestReply(settings: ReplySettings, input: ReplyInput): 
         prompt: string
         schema: Record<string, unknown>
       }
-    }>("/api/reply/prompt", { input })
+    }>("/api/reply/prompt", { input, mode })
     const answer = await ask(request.prompt, {
       system: request.system,
       schema: request.schema,
       timeoutSeconds: 30,
     })
     const { result } = await postJson<{ result: ReplyResult }>("/api/reply/finalize", {
+      mode,
       raw: answer.json ?? answer.text,
       meta: {
         model: answer.model,

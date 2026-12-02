@@ -22,8 +22,9 @@ import { applyLatencyDefaults } from "@/lib/os-model"
 import { loadPreferences, parseKeyterms, savedSource, savePreferences } from "@/lib/preferences"
 import type { ReplyProvider } from "@/lib/reply-client"
 import { useKeyChecks } from "@/lib/key-check-store"
-import { type Health, replyHealth, schemeHealth } from "@/lib/scheme-health"
-import { resolveScheme, schemeById, type SchemeId } from "@/lib/schemes"
+import { type Health, modelNeeded, recognitionHealth, replyHealth } from "@/lib/health"
+import { defaultRecognizer, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer } from "@/lib/recognizers"
+import { replyProviderLabel } from "@/lib/reply-providers"
 import { ORDINARY_CALL, PHONE_SOUND } from "@/lib/sources"
 
 const EXPECTED_KILOBYTES_PER_SECOND = 96
@@ -45,8 +46,9 @@ export function App() {
   const phoneReady = Boolean(activeSerial) && Boolean(devices?.scrcpy.available)
   const target = useMemo(() => (phoneReady && activeSerial ? { source, serial: activeSerial } : undefined), [phoneReady, activeSerial, source])
 
-  const [scheme, setScheme] = useState<SchemeId>(() => resolveScheme(loadPreferences()))
-  const sttProvider = schemeById(scheme).sttProvider
+  const [recognizerChoice, setRecognizerChoice] = useState<RecognizerId | undefined>(() => resolveRecognizer(loadPreferences()))
+  const [recognize, setRecognize] = useState(() => resolveRecognize(loadPreferences()))
+  const [suggestReply, setSuggestReply] = useState(() => loadPreferences().suggestReply ?? true)
   const [translate, setTranslate] = useState(() => loadPreferences().translate ?? false)
   const [topic, setTopic] = useState(() => loadPreferences().topic ?? "")
   const [keytermsText, setKeytermsText] = useState(() => loadPreferences().keyterms ?? "")
@@ -54,6 +56,8 @@ export function App() {
   const [deepseekModel, setDeepseekModel] = useState(() => loadPreferences().deepseekModel ?? "")
   const [difficulty, setDifficulty] = useState<"n5" | "n4">(() => (loadPreferences().difficulty === "n4" ? "n4" : "n5"))
   const providers = useProviders()
+  const recognizer = recognizerById(recognizerChoice ?? defaultRecognizer(providers.configured))
+  const providerTranslates = recognize && Boolean(recognizer.translateOption) && translate
 
   const [host] = useState(() => new ConversationHost())
   const { conversation } = host
@@ -61,8 +65,8 @@ export function App() {
   const topicRef = useRef(topic)
   useEffect(() => {
     topicRef.current = topic
-    host.configure({ topic, keyterms, difficulty }, { provider: replyProvider, deepseekModel })
-  }, [host, topic, keyterms, difficulty, replyProvider, deepseekModel])
+    host.configure({ topic, keyterms, difficulty, suggestReply, providerTranslates }, { provider: replyProvider, deepseekModel })
+  }, [host, topic, keyterms, difficulty, suggestReply, providerTranslates, replyProvider, deepseekModel])
 
   const snapshot = useSyncExternalStore(conversation.subscribe, conversation.getSnapshot)
 
@@ -74,10 +78,10 @@ export function App() {
     () => ({
       topic: topicRef.current,
       keyterms,
-      provider: sttProvider || undefined,
-      translate,
+      provider: recognize ? recognizer.id : undefined,
+      translate: providerTranslates,
     }),
-    [keyterms, sttProvider, translate],
+    [keyterms, recognize, recognizer.id, providerTranslates],
   )
   const { refresh: refreshSessions } = sessions
   const onRecorded = useCallback(() => void refreshSessions(), [refreshSessions])
@@ -92,7 +96,9 @@ export function App() {
       source,
       serial: activeSerial,
       autoGain,
-      scheme,
+      recognizer: recognizerChoice,
+      recognize,
+      suggestReply,
       translate,
       topic,
       keyterms: keytermsText,
@@ -100,7 +106,7 @@ export function App() {
       deepseekModel,
       difficulty,
     })
-  }, [source, activeSerial, autoGain, scheme, translate, topic, keytermsText, replyProvider, deepseekModel, difficulty])
+  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translate, topic, keytermsText, replyProvider, deepseekModel, difficulty])
 
   const { recording } = capture
   useEffect(() => {
@@ -109,9 +115,7 @@ export function App() {
 
   const canStart = phoneReady
   const kilobytesPerSecond = capture.stats.bytesPerSec / 1000
-  const selectedScheme = schemeById(scheme)
   const keyChecks = useKeyChecks()
-  const health = schemeHealth(selectedScheme, replyProvider, providers.configured, snapshot, keyChecks)
 
   const openSettings = () => {
     mainScrollY.current = window.scrollY
@@ -125,8 +129,8 @@ export function App() {
     <>
       {onSettings && (
         <SettingsPage
-          scheme={scheme}
-          onSchemeChange={setScheme}
+          recognizer={recognizer.id}
+          onRecognizerChange={setRecognizerChoice}
           translate={translate}
           onTranslateChange={setTranslate}
           replyProvider={replyProvider}
@@ -159,7 +163,15 @@ export function App() {
             </div>
           </header>
 
-          <SchemeLine label={selectedScheme.label} health={health} onOpenSettings={openSettings} />
+          <StatusLine
+            recognition={recognize ? { label: recognizer.shortName, health: recognitionHealth(recognizer, providers.configured, keyChecks) } : undefined}
+            model={
+              modelNeeded(suggestReply, providerTranslates)
+                ? { label: replyProviderLabel(replyProvider), translateOnly: !suggestReply, health: replyHealth(replyProvider, providers.configured, snapshot, keyChecks) }
+                : undefined
+            }
+            onOpenSettings={openSettings}
+          />
 
           <PhoneStatus devices={devices} loading={loading} fetchError={fetchError} serial={activeSerial} onSerialChange={setSerial} onRefresh={refresh} />
 
@@ -211,6 +223,14 @@ export function App() {
               </div>
 
               <div className="flex flex-col gap-2 text-sm">
+                <label className="flex items-center justify-between gap-3">
+                  <span>识别</span>
+                  <Switch checked={recognize} disabled={recording} onCheckedChange={setRecognize} />
+                </label>
+                <label className="flex items-center justify-between gap-3">
+                  <span>建议回复</span>
+                  <Switch checked={suggestReply} onCheckedChange={setSuggestReply} />
+                </label>
                 <label className="flex items-center justify-between gap-3">
                   <span>自动放大</span>
                   <Switch checked={autoGain} onCheckedChange={setAutoGain} />
@@ -267,7 +287,7 @@ export function App() {
             </section>
           </div>
 
-          <ConversationPanel snapshot={snapshot} conversation={conversation} />
+          <ConversationPanel snapshot={snapshot} conversation={conversation} suggestReply={suggestReply} />
 
           <section className="rounded-xl border bg-card p-4">
             <SessionsList sessions={sessions.sessions} error={sessions.error} onDelete={sessions.remove} />
@@ -278,14 +298,33 @@ export function App() {
   )
 }
 
-function SchemeLine({ label, health, onOpenSettings }: { label: string; health: Health; onOpenSettings: () => void }) {
+interface StatusPart {
+  label: string
+  health: Health
+  translateOnly?: boolean
+}
+
+function HealthText({ health }: { health: Health }) {
   return (
-    <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+    <>
+      {health.kind === "ok" && <span className="text-emerald-600 dark:text-emerald-400"> · 可用</span>}
+      {health.kind === "missing" && <span> · 未配置 {health.names.join("、")}</span>}
+      {health.kind === "error" && <span className="text-destructive"> · 错误：{health.message}</span>}
+    </>
+  )
+}
+
+function StatusLine({ recognition, model, onOpenSettings }: { recognition?: StatusPart; model?: StatusPart; onOpenSettings: () => void }) {
+  return (
+    <p className="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
       <span>
-        方案：{label}
-        {health.kind === "ok" && <span className="text-emerald-600 dark:text-emerald-400"> · 可用</span>}
-        {health.kind === "missing" && <span> · 未配置 {health.names.join("、")}</span>}
-        {health.kind === "error" && <span className="text-destructive"> · 错误：{health.message}</span>}
+        识别：{recognition ? recognition.label : "已关"}
+        {recognition && <HealthText health={recognition.health} />}
+      </span>
+      <span>
+        模型：{model ? model.label : "未使用"}
+        {model?.translateOnly && <span> · 仅翻译</span>}
+        {model && <HealthText health={model.health} />}
       </span>
       <button type="button" onClick={onOpenSettings} className="text-primary underline-offset-4 hover:underline">
         去设置

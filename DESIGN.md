@@ -85,7 +85,7 @@
 
 ## 前端
 
-`apps/web`：App（页面）、`hooks/use-capture`（链路、预热状态与各消费者）、`hooks/use-devices`（SSE + 轮询）、`hooks/use-sessions`、`lib/capture-client`（WebSocket 链路与监听播放）、`components/status-panel`（大状态与说话指示）、`components/sessions-list`、`public/pcm-worklet.js`（监听播放）。主界面没有来源选择：手机状态、一个大的开始 / 停止、状态、电平、自动放大与监听开关、录音列表。设置在 `/settings`（`components/settings-page`、`key-row`；`hooks/use-pathname` 用 `history.pushState` + `popstate` 切换，没有路由库），App 一直挂着 `useCapture` 等，只是切换哪个视图可见（主视图用 `hidden`），所以进出设置不会断手机链路；方案定义在 `lib/schemes.ts`，申请指引在 `lib/key-guides.ts`。
+`apps/web`：App（页面）、`hooks/use-capture`（链路、预热状态与各消费者）、`hooks/use-devices`（SSE + 轮询）、`hooks/use-sessions`、`lib/capture-client`（WebSocket 链路与监听播放）、`components/status-panel`（大状态与说话指示）、`components/sessions-list`、`public/pcm-worklet.js`（监听播放）。主界面没有来源选择：手机状态、一个大的开始 / 停止、状态、电平、自动放大与监听开关、录音列表。设置在 `/settings`（`components/settings-page`、`key-row`；`hooks/use-pathname` 用 `history.pushState` + `popstate` 切换，没有路由库），App 一直挂着 `useCapture` 等，只是切换哪个视图可见（主视图用 `hidden`），所以进出设置不会断手机链路；识别服务定义在 `lib/recognizers.ts`（含旧 `scheme` 的迁移），模型选项和 `DEEPSEEK_KEY` 在 `lib/reply-providers.ts`，申请指引在 `lib/key-guides.ts`。
 
 ## 语音识别（`apps/api/src/stt/`、`stt-session.ts`）
 
@@ -117,13 +117,14 @@
 - 一次用户操作一次模型调用：对方一句定稿，或「我想说…」一条输入。输入 = 主题、关键词、用户的说明、最近 6 轮（对方的话 + 已建议的回复，总长受限）、这一句。
 - `prompt.ts`：系统提示（中文）说明用户是初学者、主题是唯一事实依据、难度规则（默认「最简单」N5：≤ 2 句、每句约 ≤ 20 假名、です/ます、不用条件/使役/被动；「简单」N4）、把简略中文补全成完整意思（结尾问号 = 要问对方）、多音词表里的词和不能确定读音唯一的汉字词写成平假名、数字只在时间/金额/人数/个数/日期里用；带 9 个少样本例子。`their_zh` 是对方原话的逐句忠实翻译（不概括、不评论、不遗漏，语气照原样）。输出 JSON：`their_zh / intent_zh / reply_ja（≤ 40 字符）/ reply_zh / note_zh`。
 - `deepseek.ts`：`POST https://api.deepseek.com/chat/completions`，`deepseek-flash`，`thinking:{type:"disabled"}`（文档说默认开着思考）、`response_format:{type:"json_object"}`、`max_tokens:500`、20 秒超时，不流式（JSON 要完整才有用）；401/402/429/5xx 原文显示（<https://api-docs.deepseek.com/quick_start/error_codes>）；空内容、被截断、不是 JSON 都报错，**不重试**。
+- 两种模式（请求体 `mode: "reply" | "translate"`，默认 reply；`/api/reply`、`/api/reply/prompt`、`/api/reply/finalize` 都认）：`translate` 用单独的小系统提示和只有 `their_zh` 的 schema（逐句忠实翻译，规则与上面同一条），结果里没有 `reply`；目标是用户自己的意图时忽略 translate，仍出回复。页面：`conversation.ts` 按「建议回复」开关选模式（`pendingMode`），识别服务已出中文且开关关时不调用，翻译用时记 `zhMs`；识别关时 `begin` 不带 provider，`SttSession` 不连任何服务但仍收页面的条目。
 - `answer.ts`：解析与校验（缺字段报错）、去掉模型写进日语里的空格、假名由 `readJapanese` 算；`reply_ja` 里残留的多音词汉字（今日）按多音词显示并标记；假名超过 50 字标「偏长」。
 - 路由：`POST /api/reply`（DeepSeek，后端调用）、`POST /api/reply/prompt`（给页面拿提示去调 OS 的 Claude）、`POST /api/reply/finalize`（校验 + 读音 + 标记，OS Claude 的答案也走这里）、`GET /api/reply/status`。
 - 页面 `lib/conversation.ts`：同时最多 2 个调用；`disabled / not_configured / unauthorized` 等「整体不可用」只在回复面板提示一次并停止自动调用（「重新生成」解除），其他失败（`busy / timeout / bad_output / failed`）原文显示在那一句上、不影响后面的句子。
 
 ## 页面（第 2 批）
 
-主界面左列：通话主题（多行）、关键词、开始 / 停止、自动放大、监听、一行「方案：… · 状态」加「去设置」。右列是监视（电平、波形、统计）。监视下面是「对话」：识别状态、每句（时间、手动标记、出字 / 定稿 / 回复用时、日语、大号假名、中文）、灰色的正在说的一句、两个输入框（对方说的日语 / 我想说…）、粘在视口底部的「建议回复」面板（超大假名、带注音的日语、中文、理解为…、提示、偏长、重新生成）和四张救场卡。录音列表里每条可展开文字记录。
+主界面左列：通话主题（多行）、关键词、开始 / 停止、识别、建议回复、自动放大、监听开关，一行「识别：… ｜ 模型：… · 状态」加「去设置」。右列是监视（电平、波形、统计）。监视下面是「对话」：识别状态、每句（时间、手动标记、出字 / 定稿 / 翻译 / 回复用时、日语、大号假名、中文）、灰色的正在说的一句、两个输入框（对方说的日语 / 我想说…）、粘在视口底部的「建议回复」面板（超大假名、带注音的日语、中文、理解为…、提示、偏长、重新生成）和四张救场卡。录音列表里每条可展开文字记录。
 
 ## 基准
 
@@ -139,4 +140,4 @@
 - 整合：`node apps/api/scripts/fake-phone-e2e.cjs`（在 apps/api 下运行）用假 adb（`track-devices`、offline、absent）和假 scrcpy socket 跑真实后端：预热、开始、手机掉线、回来、再消失再回来，检查重连状态、出帧与清理调用。
 - 链路：`node apps/api/scripts/check-stream.mjs <port> test-tone 4`（`MODE=cold` 测冷启动；手机用 `node ... <port> android-media-dup 10 <serial>`，量出开始到第一帧的时间与原始 / 放大电平）。
 
-**Key 检测**（`key-check.ts`，`POST /api/secrets/check {name}` → `{ok:true, detail, region?}` 或 `{ok:false, reason, configured}`；注入 fetch 与 WebSocket 探测函数，测试不连网）：阿里依次探测国际、国内实时端点（`session.created` 即通过，401 换下一个，其他拒绝或网络错误直接报告），通过后路由把地域写进 `DASHSCOPE_REGION`；DeepSeek 读 `/user/balance`（`balance_infos` 每个币种一项且顺序不定，只列有余额的）；ElevenLabs 读 `/v1/user`，401 的 `detail.status` 是 `invalid_api_key` 为无效、响应里有 `missing_permissions` 当 key 有效；Soniox 读 `/v1/models`。前端 `lib/key-check-store.ts` 保存每个 key 最近一次结果（页面生命周期内），设置页打开时对已配置的 key 检测，`KeyRow` 显示并可重新检测；`scheme-health.ts` 用它在主界面一行状态里报告 key 失败。
+**Key 检测**（`key-check.ts`，`POST /api/secrets/check {name}` → `{ok:true, detail, region?}` 或 `{ok:false, reason, configured}`；注入 fetch 与 WebSocket 探测函数，测试不连网）：阿里依次探测国际、国内实时端点（`session.created` 即通过，401 换下一个，其他拒绝或网络错误直接报告），通过后路由把地域写进 `DASHSCOPE_REGION`；DeepSeek 读 `/user/balance`（`balance_infos` 每个币种一项且顺序不定，只列有余额的）；ElevenLabs 读 `/v1/user`，401 的 `detail.status` 是 `invalid_api_key` 为无效、响应里有 `missing_permissions` 当 key 有效；Soniox 读 `/v1/models`。前端 `lib/key-check-store.ts` 保存每个 key 最近一次结果（页面生命周期内），设置页打开时对已配置的 key 检测，`KeyRow` 显示并可重新检测；`lib/health.ts`（`recognitionHealth`、`replyHealth`、`modelNeeded`）用它在主界面一行状态里报告 key 失败。

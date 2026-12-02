@@ -1,5 +1,6 @@
 import { readingOf } from "../stt-session.ts"
-import type { ReplyResult } from "./types.ts"
+import type { ReplyBody } from "../types.ts"
+import type { ReplyMode, ReplyResult } from "./types.ts"
 import { LONG_REPLY_KANA_CHARS, MAX_REPLY_JA_CHARS } from "./prompt.ts"
 
 export interface ModelAnswer {
@@ -74,8 +75,15 @@ export function validateAnswer(value: unknown): ModelAnswer {
   return answer
 }
 
+function validateTranslation(value: unknown): string {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new ReplyError("bad_output", "模型返回的 JSON 不是对象")
+  const theirZh = text((value as Record<string, unknown>).their_zh, "their_zh", true)
+  if (!theirZh) throw new ReplyError("bad_output", "模型的 JSON 里 their_zh 是空的")
+  return theirZh
+}
+
 /** The reply as the page shows it: the kana comes from our own reader, whatever the model wrote. */
-export function finalizeAnswer(raw: unknown, meta: CallMeta = {}): ReplyResult {
+export function finalizeAnswer(raw: unknown, meta: CallMeta = {}): ReplyResult & { reply: ReplyBody } {
   const answer = validateAnswer(extractJson(raw))
   const reading = readingOf(answer.reply_ja) ?? { chunks: [], kana: answer.reply_ja }
   const kanaLength = [...reading.kana.replace(/\s/g, "")].length
@@ -93,4 +101,12 @@ export function finalizeAnswer(raw: unknown, meta: CallMeta = {}): ReplyResult {
       durationMs: meta.durationMs,
     },
   }
+}
+
+export function finalizeTranslation(raw: unknown): ReplyResult {
+  return { their_zh: validateTranslation(extractJson(raw)) }
+}
+
+export function finalizeByMode(raw: unknown, meta: CallMeta, mode: ReplyMode): ReplyResult {
+  return mode === "translate" ? finalizeTranslation(raw) : finalizeAnswer(raw, meta)
 }

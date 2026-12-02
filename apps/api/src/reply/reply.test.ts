@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { initAnalyzer } from "../kana/index.ts"
-import { finalizeAnswer, ReplyError } from "./answer.ts"
+import { finalizeAnswer, finalizeTranslation, ReplyError } from "./answer.ts"
 import { callDeepSeek } from "./deepseek.ts"
-import { buildReplyRequest, buildSystemPrompt, buildUserPrompt, HISTORY_TURNS, REPLY_SCHEMA, type ReplyInput, trimHistory } from "./prompt.ts"
+import { buildReplyRequest, buildSystemPrompt, buildUserPrompt, HISTORY_TURNS, REPLY_SCHEMA, type ReplyInput, TRANSLATE_SCHEMA, trimHistory } from "./prompt.ts"
 import { replyRoutes } from "./service.ts"
 
 beforeAll(() => initAnalyzer())
@@ -86,7 +86,34 @@ describe("prompt builder", () => {
   })
 })
 
+describe("translate-only prompt", () => {
+  const request = buildReplyRequest(base, "translate")
+
+  it("asks for their_zh only, with the same faithfulness rules and no reply fields", () => {
+    expect(Object.keys(TRANSLATE_SCHEMA.properties)).toEqual(["their_zh"])
+    expect(request.schema).toBe(TRANSLATE_SCHEMA)
+    expect(request.system).toMatch(/json/i)
+    for (const rule of ["完整中文翻译", "顺序不变", "不概括", "不遗漏"]) expect(request.system).toContain(rule)
+    for (const field of ["reply_ja", "reply_zh", "note_zh", "intent_zh"]) expect(request.system).not.toContain(field)
+    expect(request.prompt).toContain("何名様でしょうか")
+    expect(request.prompt).toContain("输出 json")
+    expect(request.prompt).not.toContain(TOPIC)
+  })
+
+  it("is the default reply request when no mode is given, and the user's own line always gets a reply", () => {
+    expect(buildReplyRequest(base).schema).toBe(REPLY_SCHEMA)
+    expect(buildReplyRequest({ ...base, target: { kind: "intent", text: "包间?" } }, "translate").schema).toBe(REPLY_SCHEMA)
+  })
+})
+
 describe("answer handling", () => {
+  it("accepts the translate-only shape and rejects an empty or missing translation", () => {
+    expect(finalizeTranslation({ their_zh: " 请问几位？ " })).toEqual({ their_zh: "请问几位？" })
+    expect(finalizeTranslation('{"their_zh":"好的"}')).toEqual({ their_zh: "好的" })
+    expect(() => finalizeTranslation({ their_zh: "" })).toThrow(/their_zh/)
+    expect(() => finalizeTranslation({ reply_ja: "はい。" })).toThrow(/缺少 their_zh/)
+  })
+
   const good = { their_zh: "问几位", intent_zh: "", reply_ja: "ふたりです。", reply_zh: "两位。", note_zh: "" }
 
   it("builds the reply with kana from our reader, not from the model", () => {
@@ -197,6 +224,27 @@ describe("reply routes", () => {
     expect(body.ok).toBe(true)
     expect(body.result.reply.intent).toBe("理解为：问有没有包间")
     expect(body.result.reply.reading.kana).toBe("こしつ は ありますか。")
+  })
+
+  it("translates only in translate mode: one DeepSeek call, no reply in the result", async () => {
+    const sent: { system: string }[] = []
+    const app = replyRoutes({
+      secrets: secrets({ DEEPSEEK_API_KEY: "K" }),
+      fetchImpl: async (_url, init) => (sent.push({ system: JSON.parse(String(init?.body)).messages[0].content }), jsonResponse(200, completion('{"their_zh":"请问几位？"}'))),
+    })
+    const body = await (await post(app, "/", { input: base, mode: "translate" })).json()
+    expect(body).toMatchObject({ ok: true, result: { their_zh: "请问几位？" } })
+    expect(body.result.reply).toBeUndefined()
+    expect(sent).toHaveLength(1)
+    expect(sent[0].system).not.toContain("reply_ja")
+  })
+
+  it("gives the OS Claude's prompt and finalizes its answer in translate mode too", async () => {
+    const app = replyRoutes({ secrets: secrets({}) })
+    const prompt = await (await post(app, "/prompt", { input: base, mode: "translate" })).json()
+    expect(Object.keys(prompt.request.schema.properties)).toEqual(["their_zh"])
+    const done = await (await post(app, "/finalize", { raw: { their_zh: "请问几位？" }, mode: "translate" })).json()
+    expect(done).toEqual({ ok: true, result: { their_zh: "请问几位？" } })
   })
 
   it("says 未配置 without a key and does not call out", async () => {

@@ -33,6 +33,21 @@ describe("SttSession", () => {
     expect((sent[0] as { message: string }).message).toContain("SONIOX_API_KEY")
   })
 
+  it("with no provider (识别 off) connects to nothing, takes the page's own lines, and ignores audio", async () => {
+    let started = false
+    const sent: ServerMessage[] = []
+    const session = new SttSession(
+      { provider: undefined, keyterms: [], translate: false },
+      { secrets: { get: () => "KEY" }, send: (message) => void sent.push(message), spans: () => [], start: () => ((started = true), undefined) },
+    )
+    session.start()
+    session.push(new Int16Array(480))
+    session.upsert({ id: "m1", text: "もしもし", source: "manual", speaker: "other" })
+    expect(started).toBe(false)
+    expect(sent).toEqual([{ type: "stt_status", state: "off" }])
+    expect((await session.stop()).map((entry) => entry.id)).toEqual(["m1"])
+  })
+
   it("resamples the 48 kHz frames to 16 kHz for the provider", () => {
     const { session, pushed } = setup()
     session.start()

@@ -45,22 +45,20 @@
 - [x] 「我想说…」：通话中随时用中文敲几个关键词（晚10分／包间?／2人 7点），模型结合主题和最近几轮补全成完整意思（`intent_zh`，「理解为：…」显示在回复上方）并给出日语；「说明」模式是给之后回复加的一条要求。按 `/` 聚焦。
 - [x] 基准：`pnpm --filter api bench -- <wav…>` 三家同台比出字 / 定稿延迟、CER（含假名 CER）、重连与错误；`pnpm --filter api reply-bench` 比回复模型的 p50 / p95。
 
-## 设置页与方案
+## 识别、模型与两个开关
 
-设置是独立的一页（`/settings`，主界面右上角齿轮进入，浏览器「后退」可回）。顶部选一个**方案**，下面只显示当前方案要配的东西（key、怎么申请、Soniox 的同时翻译），再下面是「通用」（回复用的模型 DeepSeek / Claude（OS）、回复难度）和「实验：普通电话」。录音中不能换方案。主界面只留一行「方案：… · 可用 / 未配置 XXX / 错误」和「去设置」。
+识别服务和模型是两件独立的事，可以自由组合；主界面有两个开关，可以分开测试：
 
-| 方案 | 识别 | 中文与建议回复 | 要的 key |
-|---|---|---|---|
-| ElevenLabs 识别 + DeepSeek（免费起步） | ElevenLabs Scribe v2 Realtime | DeepSeek | `ELEVENLABS_API_KEY`、`DEEPSEEK_API_KEY` |
-| 阿里 Qwen 识别 + DeepSeek | 阿里 Qwen3-ASR（国内 / 国际站自动识别） | DeepSeek | `DASHSCOPE_API_KEY`、`DEEPSEEK_API_KEY` |
-| Soniox 识别 + DeepSeek | Soniox（可同时出中文） | DeepSeek | `SONIOX_API_KEY`、`DEEPSEEK_API_KEY` |
-| 只要建议回复 | 不识别，对方的话手动输入 | DeepSeek | `DEEPSEEK_API_KEY` |
+- **识别**（开关，默认开）：关了「开始」只录音，不连任何识别服务；手动输入「输入对方说的日语」照常。录音中不能改，下次开始生效。
+- **建议回复**（开关，默认开，通话中随时可切）：关了对方每句话仍只调用一次模型，但只要忠实的中文翻译（`their_zh`），不要回复；建议回复面板显示「建议回复已关闭」和「为最新一句生成」（明确要求，会生成回复），四张救场卡照常。「我想说…」是用户的明确操作，不受开关影响。识别服务自己出中文（Soniox 同时翻译）且建议回复关闭时，识别出来的句子不调用模型。
 
-回复用的模型选 Claude（OS）时不需要 DeepSeek key。方案记在浏览器本地（`scheme`），没有时按旧的识别服务选择迁移。
+设置是独立的一页（`/settings`，主界面右上角齿轮进入，浏览器「后退」可回），分两块：「识别」（ElevenLabs / 阿里 Qwen / Soniox 三选一，下面只显示所选服务的 key、怎么申请、Soniox 的同时翻译；录音中不能换）和「翻译与建议回复（模型）」（DeepSeek / Claude（OS）二选一，DeepSeek 要 key 和模型名，Claude 用 OS 的模型设置；回复难度），再下面是「实验：普通电话」。要的 key：所选识别服务的 key（`ELEVENLABS_API_KEY` / `DASHSCOPE_API_KEY` / `SONIOX_API_KEY`）和 `DEEPSEEK_API_KEY`（选 Claude（OS）时不需要）。主界面只留一行「识别：… · 可用 ｜ 模型：… · 可用」和「去设置」；识别关了显示「识别：已关」，建议回复关了显示「仅翻译」，模型完全用不上时显示「模型：未使用」。
+
+选择记在浏览器本地（`recognizer`、`recognize`、`suggestReply`）。旧的 `scheme` 迁移：elevenlabs / qwen / soniox 变成对应的识别服务；「只要建议回复」变成识别关，识别服务取已配了 key 的阿里 Qwen，否则 ElevenLabs。以后加识别服务（阿里同传，同时出中文）只要在 `lib/recognizers.ts` 加一项。
 
 ## 密钥放哪里
 
-在设置页的方案里直接填 key（只写不读：页面看不到已存的值，只显示「已配置 / 未配置」，已配置的会自动检测是否可用，见下），后端写进应用目录（`data/apps/call-assist/`）下的 `.env.local`（已在 `.gitignore`，样板是 `.env.local.example`）；也可以手动编辑，格式 `名字=值`，改完不用重启：
+在设置页里直接填 key（只写不读：页面看不到已存的值，只显示「已配置 / 未配置」，已配置的会自动检测是否可用，见下），后端写进应用目录（`data/apps/call-assist/`）下的 `.env.local`（已在 `.gitignore`，样板是 `.env.local.example`）；也可以手动编辑，格式 `名字=值`，改完不用重启：
 
 | 名字 | 用途 |
 |---|---|

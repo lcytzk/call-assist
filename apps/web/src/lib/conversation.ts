@@ -1,7 +1,7 @@
-import type { ReplyInput, ReplyTurn } from "@api/reply/types"
+import type { ReplyInput, ReplyMode, ReplyTurn } from "@api/reply/types"
 import type { Reading } from "@api/kana/types"
 import type { ProviderId } from "@api/stt/types"
-import type { ReplyBody, ServerMessage, TranscriptEntry } from "@api/types"
+import type { ServerMessage, TranscriptEntry } from "@api/types"
 import type { ReplyOutcome } from "./reply-client"
 import { ReplyFailure } from "./reply-client"
 
@@ -20,8 +20,10 @@ export interface ConversationSnapshot {
   entries: readonly TranscriptEntry[]
   partial: string
   stt: SttStatus
-  /** Entry id -> when its reply call began. */
+  /** Entry id -> when its model call began. */
   pending: Readonly<Record<string, number>>
+  /** Entry id -> what that call is for: a suggested reply, or only the Chinese. */
+  pendingMode: Readonly<Record<string, ReplyMode>>
   /** A reason replies cannot be had at all (model off, no key): shown once in the reply panel. */
   blocked?: { code: string; message: string }
   notes: readonly string[]
@@ -31,10 +33,14 @@ export interface ConversationContext {
   topic: string
   keyterms: string[]
   difficulty?: ReplyInput["difficulty"]
+  /** Off: a line of the other side is only translated, the one model call per line stays. */
+  suggestReply: boolean
+  /** The recogniser delivers the Chinese itself, so a recognised line needs no model call when suggestions are off. */
+  providerTranslates: boolean
 }
 
 export interface ConversationDeps {
-  requestReply(input: ReplyInput): Promise<ReplyOutcome>
+  requestReply(input: ReplyInput, mode: ReplyMode): Promise<ReplyOutcome>
   readKana(text: string): Promise<Reading | undefined>
   /** Tells the backend about an entry, so it is saved with the recording. */
   sendEntry(patch: Partial<TranscriptEntry> & { id: string }): void
@@ -53,6 +59,7 @@ export class Conversation {
   private partial = ""
   private stt: SttStatus = EMPTY_STT
   private pending: Record<string, number> = {}
+  private modes: Record<string, ReplyMode> = {}
   private blocked?: { code: string; message: string }
   private notes: string[] = []
   private manualCounter = 0
@@ -85,6 +92,7 @@ export class Conversation {
       partial: this.partial,
       stt: this.stt,
       pending: { ...this.pending },
+      pendingMode: { ...this.modes },
       blocked: this.blocked,
       notes: [...this.notes],
     }
@@ -96,6 +104,7 @@ export class Conversation {
     this.partial = ""
     this.notes = []
     this.pending = {}
+    this.modes = {}
     this.waiting.length = 0
     this.manualCounter = 0
     this.publish()
@@ -188,7 +197,7 @@ export class Conversation {
       text: trimmed,
     })
     this.publish()
-    this.enqueue(entry.id)
+    this.enqueue(entry.id, "reply")
   }
 
   /** A standing instruction for the replies that follow; no model call. */
@@ -218,20 +227,26 @@ export class Conversation {
     this.publish()
   }
 
+  /** An explicit ask for a suggested reply, whatever the switch says. */
   regenerate(id: string): void {
     this.blocked = undefined
     this.patchLocal(id, { replyError: undefined })
-    this.enqueue(id)
+    this.enqueue(id, "reply")
   }
 
   private requestAutomatically(id: string): void {
     if (this.blocked) return
-    this.enqueue(id)
+    const { suggestReply, providerTranslates } = this.deps.context()
+    if (suggestReply) return this.enqueue(id, "reply")
+    const fromRecogniser = this.entries.find((entry) => entry.id === id)?.source === "stt"
+    if (providerTranslates && fromRecogniser) return
+    this.enqueue(id, "translate")
   }
 
-  private enqueue(id: string): void {
+  private enqueue(id: string, mode: ReplyMode): void {
     if (this.pending[id] !== undefined || this.waiting.includes(id)) return
     this.pending[id] = this.now()
+    this.modes[id] = mode
     this.waiting.push(id)
     this.publish()
     this.drain()
@@ -277,24 +292,21 @@ export class Conversation {
 
   private async call(id: string): Promise<void> {
     const input = this.inputFor(id)
+    const mode = this.modes[id] ?? "reply"
     const startedAt = this.pending[id] ?? this.now()
     try {
       if (!input) return
-      const { result } = await this.deps.requestReply(input)
-      const replyMs = this.now() - startedAt
+      const { result } = await this.deps.requestReply(input, mode)
+      const elapsedMs = this.now() - startedAt
       const entry = this.entries.find((candidate) => candidate.id === id)
-      const reply: ReplyBody = result.reply
-      const patch: Partial<TranscriptEntry> = {
-        reply,
-        replyMs,
-        zh: entry?.speaker === "me" ? undefined : result.their_zh || undefined,
-        replyError: undefined,
-      }
+      const zh = entry?.speaker === "me" ? undefined : result.their_zh || undefined
+      const patch: Partial<TranscriptEntry> =
+        mode === "translate" ? { zh, zhMs: elapsedMs, replyError: undefined } : { reply: result.reply, replyMs: elapsedMs, zh, replyError: undefined }
       this.patchLocal(id, patch)
       this.deps.sendEntry({
         id,
-        reply,
-        replyMs,
+        ...(patch.reply ? { reply: patch.reply, replyMs: elapsedMs } : {}),
+        ...(mode === "translate" ? { zhMs: elapsedMs } : {}),
         ...(patch.zh ? { zh: patch.zh } : {}),
       })
     } catch (error) {
@@ -303,13 +315,18 @@ export class Conversation {
         this.blocked = { code: failure.code, message: failure.message }
         this.patchLocal(id, { replyError: undefined })
         this.waiting.length = 0
-        for (const key of Object.keys(this.pending)) if (key !== id) delete this.pending[key]
+        for (const key of Object.keys(this.pending)) {
+          if (key === id) continue
+          delete this.pending[key]
+          delete this.modes[key]
+        }
       } else {
         this.patchLocal(id, { replyError: failure.message })
         this.deps.sendEntry({ id, replyError: failure.message })
       }
     } finally {
       delete this.pending[id]
+      delete this.modes[id]
       this.publish()
     }
   }
@@ -320,12 +337,12 @@ export class Conversation {
   }
 }
 
-/** The entry whose reply the big panel shows: the newest one that has a reply, or is waiting for one. */
+/** The entry whose reply the big panel shows: the newest one that has a reply, or is waiting for one (a translate-only call is not waiting for a reply). */
 export function currentReplyEntry(snapshot: ConversationSnapshot): TranscriptEntry | undefined {
   for (let index = snapshot.entries.length - 1; index >= 0; index--) {
     const entry = snapshot.entries[index]
     if (entry.kind === "note") continue
-    if (entry.reply || snapshot.pending[entry.id] !== undefined || entry.replyError) return entry
+    if (entry.reply || snapshot.pendingMode[entry.id] === "reply" || entry.replyError) return entry
   }
   return undefined
 }

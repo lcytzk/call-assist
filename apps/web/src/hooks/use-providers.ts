@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { DEEPSEEK_KEY } from "@/lib/schemes"
+import { DEEPSEEK_KEY } from "@/lib/reply-providers"
 
 export interface ProviderStatus {
   id: string

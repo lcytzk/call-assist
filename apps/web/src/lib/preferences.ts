@@ -7,8 +7,11 @@ export interface Preferences {
   source?: string
   serial?: string
   autoGain?: boolean
+  recognizer?: string
+  recognize?: boolean
+  suggestReply?: boolean
+  /** Written before recognition and replies were chosen apart; only read to migrate. */
   scheme?: string
-  /** Written before schemes existed; only read to pick the first scheme. */
   sttProvider?: string
   translate?: boolean
   keyterms?: string

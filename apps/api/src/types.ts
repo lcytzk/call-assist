@@ -87,6 +87,8 @@ export interface TranscriptEntry {
   finalMs?: number
   /** Final to reply ready, as the page measured it. */
   replyMs?: number
+  /** Final to Chinese ready, when the call only translated (suggested replies off). */
+  zhMs?: number
   /** The provider's own translation (Soniox, when asked for). */
   translation?: string
   /** The model's Chinese for what the other party said. */

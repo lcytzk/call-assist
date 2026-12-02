@@ -55,6 +55,7 @@ function Metrics({ entry }: { entry: TranscriptEntry }) {
   const parts = [
     entry.firstPartialMs !== undefined && `出字 ${formatSeconds(entry.firstPartialMs)}`,
     entry.finalMs !== undefined && `定稿 ${formatSeconds(entry.finalMs)}`,
+    entry.zhMs !== undefined && `翻译 ${formatSeconds(entry.zhMs)}`,
     entry.replyMs !== undefined && `回复 ${formatSeconds(entry.replyMs)}`,
   ].filter(Boolean)
   return parts.length ? <span className="tabular-nums">{parts.join(" · ")}</span> : null
@@ -92,7 +93,7 @@ function OtherEntry({ entry, pending }: { entry: TranscriptEntry; pending: boole
       </p>
       <ReadingLine reading={entry.reading} className="text-xl font-medium sm:text-2xl" />
       <ChineseSlot entry={entry} pending={pending} />
-      {entry.replyError && <p className="text-xs break-words text-destructive">回复失败：{entry.replyError}</p>}
+      {entry.replyError && <p className="text-xs break-words text-destructive">模型调用失败：{entry.replyError}</p>}
     </li>
   )
 }
@@ -108,7 +109,7 @@ function MineEntry({ entry }: { entry: TranscriptEntry }) {
       </div>
       <p>{entry.text}</p>
       {entry.reply && <p className="text-xs text-muted-foreground">{entry.reply.reading.kana}</p>}
-      {entry.replyError && <p className="text-xs break-words text-destructive">回复失败：{entry.replyError}</p>}
+      {entry.replyError && <p className="text-xs break-words text-destructive">模型调用失败：{entry.replyError}</p>}
     </li>
   )
 }
@@ -126,11 +127,16 @@ function useElapsed(startedAt: number | undefined): number | undefined {
 interface ReplyPanelProps {
   snapshot: ConversationSnapshot
   conversation: Conversation
+  suggestReply: boolean
 }
 
-function ReplyPanel({ snapshot, conversation }: ReplyPanelProps) {
-  const entry = currentReplyEntry(snapshot)
-  const startedAt = entry ? snapshot.pending[entry.id] : undefined
+function ReplyPanel({ snapshot, conversation, suggestReply }: ReplyPanelProps) {
+  const newest = snapshot.entries.findLast((candidate) => candidate.kind !== "note")
+  const current = currentReplyEntry(snapshot)
+  const entry = suggestReply || current?.id === newest?.id ? current : undefined
+  const startedAt = entry && snapshot.pendingMode[entry.id] === "reply" ? snapshot.pending[entry.id] : undefined
+  const latest = snapshot.entries.findLast((candidate) => candidate.speaker === "other")
+  const latestBusy = latest ? snapshot.pending[latest.id] !== undefined : false
   const elapsed = useElapsed(startedAt)
   const [pinned, setPinned] = useState<number>()
   const reply = entry?.reply
@@ -151,7 +157,8 @@ function ReplyPanel({ snapshot, conversation }: ReplyPanelProps) {
               返回建议
             </Button>
           ) : (
-            entry && (
+            entry &&
+            (suggestReply || reply) && (
               <Button variant="ghost" size="xs" onClick={retry} disabled={startedAt !== undefined}>
                 <RefreshCw data-icon="inline-start" aria-hidden />
                 重新生成
@@ -175,6 +182,15 @@ function ReplyPanel({ snapshot, conversation }: ReplyPanelProps) {
             <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span className="min-w-0 break-words">{snapshot.blocked.message}</span>
           </div>
+        ) : !suggestReply && !reply && startedAt === undefined ? (
+          <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground" role="status">
+            建议回复已关闭
+            {latest && (
+              <Button variant="ghost" size="xs" onClick={() => conversation.regenerate(latest.id)} disabled={latestBusy}>
+                为最新一句生成
+              </Button>
+            )}
+          </p>
         ) : startedAt !== undefined ? (
           <p className="flex items-center gap-2 text-base text-muted-foreground" role="status">
             <Loader2 className="size-4 animate-spin" aria-hidden />
@@ -228,9 +244,10 @@ function ReplyPanel({ snapshot, conversation }: ReplyPanelProps) {
 interface Props {
   snapshot: ConversationSnapshot
   conversation: Conversation
+  suggestReply: boolean
 }
 
-export function ConversationPanel({ snapshot, conversation }: Props) {
+export function ConversationPanel({ snapshot, conversation, suggestReply }: Props) {
   const listRef = useRef<HTMLUListElement>(null)
   const stickToBottom = useRef(true)
   const [otherText, setOtherText] = useState("")
@@ -312,7 +329,7 @@ export function ConversationPanel({ snapshot, conversation }: Props) {
       </ul>
 
       <div className="sticky bottom-2 z-10 max-h-[60svh] overflow-y-auto rounded-xl lg:max-h-none lg:overflow-visible">
-        <ReplyPanel snapshot={snapshot} conversation={conversation} />
+        <ReplyPanel snapshot={snapshot} conversation={conversation} suggestReply={suggestReply} />
       </div>
 
       <div className="grid gap-2 md:grid-cols-2">

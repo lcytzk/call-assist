@@ -1,7 +1,8 @@
 import type { ConversationSnapshot } from "./conversation"
-import type { ReplyProvider } from "./reply-client"
 import type { KeyChecks } from "./key-check-store"
-import { DEEPSEEK_KEY, type Scheme } from "./schemes"
+import type { Recognizer } from "./recognizers"
+import { DEEPSEEK_KEY } from "./reply-providers"
+import type { ReplyProvider } from "./reply-client"
 
 export type Health = { kind: "unknown" } | { kind: "missing"; names: string[] } | { kind: "error"; message: string } | { kind: "ok" }
 
@@ -10,6 +11,12 @@ type Configured = Record<string, boolean> | undefined
 function failedCheck(checks: KeyChecks, keyName: string, name: string): Health | undefined {
   const check = checks[keyName]
   return check?.status === "failed" ? { kind: "error", message: `${name} key：${check.reason}` } : undefined
+}
+
+export function recognitionHealth(recognizer: Recognizer, configured: Configured, checks: KeyChecks): Health {
+  if (!configured) return { kind: "unknown" }
+  if (!configured[recognizer.keyName]) return { kind: "missing", names: [recognizer.keyName] }
+  return failedCheck(checks, recognizer.keyName, recognizer.shortName) ?? { kind: "ok" }
 }
 
 export function replyHealth(replyProvider: ReplyProvider, configured: Configured, snapshot: ConversationSnapshot, checks: KeyChecks): Health {
@@ -21,12 +28,7 @@ export function replyHealth(replyProvider: ReplyProvider, configured: Configured
   return message ? { kind: "error", message } : { kind: "ok" }
 }
 
-export function schemeHealth(scheme: Scheme, replyProvider: ReplyProvider, configured: Configured, snapshot: ConversationSnapshot, checks: KeyChecks): Health {
-  const reply = replyHealth(replyProvider, configured, snapshot, checks)
-  if (!configured) return reply
-  const missingRecognizer = scheme.sttKey && !configured[scheme.sttKey] ? [scheme.sttKey] : []
-  const names = [...missingRecognizer, ...(reply.kind === "missing" ? reply.names : [])]
-  if (names.length > 0) return { kind: "missing", names }
-  const recognizerFailed = scheme.sttKey && scheme.sttName ? failedCheck(checks, scheme.sttKey, scheme.sttName) : undefined
-  return recognizerFailed ?? reply
+/** The model is idle only when suggestions are off and the recogniser already supplies the Chinese. */
+export function modelNeeded(suggestReply: boolean, providerTranslates: boolean): boolean {
+  return suggestReply || !providerTranslates
 }

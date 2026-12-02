@@ -2,6 +2,9 @@ import type { ReplyBody } from "../types.ts"
 
 export type Difficulty = "n5" | "n4"
 
+/** `translate`: only the faithful Chinese of the other side's line, no suggested reply. */
+export type ReplyMode = "reply" | "translate"
+
 /** One earlier turn of the call, for the model's context. */
 export interface ReplyTurn {
   speaker: "other" | "me"
@@ -25,5 +28,6 @@ export interface ReplyInput {
 
 export interface ReplyResult {
   their_zh: string
-  reply: ReplyBody
+  /** Absent in translate mode. */
+  reply?: ReplyBody
 }
