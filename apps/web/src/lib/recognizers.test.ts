@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { defaultRecognizer, resolveRecognize, resolveRecognizer } from "./recognizers"
+import { defaultRecognizer, recognizerById, RECOGNIZERS, resolveRecognize, resolveRecognizer, suppliesChinese } from "./recognizers"
 
 describe("migrating the saved scheme", () => {
   it("keeps the recogniser of an old scheme and recognition on", () => {
@@ -20,8 +20,18 @@ describe("migrating the saved scheme", () => {
   })
 
   it("defaults to the recogniser whose key is set, else ElevenLabs", () => {
-    expect(defaultRecognizer({ DASHSCOPE_API_KEY: true })).toBe("qwen")
+    expect(defaultRecognizer({ DASHSCOPE_API_KEY: true })).toBe("qwen-livetranslate")
     expect(defaultRecognizer({ DASHSCOPE_API_KEY: false })).toBe("elevenlabs")
     expect(defaultRecognizer(undefined)).toBe("elevenlabs")
+  })
+})
+
+describe("which recognisers supply the Chinese", () => {
+  it("lists 阿里同传 first and has it always translate, while Soniox follows its switch", () => {
+    expect(RECOGNIZERS[0].id).toBe("qwen-livetranslate")
+    expect(suppliesChinese(recognizerById("qwen-livetranslate"), false)).toBe(true)
+    expect(suppliesChinese(recognizerById("soniox"), false)).toBe(false)
+    expect(suppliesChinese(recognizerById("soniox"), true)).toBe(true)
+    expect(suppliesChinese(recognizerById("qwen"), true)).toBe(false)
   })
 })

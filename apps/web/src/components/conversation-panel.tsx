@@ -68,7 +68,7 @@ function ChineseSlot({ entry, pending }: { entry: TranscriptEntry; pending: bool
       {zh ? (
         <span>
           {zh}
-          {!entry.zh && entry.translation && <span className="ml-1.5 text-xs text-muted-foreground">识别服务翻译</span>}
+          {!entry.zh && entry.translation && <span className="ml-1.5 text-xs text-muted-foreground">{entry.provider === "qwen-livetranslate" ? "同传" : "识别服务翻译"}</span>}
         </span>
       ) : pending ? (
         <span className="text-muted-foreground">翻译中…</span>

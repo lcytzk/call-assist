@@ -5,10 +5,10 @@ import { ArrowLeft } from "lucide-react"
 import { useEffect } from "react"
 import { KeyRow } from "@/components/key-row"
 import { ModelSettings } from "@/components/model-settings"
-import type { ReplyBackendStatus } from "@/hooks/use-providers"
+import type { ProviderStatus, ReplyBackendStatus } from "@/hooks/use-providers"
 import { FIELD_CLASS } from "@/lib/field-class"
 import type { ReplyProvider } from "@/lib/reply-client"
-import { type KeyChecks, runKeyCheck } from "@/lib/key-check-store"
+import { checkOfModel, type KeyChecks, runKeyCheck } from "@/lib/key-check-store"
 import type { Health } from "@/lib/health"
 import { RECOGNIZERS, type RecognizerId, recognizerById } from "@/lib/recognizers"
 import { DEEPSEEK_KEY, REPLY_PROVIDERS } from "@/lib/reply-providers"
@@ -28,6 +28,7 @@ export interface SettingsPageProps {
   onOrdinaryCallChange: (enabled: boolean) => void
   recording: boolean
   configured: Record<string, boolean> | undefined
+  recognizerInfo: ProviderStatus | undefined
   reply: ReplyBackendStatus | undefined
   statusError: string | undefined
   replyHealth: Health
@@ -41,6 +42,8 @@ interface Option<Id extends string> {
   label: string
   summary: string
   tag?: string
+  /** One short line about the option's current state, e.g. its key check. */
+  status?: { text: string; ok: boolean }
 }
 
 function OptionCards<Id extends string>({
@@ -78,6 +81,7 @@ function OptionCards<Id extends string>({
               {option.tag && <Badge variant="secondary">{option.tag}</Badge>}
             </span>
             <span className="text-xs text-muted-foreground">{option.summary}</span>
+            {option.status && <span className={option.status.ok ? "text-xs text-emerald-600 dark:text-emerald-400" : "text-xs text-destructive"}>{option.status.text}</span>}
           </span>
         </label>
       ))}
@@ -89,6 +93,9 @@ export function SettingsPage(props: SettingsPageProps) {
   const recognizer = recognizerById(props.recognizer)
   const replyIsDeepseek = props.replyProvider === "deepseek"
   const configuredKeys = [recognizer.keyName, ...(replyIsDeepseek ? [DEEPSEEK_KEY] : [])].filter((keyName) => props.configured?.[keyName]).join(",")
+
+  const recognizerOptions = RECOGNIZERS.map((option) => ({ ...option, status: cardStatus(option.keyName, option.modelId, props) }))
+  const recognizerCheck = checkOfModel(props.keyChecks[recognizer.keyName], recognizer.modelId)
 
   useEffect(() => {
     for (const keyName of configuredKeys.split(",").filter(Boolean)) void runKeyCheck(keyName)
@@ -105,10 +112,16 @@ export function SettingsPage(props: SettingsPageProps) {
 
       <section className="flex flex-col gap-3 rounded-xl border bg-card p-4">
         <h2 className="text-sm font-medium">识别</h2>
-        <OptionCards name="识别服务" options={RECOGNIZERS} value={props.recognizer} disabled={props.recording} onChange={props.onRecognizerChange} />
+        <OptionCards name="识别服务" options={recognizerOptions} value={props.recognizer} disabled={props.recording} onChange={props.onRecognizerChange} />
         {props.recording && <p className="text-xs text-muted-foreground">正在录音，停止后才能换识别服务。</p>}
         {props.statusError && <p className="text-xs text-destructive">读不到配置状态：{props.statusError}</p>}
-        <KeyRow keyName={recognizer.keyName} configured={props.configured?.[recognizer.keyName]} check={props.keyChecks[recognizer.keyName]} onSaved={props.onKeySaved} />
+        {props.recognizerInfo && (
+          <p className="text-xs text-muted-foreground">
+            模型：{props.recognizerInfo.model}
+            {props.recognizerInfo.region && ` · ${props.recognizerInfo.region}`}
+          </p>
+        )}
+        <KeyRow keyName={recognizer.keyName} configured={props.configured?.[recognizer.keyName]} check={recognizerCheck} onSaved={props.onKeySaved} />
         {recognizer.translateOption && (
           <label className="flex items-center justify-between gap-3 text-sm">
             <span>
@@ -165,6 +178,14 @@ export function SettingsPage(props: SettingsPageProps) {
       </section>
     </div>
   )
+}
+
+function cardStatus(keyName: string, modelId: string | undefined, { configured, keyChecks }: SettingsPageProps): Option<string>["status"] {
+  if (!configured?.[keyName]) return undefined
+  const check = checkOfModel(keyChecks[keyName], modelId)
+  if (check?.status === "ok") return { text: "可用", ok: true }
+  if (check?.status === "failed") return { text: check.short ?? check.reason, ok: false }
+  return undefined
 }
 
 function ReplyStatusLine({ health }: { health: Health }) {

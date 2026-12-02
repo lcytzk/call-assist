@@ -7,6 +7,7 @@ import { STT_SAMPLE_RATE } from "./types.ts"
  * (query parameters, `input_audio_chunk`, `partial_transcript`, `committed_transcript[_with_timestamps]`, the error types).
  */
 export const ELEVENLABS_URL = "wss://api.elevenlabs.io/v1/speech-to-text/realtime"
+export const ELEVENLABS_MODEL = "scribe_v2_realtime"
 export const MAX_KEYTERMS = 50
 export const MAX_KEYTERM_LENGTH = 20
 const SESSION_LIMIT_MS = 10 * 60 * 1000
@@ -52,7 +53,7 @@ export class ElevenLabsStream extends WsStreamAdapter {
 
   protected url(): string {
     const query = new URLSearchParams({
-      model_id: this.settings.model ?? "scribe_v2_realtime",
+      model_id: this.settings.model ?? ELEVENLABS_MODEL,
       audio_format: "pcm_16000",
       language_code: this.options.language,
       commit_strategy: "vad",

@@ -120,8 +120,10 @@ export function buildUserPrompt(input: ReplyInput): string {
     lines.push(`【最近的对话】\n${rendered.join("\n")}`)
   }
   lines.push(
-    input.target.kind === "other"
-      ? `【现在要处理】对方刚说：「${clip(input.target.text, 400)}」\ntheir_zh 要完整翻译这句话，不要概括；再给出用户的回复（intent_zh 留空字符串）。输出 json。`
+    input.target.kind === "other" && input.target.zh
+      ? `【现在要处理】对方刚说：「${clip(input.target.text, 400)}」\n它的中文翻译已经显示给用户：「${clip(input.target.zh, 400)}」。their_zh 和 intent_zh 都留空字符串，只给出用户的回复。输出 json。`
+      : input.target.kind === "other"
+        ? `【现在要处理】对方刚说：「${clip(input.target.text, 400)}」\ntheir_zh 要完整翻译这句话，不要概括；再给出用户的回复（intent_zh 留空字符串）。输出 json。`
       : `【现在要处理】用户想说（中文，可能很简略）：「${clip(input.target.text, 200)}」\n请补全成完整意思写进 intent_zh，并给出日语回复（their_zh 留空字符串）。输出 json。`,
   )
   return lines.join("\n\n")

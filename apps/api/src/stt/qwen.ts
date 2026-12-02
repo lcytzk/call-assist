@@ -1,6 +1,5 @@
 import type WebSocket from "ws"
-import { type FailureInfo, WsStreamAdapter } from "./base-adapter.ts"
-import { classifyDashscopeError, DASHSCOPE_REGIONS, type DashscopeRegion, parseDashscopeRegion, parseErrorFrame } from "./dashscope.ts"
+import { DashscopeRealtimeStream } from "./dashscope-stream.ts"
 
 /**
  * Qwen3-ASR-Flash-Realtime on Alibaba Cloud Model Studio, international (Singapore) or China mainland (Beijing) endpoint.
@@ -15,86 +14,37 @@ interface ItemTiming {
   endMs?: number
 }
 
-export class QwenStream extends WsStreamAdapter {
-  protected readonly chunkSamples = 1600
-  protected readonly flushTimeoutMs = 4000
+export function qwenSessionConfig(language: string, corpus = "", silenceMs = 500) {
+  return {
+    input_audio_format: "pcm",
+    sample_rate: 16000,
+    input_audio_transcription: { language, ...(corpus ? { corpus: { text: corpus } } : {}) },
+    turn_detection: { type: "server_vad", threshold: 0.2, silence_duration_ms: silenceMs },
+  }
+}
 
-  private eventCounter = 0
+export class QwenStream extends DashscopeRealtimeStream {
+  protected readonly flushTimeoutMs = 4000
+  protected readonly defaultModel = QWEN_MODEL
+
   private segmentId = 0
   private readonly items = new Map<string, ItemTiming>()
   private readonly finished = new Set<string>()
   private firstSeenMs = new Map<string, number>()
-  private regionKnown = parseDashscopeRegion(this.settings.extra?.DASHSCOPE_REGION)
-  private region: DashscopeRegion = this.regionKnown ?? "intl"
-  private fellBackToCn = false
-
-  private eventId(): string {
-    return `event_${++this.eventCounter}`
-  }
-
-  protected url(): string {
-    const base = this.settings.url ?? DASHSCOPE_REGIONS[this.region].url
-    return `${base}${base.includes("?") ? "&" : "?"}model=${this.settings.model ?? QWEN_MODEL}`
-  }
-
-  /** With no known region, a rejection on the international site may only mean the key is a mainland one: try that once. */
-  protected classifyHandshake(status: number, body: string): FailureInfo {
-    if (status === 401 && !this.settings.url && !this.regionKnown && this.region === "intl") {
-      this.region = "cn"
-      this.fellBackToCn = true
-      return { message: "国际站不认这个 key，改试中国大陆站", verdict: "retry" }
-    }
-    return super.classifyHandshake(status, body)
-  }
-
-  protected headers(): Record<string, string> {
-    return { Authorization: `Bearer ${this.settings.apiKey}`, "OpenAI-Beta": "realtime=v1" }
-  }
 
   protected onOpen(ws: WebSocket): void {
     const corpus = [this.options.topic, ...(this.options.keyterms ?? [])].filter(Boolean).join("\n").slice(0, MAX_CORPUS_CHARS)
     const silenceMs = Number(this.settings.extra?.QWEN_SILENCE_MS ?? 500)
-    ws.send(
-      JSON.stringify({
-        event_id: this.eventId(),
-        type: "session.update",
-        session: {
-          input_audio_format: "pcm",
-          sample_rate: 16000,
-          input_audio_transcription: { language: this.options.language, ...(corpus ? { corpus: { text: corpus } } : {}) },
-          turn_detection: { type: "server_vad", threshold: 0.2, silence_duration_ms: silenceMs },
-        },
-      }),
-    )
+    ws.send(JSON.stringify({ event_id: this.eventId(), type: "session.update", session: qwenSessionConfig(this.options.language, corpus, silenceMs) }))
   }
 
-  protected encodeAudio(pcm: Int16Array): string {
-    return JSON.stringify({ event_id: this.eventId(), type: "input_audio_buffer.append", audio: Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString("base64") })
-  }
-
-  protected sendFinish(ws: WebSocket): boolean {
-    ws.send(JSON.stringify({ event_id: this.eventId(), type: "session.finish" }))
-    return true
-  }
-
-  protected onMessage(text: string): void {
-    const message = JSON.parse(text) as Record<string, unknown> & { type?: string; item_id?: string }
-    const errorDetail = parseErrorFrame(message)
-    if (errorDetail) {
-      const { text: description, verdict, minDelayMs } = classifyDashscopeError(errorDetail)
-      return this.providerError(description, verdict, minDelayMs)
-    }
+  protected onEvent(message: Record<string, unknown> & { type?: string }, text: string): void {
+    const itemId = message.item_id as string | undefined
     const receivedAt = this.now()
-    const itemId = message.item_id
 
     switch (message.type) {
       case "session.updated":
-        if (this.fellBackToCn) {
-          this.fellBackToCn = false
-          this.regionKnown = "cn"
-          this.settings.rememberRegion?.("cn")
-        }
-        return this.markReady()
+        return this.sessionReady()
       case "input_audio_buffer.speech_started": {
         const timing = this.itemTiming(itemId)
         timing.startMs = this.baseMs + Number(message.audio_start_ms ?? 0)

@@ -1,4 +1,4 @@
-export type RecognizerId = "elevenlabs" | "qwen" | "soniox"
+export type RecognizerId = "qwen-livetranslate" | "elevenlabs" | "qwen" | "soniox"
 
 export interface Recognizer {
   id: RecognizerId
@@ -10,9 +10,26 @@ export interface Recognizer {
   shortName: string
   /** The provider can also return the Chinese itself, switched on in settings. */
   translateOption?: boolean
+  /** The provider always returns the Chinese itself. */
+  alwaysTranslates?: boolean
+  /** Which model of a shared key this is, as the key check names it. */
+  modelId?: string
+}
+
+export function suppliesChinese(recognizer: Recognizer, translateSwitch: boolean): boolean {
+  return Boolean(recognizer.alwaysTranslates || (recognizer.translateOption && translateSwitch))
 }
 
 export const RECOGNIZERS: Recognizer[] = [
+  {
+    id: "qwen-livetranslate",
+    label: "阿里同传",
+    summary: "日语原文 + 中文同传，免费额度内",
+    keyName: "DASHSCOPE_API_KEY",
+    shortName: "阿里同传",
+    alwaysTranslates: true,
+    modelId: "qwen-livetranslate",
+  },
   {
     id: "elevenlabs",
     label: "ElevenLabs",
@@ -27,6 +44,7 @@ export const RECOGNIZERS: Recognizer[] = [
     summary: "Qwen3-ASR，国内外都能用",
     keyName: "DASHSCOPE_API_KEY",
     shortName: "阿里 Qwen",
+    modelId: "qwen",
   },
   {
     id: "soniox",
@@ -68,6 +86,6 @@ export function resolveRecognize(saved: SavedRecognition): boolean {
 
 /** Used when nothing was chosen: the one that already has a key, otherwise the one with a free start. */
 export function defaultRecognizer(configured: Record<string, boolean> | undefined): RecognizerId {
-  if (configured?.[recognizerById("qwen").keyName]) return "qwen"
+  if (configured?.[recognizerById("qwen-livetranslate").keyName]) return "qwen-livetranslate"
   return "elevenlabs"
 }

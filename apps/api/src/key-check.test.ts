@@ -24,15 +24,15 @@ describe("DashScope", () => {
   const invalid: RealtimeProbe = { kind: "rejected", status: 401, body: '{"code":"InvalidApiKey","message":"Invalid API-key provided."}' }
 
   it("finds a mainland key on the second try", async () => {
-    expect(await checkKey("DASHSCOPE_API_KEY", "k", byRegion({ intl: invalid, cn: { kind: "ready" } }))).toEqual({ ok: true, detail: "可用 · 中国大陆（北京）", region: "cn" })
+    expect(await checkKey("DASHSCOPE_API_KEY", "k", byRegion({ intl: invalid, cn: { kind: "ready" } }))).toMatchObject({ ok: true, detail: "可用 · 中国大陆（北京）", region: "cn" })
   })
 
   it("stops at the international site when it accepts the key", async () => {
     const urls: string[] = []
     const result = await checkKey("DASHSCOPE_API_KEY", "k", deps({ probeRealtime: async (url) => (urls.push(url), { kind: "ready" }) }))
-    expect(result).toEqual({ ok: true, detail: "可用 · 国际（新加坡）", region: "intl" })
-    expect(urls).toHaveLength(1)
-    expect(urls[0]).toContain("model=qwen3-asr-flash-realtime")
+    expect(result).toMatchObject({ ok: true, detail: "可用 · 国际（新加坡）", region: "intl" })
+    expect(urls).toHaveLength(2)
+    expect(urls.map((url) => new URL(url).searchParams.get("model"))).toEqual(["qwen3.8-livetranslate-flash-realtime", "qwen3-asr-flash-realtime"])
   })
 
   it("names the provider's error code when neither region accepts the key", async () => {
@@ -46,7 +46,31 @@ describe("DashScope", () => {
 
   it("does not call a non-401 rejection a wrong region", async () => {
     const result = await checkKey("DASHSCOPE_API_KEY", "k", byRegion({ intl: { kind: "rejected", status: 403, body: '{"code":"AccessDenied"}' }, cn: invalid }))
-    expect(result).toMatchObject({ ok: false, reason: "国际（新加坡）站拒绝了连接（HTTP 403 AccessDenied）" })
+    expect(result).toMatchObject({ ok: false, reason: "同传 HTTP 403 AccessDenied · 纯识别 HTTP 403 AccessDenied" })
+  })
+})
+
+describe("DashScope with two models", () => {
+  const arrears: RealtimeProbe = { kind: "refused", code: "Arrearage", message: "Access denied, please make sure your account is in good standing." }
+  const byModel = (answers: Record<string, RealtimeProbe>) => deps({ probeRealtime: async (url) => answers[new URL(url).searchParams.get("model")!] })
+
+  it("reports each model, so one in arrears does not hide the one that works", async () => {
+    const result = await checkKey("DASHSCOPE_API_KEY", "k", byModel({ "qwen3.8-livetranslate-flash-realtime": { kind: "ready" }, "qwen3-asr-flash-realtime": arrears }))
+    expect(result).toMatchObject({ ok: true, detail: "同传 可用 · 纯识别 欠费（Arrearage） · 国际（新加坡）", region: "intl" })
+    expect((result as { models: Record<string, { ok: boolean }> }).models["qwen"]).toMatchObject({ ok: false, short: "欠费（Arrearage）", reason: expect.stringContaining("Arrearage") })
+    expect((result as { models: Record<string, { ok: boolean }> }).models["qwen-livetranslate"]).toMatchObject({ ok: true })
+  })
+
+  it("fails the key only when no model works", async () => {
+    const result = await checkKey("DASHSCOPE_API_KEY", "k", byModel({ "qwen3.8-livetranslate-flash-realtime": arrears, "qwen3-asr-flash-realtime": arrears }))
+    expect(result).toMatchObject({ ok: false, reason: "同传 欠费（Arrearage） · 纯识别 欠费（Arrearage）" })
+  })
+
+  it("sends each model its own session.update", async () => {
+    const sent: object[] = []
+    await checkKey("DASHSCOPE_API_KEY", "k", deps({ probeRealtime: async (_url, _key, _timeout, update) => (sent.push(update), { kind: "ready" as const }) }))
+    expect(sent[0]).toMatchObject({ type: "session.update", session: { output_modalities: ["text"], translation: { language: "zh" } } })
+    expect(sent[1]).toMatchObject({ type: "session.update", session: { input_audio_transcription: { language: "ja" } } })
   })
 })
 
@@ -137,9 +161,9 @@ describe("probeRealtime against a local server", () => {
 
   it("plays a short silent session before calling the key usable", async () => {
     const local = await server((accept) => accept())
-    expect(await probeRealtime(local.url, "k", 2000, 100)).toEqual({ kind: "ready" })
+    expect(await probeRealtime(local.url, "k", 2000, { type: "session.update", session: { input_audio_format: "pcm" } }, 100)).toEqual({ kind: "ready" })
     expect(local.sent.map((message) => JSON.parse(message).type)).toEqual(["session.update", "input_audio_buffer.append"])
-    expect(JSON.parse(local.sent[0]).session).toMatchObject({ input_audio_format: "pcm", sample_rate: 16000, input_audio_transcription: { language: "ja" }, turn_detection: { type: "server_vad" } })
+    expect(JSON.parse(local.sent[0]).session).toEqual({ input_audio_format: "pcm" })
     expect(Buffer.from(JSON.parse(local.sent[1]).audio, "base64")).toHaveLength(3200)
     local.close()
   })
@@ -150,13 +174,13 @@ describe("probeRealtime against a local server", () => {
       socket.write(`HTTP/1.1 401 Unauthorized\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`)
       socket.destroy()
     })
-    expect(await probeRealtime(local.url, "k", 2000)).toEqual({ kind: "rejected", status: 401, body: '{"code":"InvalidApiKey"}' })
+    expect(await probeRealtime(local.url, "k", 2000, {})).toEqual({ kind: "rejected", status: 401, body: '{"code":"InvalidApiKey"}' })
     local.close()
   })
 
   it("gives up after the timeout when the server never answers", async () => {
     const local = await server(() => {})
-    expect(await probeRealtime(local.url, "k", 150)).toMatchObject({ kind: "failed" })
+    expect(await probeRealtime(local.url, "k", 150, {})).toMatchObject({ kind: "failed" })
     local.close()
   })
 })

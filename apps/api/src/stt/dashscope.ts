@@ -19,6 +19,8 @@ export interface DashscopeErrorDetail {
 
 export interface DashscopeFailure {
   text: string
+  /** A few words for a status line. */
+  short: string
   verdict: "fatal" | "retry" | "show"
   minDelayMs?: number
 }
@@ -39,9 +41,9 @@ export function parseErrorFrame(frame: unknown): DashscopeErrorDetail | undefine
 export function classifyDashscopeError({ type, code, message }: DashscopeErrorDetail): DashscopeFailure {
   const label = code ?? type ?? "未知"
   const detail = (message ?? "").slice(0, MESSAGE_LIMIT)
-  if (code === "Arrearage") return { text: "阿里云账户欠费或没有可用余额（Arrearage）：到阿里云控制台「费用与成本」充值或检查账户状态后再试", verdict: "fatal" }
-  if (ACCOUNT_BLOCKED.test(label)) return { text: `阿里云账户额度不可用（${label}）：${detail}`, verdict: "fatal" }
-  if (TRANSIENT.test(`${type} ${code}`)) return { text: `阿里云服务暂时出错（${label}）：${detail}`, verdict: "retry", minDelayMs: 3000 }
-  if (REFUSED.test(`${type} ${code} ${message}`)) return { text: `阿里云拒绝了请求（${label}）：${detail}`, verdict: "fatal" }
-  return { text: `阿里云返回错误（${label}）：${detail}`, verdict: "show" }
+  if (code === "Arrearage") return { text: "阿里云账户欠费或没有可用余额（Arrearage）：到阿里云控制台「费用与成本」充值或检查账户状态后再试", short: "欠费（Arrearage）", verdict: "fatal" }
+  if (ACCOUNT_BLOCKED.test(label)) return { text: `阿里云账户额度不可用（${label}）：${detail}`, short: label, verdict: "fatal" }
+  if (TRANSIENT.test(`${type} ${code}`)) return { text: `阿里云服务暂时出错（${label}）：${detail}`, short: label, verdict: "retry", minDelayMs: 3000 }
+  if (REFUSED.test(`${type} ${code} ${message}`)) return { text: `阿里云拒绝了请求（${label}）：${detail}`, short: label, verdict: "fatal" }
+  return { text: `阿里云返回错误（${label}）：${detail}`, short: label, verdict: "show" }
 }

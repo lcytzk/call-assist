@@ -20,6 +20,21 @@ describe("recognitionHealth", () => {
   })
 })
 
+describe("recognitionHealth with a key that serves two models", () => {
+  const checks = {
+    DASHSCOPE_API_KEY: {
+      status: "ok",
+      detail: "同传 可用 · 纯识别 欠费（Arrearage）",
+      models: { "qwen-livetranslate": { ok: true, detail: "可用" }, qwen: { ok: false, reason: "阿里云账户欠费（Arrearage）", short: "欠费（Arrearage）" } },
+    },
+  } as const
+
+  it("judges each recogniser by its own model", () => {
+    expect(recognitionHealth(recognizerById("qwen-livetranslate"), configured, checks)).toEqual({ kind: "ok" })
+    expect(recognitionHealth(qwen, configured, checks)).toEqual({ kind: "error", message: "阿里 Qwen key：阿里云账户欠费（Arrearage）" })
+  })
+})
+
 describe("replyHealth", () => {
   it("reports a failed DeepSeek key check, unless the model is Claude", () => {
     const checks = { DEEPSEEK_API_KEY: { status: "failed", reason: "key 无效" } } as const

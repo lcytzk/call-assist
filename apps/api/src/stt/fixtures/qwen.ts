@@ -13,7 +13,8 @@ const handshakeBody = (code: string, message: string) => JSON.stringify(bare(cod
 const ARREARAGE = bare("Arrearage", "Access denied, please make sure your account is in good standing.")
 const THROTTLED = bare("Throttling.RateQuota", "Requests rate limit exceeded, please try again later.")
 
-const scenarios: FailureScenario[] = [
+/** The error shapes every DashScope realtime model shares. */
+export const dashscopeScenarios: FailureScenario[] = [
   { name: "handshake 401 InvalidApiKey", behaviour: { kind: "handshake", status: 401, body: handshakeBody("InvalidApiKey", "Invalid API-key provided.") }, outcome: "fatal", said: ["401", "Invalid API-key provided."], keyCheck: ["InvalidApiKey"] },
   { name: "handshake 403 AccessDenied", behaviour: { kind: "handshake", status: 403, body: handshakeBody("AccessDenied", "Access denied.") }, outcome: "fatal", said: ["403", "Access denied."], keyCheck: ["403", "AccessDenied"] },
   { name: "handshake 429 throttled", behaviour: { kind: "handshake", status: 429, body: handshakeBody("Throttling.RateQuota", "Requests rate limit exceeded, please try again later.") }, outcome: "retry", said: ["429", "Requests rate limit exceeded"], keyCheck: ["429"] },
@@ -29,23 +30,30 @@ const scenarios: FailureScenario[] = [
   { name: "bare unknown-code frame then drop", behaviour: { kind: "frame", frame: bare("SomethingNew", "A reason nobody has documented yet."), then: "drop" }, outcome: "retry", said: ["SomethingNew", "A reason nobody has documented yet."], keyCheck: ["SomethingNew"] },
   { name: "typed error frame, invalid key", behaviour: { kind: "frame", frame: typed("invalid_request_error", "invalid_api_key", "Incorrect API key provided.") }, outcome: "fatal", said: ["invalid_api_key", "Incorrect API key provided."], keyCheck: ["invalid_api_key"] },
   { name: "typed error frame, invalid parameter", behaviour: { kind: "frame", frame: typed("invalid_request_error", "InvalidParameter", "Sample rate should be 16000.") }, outcome: "show", said: ["InvalidParameter", "Sample rate should be 16000."], keyCheck: ["InvalidParameter"] },
-  { name: "transcription.failed event", behaviour: { kind: "frame", frame: { type: "conversation.item.input_audio_transcription.failed", item_id: "i", error: { code: "audio_decode_failed", message: "Cannot decode the audio." } } }, outcome: "show", said: ["audio_decode_failed", "Cannot decode the audio."] },
   { name: "normal close with a reason", behaviour: { kind: "close", code: 1008, reason: "policy violation" }, outcome: "retry", said: ["1008", "policy violation"], keyCheck: ["连接被关闭"] },
   { name: "dropped mid-stream with no frame", behaviour: { kind: "drop" }, outcome: "retry", keyCheck: ["连接被关闭"] },
 ]
 
+const qwenOnlyScenarios: FailureScenario[] = [
+  { name: "transcription.failed event", behaviour: { kind: "frame", frame: { type: "conversation.item.input_audio_transcription.failed", item_id: "i", error: { code: "audio_decode_failed", message: "Cannot decode the audio." } } }, outcome: "show", said: ["audio_decode_failed", "Cannot decode the audio."] },
+]
+
 const httpKeyChecks: HttpKeyCheckShape[] = []
+
+export const dashscopeGreet = (connection: Parameters<ProviderFixture["greet"]>[0]) => send(connection, { event_id: "e0", type: "session.created", session: { id: "sess" } })
+export const dashscopeAnswer: ProviderFixture["answer"] = (connection, message) => {
+  const { type } = frameOf(message)
+  if (type === "session.update") send(connection, { event_id: "e1", type: "session.updated", session: {} })
+  if (type === "session.finish") send(connection, { event_id: "e9", type: "session.finished" })
+}
+export const dashscopeIsAudio: ProviderFixture["isAudio"] = (message) => frameOf(message).type === "input_audio_buffer.append"
 
 export const qwenFixture: ProviderFixture = {
   id: "qwen",
   docs: ["https://www.alibabacloud.com/help/en/model-studio/qwen-asr-realtime-api", "https://www.alibabacloud.com/help/en/model-studio/error-code"],
-  greet: (connection) => send(connection, { event_id: "e0", type: "session.created", session: { id: "sess", model: "qwen3-asr-flash-realtime" } }),
-  answer: (connection, message) => {
-    const { type } = frameOf(message)
-    if (type === "session.update") send(connection, { event_id: "e1", type: "session.updated", session: {} })
-    if (type === "session.finish") send(connection, { event_id: "e9", type: "session.finished" })
-  },
-  isAudio: (message) => frameOf(message).type === "input_audio_buffer.append",
-  scenarios,
+  greet: dashscopeGreet,
+  answer: dashscopeAnswer,
+  isAudio: dashscopeIsAudio,
+  scenarios: [...dashscopeScenarios, ...qwenOnlyScenarios],
   httpKeyChecks,
 }

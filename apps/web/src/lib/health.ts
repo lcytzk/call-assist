@@ -1,5 +1,5 @@
 import type { ConversationSnapshot } from "./conversation"
-import type { KeyChecks } from "./key-check-store"
+import { checkOfModel, type KeyChecks } from "./key-check-store"
 import type { Recognizer } from "./recognizers"
 import { DEEPSEEK_KEY } from "./reply-providers"
 import type { ReplyProvider } from "./reply-client"
@@ -8,15 +8,15 @@ export type Health = { kind: "unknown" } | { kind: "missing"; names: string[] } 
 
 type Configured = Record<string, boolean> | undefined
 
-function failedCheck(checks: KeyChecks, keyName: string, name: string): Health | undefined {
-  const check = checks[keyName]
+function failedCheck(checks: KeyChecks, keyName: string, name: string, modelId?: string): Health | undefined {
+  const check = checkOfModel(checks[keyName], modelId)
   return check?.status === "failed" ? { kind: "error", message: `${name} key：${check.reason}` } : undefined
 }
 
 export function recognitionHealth(recognizer: Recognizer, configured: Configured, checks: KeyChecks): Health {
   if (!configured) return { kind: "unknown" }
   if (!configured[recognizer.keyName]) return { kind: "missing", names: [recognizer.keyName] }
-  return failedCheck(checks, recognizer.keyName, recognizer.shortName) ?? { kind: "ok" }
+  return failedCheck(checks, recognizer.keyName, recognizer.shortName, recognizer.modelId) ?? { kind: "ok" }
 }
 
 export function replyHealth(replyProvider: ReplyProvider, configured: Configured, snapshot: ConversationSnapshot, checks: KeyChecks): Health {

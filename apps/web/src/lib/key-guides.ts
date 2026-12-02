@@ -23,7 +23,7 @@ export const KEY_GUIDES: Record<string, KeyGuide> = {
     steps: [
       "国内用户：在 bailian.console.aliyun.com（阿里云百炼）开通并创建 API Key",
       "国际站：在 modelstudio.console.alibabacloud.com（新加坡）开通，有新用户免费额度，可开「仅使用免费额度」，用完自动停",
-      "语音识别（同传）模型需要在控制台单独开通",
+      "同传模型（qwen3.8-livetranslate）和纯识别模型（qwen3-asr）可以分别有额度、分别欠费，检测会按模型分开显示",
       "两个地域的 key 都能用，保存后自动识别是国内还是国际",
     ],
     links: [

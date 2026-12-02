@@ -14,7 +14,10 @@ export interface ReplyTurn {
   replyJa?: string
 }
 
-export type ReplyTarget = { kind: "other"; text: string } | { kind: "intent"; text: string }
+export type ReplyTarget =
+  /** `zh`: the Chinese the recogniser already showed; the model then only answers. */
+  | { kind: "other"; text: string; zh?: string }
+  | { kind: "intent"; text: string }
 
 export interface ReplyInput {
   topic?: string

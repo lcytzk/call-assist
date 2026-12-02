@@ -1,7 +1,11 @@
 import { useSyncExternalStore } from "react"
-import { checkSecret } from "./secrets-client"
+import { checkSecret, type ModelCheckResponse } from "./secrets-client"
 
-export type KeyCheckState = { status: "checking" } | { status: "ok"; detail: string } | { status: "failed"; reason: string }
+type ModelChecks = Record<string, ModelCheckResponse>
+export type KeyCheckState =
+  | { status: "checking" }
+  | { status: "ok"; detail: string; models?: ModelChecks }
+  | { status: "failed"; reason: string; short?: string; models?: ModelChecks }
 export type KeyChecks = Readonly<Record<string, KeyCheckState | undefined>>
 
 let checks: KeyChecks = {}
@@ -18,10 +22,17 @@ export async function runKeyCheck(name: string): Promise<void> {
   setCheck(name, { status: "checking" })
   try {
     const result = await checkSecret(name)
-    setCheck(name, result.ok ? { status: "ok", detail: result.detail } : { status: "failed", reason: result.reason })
+    setCheck(name, result.ok ? { status: "ok", detail: result.detail, models: result.models } : { status: "failed", reason: result.reason, models: result.models })
   } catch (caught) {
     setCheck(name, { status: "failed", reason: `检测失败：${caught instanceof Error ? caught.message : String(caught)}` })
   }
+}
+
+/** A key that serves several models answers per model; the one a recogniser uses is what counts for it. */
+export function checkOfModel(check: KeyCheckState | undefined, modelId: string | undefined): KeyCheckState | undefined {
+  const model = modelId && check && check.status !== "checking" ? check.models?.[modelId] : undefined
+  if (!model) return check
+  return model.ok ? { status: "ok", detail: model.detail } : { status: "failed", reason: model.reason, short: model.short }
 }
 
 const subscribe = (listener: () => void) => {

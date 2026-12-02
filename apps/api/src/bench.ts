@@ -39,6 +39,8 @@ export interface BenchResult {
   reconnects: number
   errors: string[]
   transcript: string[]
+  /** The provider's own Chinese per segment, for providers that translate. */
+  translations?: string[]
 }
 
 export function percentiles(values: number[]): Percentiles {
@@ -85,9 +87,11 @@ export async function runBench(input: BenchInput, options: BenchOptions): Promis
   const firstPartials: number[] = []
   const finals: number[] = []
   const texts: string[] = []
+  const translations = new Map<number, string>()
   let cycleFirstPartialAt: number | undefined
   for (const event of events) {
     if (event.type === "partial") cycleFirstPartialAt ??= event.receivedAt
+    if (event.type === "translation") translations.set(event.segmentId, event.text)
     if (event.type !== "final") continue
     const latency = segmentLatency(cycleFirstPartialAt, event.receivedAt, spans)
     cycleFirstPartialAt = undefined
@@ -111,6 +115,7 @@ export async function runBench(input: BenchInput, options: BenchOptions): Promis
     reconnects: stream.reconnects,
     errors: events.filter((event): event is Extract<SttEvent, { type: "error" }> => event.type === "error").map((event) => event.message),
     transcript: texts,
+    ...(translations.size ? { translations: [...translations.entries()].sort(([a], [b]) => a - b).map(([, text]) => text) } : {}),
   }
 }
 

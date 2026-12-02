@@ -115,6 +115,38 @@ describe("Conversation with 建议回复 off", () => {
   })
 })
 
+describe("Conversation with a recogniser that supplies the Chinese", () => {
+  const translatedUpdate = (id: string, translation: string): ServerMessage => ({ type: "entry_update", id, patch: { translation } })
+
+  it("makes one reply call per line, passes the shown Chinese on, and does not replace it with the model's", async () => {
+    const calls: ReplyInput[] = []
+    const { conversation, final } = setup(async (input) => (calls.push(input), outcome("ふたりです。", "两位。", { their_zh: "模型的翻译" })), { providerTranslates: true })
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    conversation.handleServer(translatedUpdate("s1", "请问几位？"))
+    await settle()
+    expect(calls).toHaveLength(1)
+    expect(calls[0].target).toMatchObject({ kind: "other", zh: undefined })
+    conversation.handleServer(final("s2", "ご予約でしょうか"))
+    conversation.handleServer(translatedUpdate("s2", "是预约吗？"))
+    await settle()
+    conversation.regenerate("s2")
+    await settle()
+    expect(calls.at(-1)?.target).toMatchObject({ zh: "是预约吗？" })
+    const [first, second] = conversation.getSnapshot().entries
+    expect(first.zh).toBeUndefined()
+    expect(first.translation).toBe("请问几位？")
+    expect(second.zh).toBeUndefined()
+    expect(second.reply?.ja).toBe("ふたりです。")
+  })
+
+  it("keeps the model's Chinese when the recogniser sent none", async () => {
+    const { conversation, final } = setup(async () => outcome("はい。", "好。", { their_zh: "模型的翻译" }), { providerTranslates: true })
+    conversation.handleServer(final("s1", "もしもし"))
+    await settle()
+    expect(conversation.getSnapshot().entries[0].zh).toBe("模型的翻译")
+  })
+})
+
 describe("Conversation topic", () => {
   it("uses the topic as it is when each call is made, so an edit during the call counts from the next reply", async () => {
     const topics: (string | undefined)[] = []

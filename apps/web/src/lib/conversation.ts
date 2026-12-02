@@ -232,7 +232,7 @@ export class Conversation {
     }
   }
 
-  private inputFor(id: string): ReplyInput | undefined {
+  private inputFor(id: string, mode: ReplyMode): ReplyInput | undefined {
     const index = this.entries.findIndex((entry) => entry.id === id)
     if (index < 0) return undefined
     const entry = this.entries[index]
@@ -249,20 +249,20 @@ export class Conversation {
       keyterms,
       turns,
       difficulty,
-      target: entry.speaker === "me" ? { kind: "intent", text: entry.text } : { kind: "other", text: entry.text },
+      target: entry.speaker === "me" ? { kind: "intent", text: entry.text } : { kind: "other", text: entry.text, zh: mode === "reply" ? entry.translation : undefined },
     }
   }
 
   private async call(id: string): Promise<void> {
-    const input = this.inputFor(id)
     const mode = this.modes[id] ?? "reply"
+    const input = this.inputFor(id, mode)
     const startedAt = this.pending[id] ?? this.now()
     try {
       if (!input) return
       const { result } = await this.deps.requestReply(input, mode)
       const elapsedMs = this.now() - startedAt
       const entry = this.entries.find((candidate) => candidate.id === id)
-      const zh = entry?.speaker === "me" ? undefined : result.their_zh || undefined
+      const zh = entry?.speaker === "me" || entry?.translation ? undefined : result.their_zh || undefined
       const patch: Partial<TranscriptEntry> =
         mode === "translate" ? { zh, zhMs: elapsedMs, replyError: undefined } : { reply: result.reply, replyMs: elapsedMs, zh, replyError: undefined }
       this.patchLocal(id, patch)

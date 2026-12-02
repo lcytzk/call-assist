@@ -24,7 +24,7 @@ import { loadPreferences, parseKeyterms, savedSource, savePreferences } from "@/
 import type { ReplyProvider } from "@/lib/reply-client"
 import { useKeyChecks } from "@/lib/key-check-store"
 import { type Health, modelNeeded, recognitionHealth, replyHealth } from "@/lib/health"
-import { defaultRecognizer, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer } from "@/lib/recognizers"
+import { defaultRecognizer, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer, suppliesChinese } from "@/lib/recognizers"
 import { replyProviderLabel } from "@/lib/reply-providers"
 import { ORDINARY_CALL, PHONE_SOUND } from "@/lib/sources"
 
@@ -59,7 +59,7 @@ export function App() {
   const [difficulty, setDifficulty] = useState<"n5" | "n4">(() => (loadPreferences().difficulty === "n4" ? "n4" : "n5"))
   const providers = useProviders()
   const recognizer = recognizerById(recognizerChoice ?? defaultRecognizer(providers.configured))
-  const providerTranslates = recognize && Boolean(recognizer.translateOption) && translate
+  const providerTranslates = recognize && suppliesChinese(recognizer, translate)
 
   const [host] = useState(() => new ConversationHost())
   const { conversation } = host
@@ -150,6 +150,7 @@ export function App() {
           onOrdinaryCallChange={(enabled) => setSource(enabled ? ORDINARY_CALL : PHONE_SOUND)}
           recording={recording}
           configured={providers.configured}
+          recognizerInfo={providers.stt.find((provider) => provider.id === recognizer.id)}
           reply={providers.reply}
           statusError={providers.error}
           replyHealth={replyHealth(replyProvider, providers.configured, snapshot, keyChecks)}

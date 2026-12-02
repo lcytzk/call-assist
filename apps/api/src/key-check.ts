@@ -1,16 +1,20 @@
 import WebSocket from "ws"
 import { classifyDashscopeError, DASHSCOPE_REGIONS, DASHSCOPE_REGION_ORDER, type DashscopeErrorDetail, type DashscopeRegion, parseErrorFrame } from "./stt/dashscope.ts"
-import { QWEN_MODEL } from "./stt/qwen.ts"
+import { QWEN_MODEL, qwenSessionConfig } from "./stt/qwen.ts"
+import { LIVETRANSLATE_MODEL, livetranslateSessionConfig } from "./stt/qwen-livetranslate.ts"
+
+/** One model of a key that serves several, since an account can be blocked for one and fine for another. */
+export type ModelCheck = { ok: true; detail: string } | { ok: false; reason: string; short: string }
 
 export type KeyCheckResult =
-  | { ok: true; detail: string; region?: DashscopeRegion }
-  | { ok: false; reason: string; configured: boolean }
+  | { ok: true; detail: string; region?: DashscopeRegion; models?: Record<string, ModelCheck> }
+  | { ok: false; reason: string; configured: boolean; models?: Record<string, ModelCheck> }
 
 export type RealtimeProbe = { kind: "ready" } | ({ kind: "refused" } & DashscopeErrorDetail) | { kind: "rejected"; status: number; body: string } | { kind: "failed"; message: string }
 
 export interface KeyCheckDeps {
   fetch: typeof fetch
-  probeRealtime: (url: string, apiKey: string, timeoutMs: number) => Promise<RealtimeProbe>
+  probeRealtime: (url: string, apiKey: string, timeoutMs: number, sessionUpdate: object) => Promise<RealtimeProbe>
   timeoutMs: number
 }
 
@@ -35,18 +39,57 @@ export async function checkKey(name: string, apiKey: string | undefined, deps: K
   }
 }
 
+const DASHSCOPE_MODELS = [
+  { id: "qwen-livetranslate", name: "同传", model: LIVETRANSLATE_MODEL, session: livetranslateSessionConfig() },
+  { id: "qwen", name: "纯识别", model: QWEN_MODEL, session: qwenSessionConfig("ja") },
+] as const
+
+type DashscopeModel = (typeof DASHSCOPE_MODELS)[number]
+
+const probeModel = (deps: KeyCheckDeps, apiKey: string, region: DashscopeRegion, { model, session }: DashscopeModel) =>
+  deps.probeRealtime(`${DASHSCOPE_REGIONS[region].url}?model=${model}`, apiKey, deps.timeoutMs, { type: "session.update", session })
+
+function modelResult(probe: RealtimeProbe, region: DashscopeRegion): ModelCheck {
+  switch (probe.kind) {
+    case "ready":
+      return { ok: true, detail: `可用 · ${DASHSCOPE_REGIONS[region].label}` }
+    case "refused": {
+      const { text, short } = classifyDashscopeError(probe)
+      return { ok: false, reason: text, short }
+    }
+    case "rejected": {
+      const code = errorCodeOf(probe.body)
+      return { ok: false, reason: `${DASHSCOPE_REGIONS[region].label}站拒绝了连接（HTTP ${probe.status}${code ? ` ${code}` : ""}）`, short: `HTTP ${probe.status}${code ? ` ${code}` : ""}` }
+    }
+    case "failed":
+      return { ok: false, reason: probe.message, short: probe.message }
+  }
+}
+
+/** The region is found with the first model (a 401 there means the other region); every model is then tried in it. */
 async function checkDashscope(apiKey: string, deps: KeyCheckDeps): Promise<KeyCheckResult> {
   const rejections: string[] = []
   for (const region of DASHSCOPE_REGION_ORDER) {
-    const { url, label } = DASHSCOPE_REGIONS[region]
-    const probe = await deps.probeRealtime(`${url}?model=${QWEN_MODEL}`, apiKey, deps.timeoutMs)
-    if (probe.kind === "ready") return { ok: true, detail: `可用 · ${label}`, region }
-    if (probe.kind === "refused") return failure(classifyDashscopeError(probe).text)
-    if (probe.kind === "failed") return failure(unreachable(new URL(url).host, probe.message))
-    if (probe.status !== 401) return failure(`${label}站拒绝了连接（HTTP ${probe.status}${errorCodeOf(probe.body) ? ` ${errorCodeOf(probe.body)}` : ""}）`)
-    rejections.push(errorCodeOf(probe.body) ?? "HTTP 401")
+    const [first, ...others] = DASHSCOPE_MODELS
+    const firstProbe = await probeModel(deps, apiKey, region, first)
+    if (firstProbe.kind === "failed") return failure(unreachable(new URL(DASHSCOPE_REGIONS[region].url).host, firstProbe.message))
+    if (firstProbe.kind === "rejected" && firstProbe.status === 401) {
+      rejections.push(errorCodeOf(firstProbe.body) ?? "HTTP 401")
+      continue
+    }
+    const models: Record<string, ModelCheck> = { [first.id]: modelResult(firstProbe, region) }
+    for (const model of others) models[model.id] = modelResult(await probeModel(deps, apiKey, region, model), region)
+    return summarizeModels(region, models)
   }
   return failure(`两个地域都不认这个 key（${[...new Set(rejections)].join("、")}）`)
+}
+
+function summarizeModels(region: DashscopeRegion, models: Record<string, ModelCheck>): KeyCheckResult {
+  const checks = DASHSCOPE_MODELS.map((model) => ({ name: model.name, check: models[model.id] }))
+  const usable = checks.some(({ check }) => check.ok)
+  if (checks.every(({ check }) => check.ok)) return { ok: true, detail: `可用 · ${DASHSCOPE_REGIONS[region].label}`, region, models }
+  const line = checks.map(({ name, check }) => `${name} ${check.ok ? "可用" : check.short}`).join(" · ")
+  return usable ? { ok: true, detail: `${line} · ${DASHSCOPE_REGIONS[region].label}`, region, models } : { ok: false, reason: line, configured: true, models }
 }
 
 async function checkDeepseek(apiKey: string, deps: KeyCheckDeps): Promise<KeyCheckResult> {
@@ -150,7 +193,7 @@ const SILENCE_100_MS_BASE64 = Buffer.alloc(3200).toString("base64")
  * `session.created` only proves the key opens a socket; an account in arrears is refused afterwards,
  * when the session is configured and audio arrives, so a short silent session is played before calling the key usable.
  */
-export function probeRealtime(url: string, apiKey: string, timeoutMs: number, acceptanceWindowMs = ACCEPTANCE_WINDOW_MS): Promise<RealtimeProbe> {
+export function probeRealtime(url: string, apiKey: string, timeoutMs: number, sessionUpdate: object, acceptanceWindowMs = ACCEPTANCE_WINDOW_MS): Promise<RealtimeProbe> {
   return new Promise((resolve) => {
     let ws: WebSocket | undefined
     let timer = setTimeout(() => settle({ kind: "failed", message: "超时" }), timeoutMs)
@@ -170,7 +213,7 @@ export function probeRealtime(url: string, apiKey: string, timeoutMs: number, ac
     const socket = ws
     const startSilentSession = () => {
       clearTimeout(timer)
-      socket.send(JSON.stringify({ type: "session.update", session: { input_audio_format: "pcm", sample_rate: 16000, input_audio_transcription: { language: "ja" }, turn_detection: { type: "server_vad" } } }))
+      socket.send(JSON.stringify(sessionUpdate))
       socket.send(JSON.stringify({ type: "input_audio_buffer.append", audio: SILENCE_100_MS_BASE64 }))
       timer = setTimeout(() => settle({ kind: "ready" }), acceptanceWindowMs)
     }

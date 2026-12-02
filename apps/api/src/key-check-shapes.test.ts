@@ -10,7 +10,7 @@ import type { ProviderId } from "./stt/types.ts"
 let server: FakeServer | undefined
 afterEach(async () => void (await server?.close()))
 
-const KEY_NAMES: Record<ProviderId, string> = { elevenlabs: "ELEVENLABS_API_KEY", soniox: "SONIOX_API_KEY", qwen: "DASHSCOPE_API_KEY" }
+const KEY_NAMES: Record<ProviderId, string> = { "qwen-livetranslate": "DASHSCOPE_API_KEY", elevenlabs: "ELEVENLABS_API_KEY", soniox: "SONIOX_API_KEY", qwen: "DASHSCOPE_API_KEY" }
 const respondWith = (status: number, body: unknown): KeyCheckDeps["fetch"] => (async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status })) as unknown as typeof fetch
 const httpDeps = (fetch: KeyCheckDeps["fetch"]): KeyCheckDeps => ({ fetch, probeRealtime: async () => ({ kind: "ready" }), timeoutMs: 1000 })
 
@@ -41,7 +41,7 @@ describe("key check against each provider's documented answers", () => {
 })
 
 describe("DashScope key check against a fake realtime server", () => {
-  const probeFake = (): KeyCheckDeps["probeRealtime"] => (_url, apiKey, timeoutMs) => probeRealtime(server!.url, apiKey, timeoutMs, 300)
+  const probeFake = (): KeyCheckDeps["probeRealtime"] => (_url, apiKey, timeoutMs, sessionUpdate) => probeRealtime(server!.url, apiKey, timeoutMs, sessionUpdate, 300)
 
   for (const scenario of qwenFixture.scenarios.filter((candidate) => candidate.keyCheck)) {
     it(scenario.name, async () => {

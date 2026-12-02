@@ -1,6 +1,6 @@
 export const STT_SAMPLE_RATE = 16000
 
-export const PROVIDER_IDS = ["elevenlabs", "qwen", "soniox"] as const
+export const PROVIDER_IDS = ["qwen-livetranslate", "elevenlabs", "qwen", "soniox"] as const
 export type ProviderId = (typeof PROVIDER_IDS)[number]
 
 export function isProviderId(id: string): id is ProviderId {
@@ -55,5 +55,7 @@ export interface SttProvider {
   label: string
   /** Name of the variable that holds the key. */
   keyName: string
+  /** The model id the provider is asked for, shown in settings. */
+  model: string
   start(options: SttStartOptions, emit: (event: SttEvent) => void, settings: ProviderSettings): SttStream
 }
