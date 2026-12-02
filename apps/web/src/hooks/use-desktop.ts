@@ -1,13 +1,16 @@
 import { useSyncExternalStore } from "react"
 
-const DESKTOP_QUERY = "(min-width: 1024px)"
-
-function subscribe(listener: () => void): () => void {
-  const query = window.matchMedia(DESKTOP_QUERY)
-  query.addEventListener("change", listener)
-  return () => query.removeEventListener("change", listener)
+function useMinWidth(px: number): boolean {
+  const query = `(min-width: ${px}px)`
+  return useSyncExternalStore(
+    (listener) => {
+      const media = window.matchMedia(query)
+      media.addEventListener("change", listener)
+      return () => media.removeEventListener("change", listener)
+    },
+    () => window.matchMedia(query).matches,
+  )
 }
 
-export function useDesktop(): boolean {
-  return useSyncExternalStore(subscribe, () => window.matchMedia(DESKTOP_QUERY).matches)
-}
+export const useDesktop = () => useMinWidth(1024)
+export const useWide = () => useMinWidth(1280)
