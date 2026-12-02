@@ -12,6 +12,8 @@ export interface ReplyTurn {
   text: string
   /** True when `me` came from speech recognition rather than typed Chinese intent. */
   spoken?: boolean
+  /** What the model took the other party to have really said, when the recognised `text` was off. */
+  heard?: string
   /** The Japanese reply that was suggested after this turn. */
   replyJa?: string
 }

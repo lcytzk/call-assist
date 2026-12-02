@@ -195,6 +195,17 @@ describe("Conversation", () => {
     expect(sent).toContainEqual(expect.objectContaining({ id: "s1", heard }))
   })
 
+  it("sends an earlier corrected line to the next call as heard, next to its recognised text", async () => {
+    const calls: ReplyInput[] = []
+    const heard = { ja: "明日の7時からでしたら空いております", zh: "明天 7 点的话有空位。" }
+    const { conversation, final } = setup(async (input) => (calls.push(input), calls.length === 1 ? outcome("はい。", "好。", { heard }) : outcome("ふたりです。", "两位。")))
+    conversation.handleServer(final("s1", "明日の1時からでしたら空いております"))
+    await settle()
+    conversation.handleServer(final("s2", "何名様でしょうか"))
+    await settle()
+    expect(calls[1].turns[0]).toMatchObject({ speaker: "other", text: "明日の1時からでしたら空いております", heard: heard.ja })
+  })
+
   it("has no correction on a line the model left alone", async () => {
     const { conversation, final, sent } = setup(async () => outcome("はい。", "好。", { their_zh: "问几位" }))
     conversation.handleServer(final("s1", "何名様でしょうか"))

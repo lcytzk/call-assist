@@ -87,6 +87,17 @@ describe("prompt builder", () => {
     expect(prompt).toContain("intent_zh")
   })
 
+  it("shows an earlier corrected line as the corrected Japanese with the recognised original, and counts it in the history size", () => {
+    const turns = [{ speaker: "other" as const, text: "明日の1時から", heard: "明日の7時から" }, { speaker: "other" as const, text: "何名様ですか" }]
+    const prompt = buildUserPrompt({ ...base, turns, target: { kind: "intent", text: "2人" } })
+    expect(prompt).toContain("对方：明日の7時から（识别原文：明日の1時から）")
+    expect(prompt).toContain("对方：何名様ですか")
+    expect(prompt).not.toContain("何名様ですか（识别原文")
+    const heavy = Array.from({ length: 6 }, () => ({ speaker: "other" as const, text: "あ".repeat(100), heard: "い".repeat(299), replyJa: "う".repeat(120) }))
+    const light = heavy.map(({ heard: _heard, ...turn }) => turn)
+    expect(trimHistory(heavy).length).toBeLessThan(trimHistory(light).length)
+  })
+
   it("takes the topic as written now, extra requirements in it included, and has no separate notes", () => {
     const prompt = buildUserPrompt({ ...base, topic: `${TOPIC}。告诉对方我会晚 10 分钟` })
     expect(prompt).toContain("告诉对方我会晚 10 分钟")

@@ -108,10 +108,10 @@ export function trimHistory(turns: readonly ReplyTurn[]): ReplyTurn[] {
   let budget = MAX_HISTORY_CHARS
   const kept: ReplyTurn[] = []
   for (const turn of [...recent].reverse()) {
-    const size = turn.text.length + (turn.replyJa?.length ?? 0)
+    const size = turn.text.length + (turn.heard?.length ?? 0) + (turn.replyJa?.length ?? 0)
     if (kept.length && size > budget) break
     budget -= size
-    kept.push({ ...turn, text: clip(turn.text, 300), replyJa: turn.replyJa && clip(turn.replyJa, 120) })
+    kept.push({ ...turn, text: clip(turn.text, 300), heard: turn.heard && clip(turn.heard, 300), replyJa: turn.replyJa && clip(turn.replyJa, 120) })
   }
   return kept.reverse()
 }
@@ -124,7 +124,7 @@ export function buildUserPrompt(input: ReplyInput): string {
   const history = trimHistory(input.turns)
   if (history.length) {
     const rendered = history.map((turn) => {
-      const head = turn.speaker === "other" ? `对方：${turn.text}` : turn.spoken ? `用户（刚才说）：${turn.text}` : `用户（中文）：${turn.text}`
+      const head = turn.speaker === "other" ? (turn.heard ? `对方：${turn.heard}（识别原文：${turn.text}）` : `对方：${turn.text}`) : turn.spoken ? `用户（刚才说）：${turn.text}` : `用户（中文）：${turn.text}`
       return turn.replyJa ? `${head}\n建议的回复：${turn.replyJa}` : head
     })
     lines.push(`【最近的对话】\n${rendered.join("\n")}`)

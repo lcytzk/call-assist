@@ -267,6 +267,7 @@ export class Conversation {
         speaker: earlier.speaker,
         text: earlier.text,
         spoken: earlier.speaker === "me" && earlier.source === "stt" ? true : undefined,
+        heard: earlier.heard?.ja,
         replyJa: earlier.reply?.ja,
       }))
     return {
