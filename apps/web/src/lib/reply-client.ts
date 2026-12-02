@@ -33,21 +33,40 @@ export class ReplyFailure extends Error {
 
 export const OS_MODEL_OFF = "大模型未开启（OS 设置）"
 
-async function postJson<T>(url: string, body: unknown): Promise<T> {
+async function postJson<T>(url: string, body: unknown, signal?: AbortSignal): Promise<T> {
   let response: Response
   try {
     response = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
+      signal,
     })
   } catch (error) {
+    if (signal?.aborted) throw error
     throw new ReplyFailure("failed", `连不上后端：${error instanceof Error ? error.message : String(error)}`)
   }
   const json = (await response.json().catch(() => null)) as ({ ok: true } & T) | { ok: false; error: { code: string; message: string } } | null
   if (!json) throw new ReplyFailure("failed", `后端返回了无法解析的内容（HTTP ${response.status}）`)
   if (!json.ok) throw new ReplyFailure(json.error.code, json.error.message)
   return json as T
+}
+
+/** The user's rough topic as tidy bullet points; one model call, nothing is changed until the user accepts. */
+export async function requestTidy(settings: ReplySettings, topic: string, signal?: AbortSignal): Promise<string> {
+  try {
+    if (settings.provider === "deepseek") {
+      const { tidy } = await postJson<{ tidy: string }>("/api/reply/tidy", { topic, model: settings.deepseekModel || undefined }, signal)
+      return tidy
+    }
+    const { request } = await postJson<{ request: { system: string; prompt: string; schema: Record<string, unknown> } }>("/api/reply/tidy/prompt", { topic }, signal)
+    const answer = await ask(request.prompt, { system: request.system, schema: request.schema, timeoutSeconds: 60 }, signal)
+    const { tidy } = await postJson<{ tidy: string }>("/api/reply/tidy/finalize", { raw: answer.json ?? answer.text, original: topic }, signal)
+    return tidy
+  } catch (error) {
+    if (signal?.aborted) throw error
+    throw fromLlmError(error)
+  }
 }
 
 function fromLlmError(error: unknown): ReplyFailure {

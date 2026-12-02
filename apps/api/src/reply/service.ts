@@ -1,8 +1,9 @@
 import { Hono } from "hono"
 import type { SecretReader } from "../secrets.ts"
 import { finalizeByMode, ReplyError, type ReplyResult } from "./answer.ts"
-import { callDeepSeek, DEFAULT_DEEPSEEK_MODEL } from "./deepseek.ts"
+import { callDeepSeek, DEFAULT_DEEPSEEK_MODEL, TIDY_MAX_TOKENS } from "./deepseek.ts"
 import { buildReplyRequest, type ReplyInput, type ReplyMode } from "./prompt.ts"
+import { buildTidyRequest, checkTidyInput, finalizeTidy } from "./tidy.ts"
 
 export interface ReplyServiceOptions {
   secrets: SecretReader
@@ -59,6 +60,38 @@ export function replyRoutes({ secrets, fetchImpl }: ReplyServiceOptions): Hono {
     const body = (await c.req.json().catch(() => null)) as { raw?: unknown; meta?: { model?: string; effort?: string; durationMs?: number }; mode?: unknown } | null
     try {
       return c.json({ ok: true, result: finalizeByMode(body?.raw, body?.meta ?? {}, modeOf(body?.mode)) })
+    } catch (error) {
+      return c.json(failure(error), 502)
+    }
+  })
+
+  routes.post("/tidy", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { topic?: unknown; model?: unknown } | null
+    try {
+      const topic = checkTidyInput(body?.topic)
+      const apiKey = secrets.get("DEEPSEEK_API_KEY")
+      if (!apiKey) return c.json({ ok: false, error: { code: "not_configured", message: "DeepSeek 未配置：在 .env.local 里填 DEEPSEEK_API_KEY" } }, 503)
+      const model = typeof body?.model === "string" && body.model.trim() ? body.model.trim() : secrets.get("DEEPSEEK_MODEL")
+      const answer = await callDeepSeek(buildTidyRequest(topic), { apiKey, model, url: secrets.get("DEEPSEEK_URL"), fetchImpl, maxTokens: TIDY_MAX_TOKENS })
+      return c.json({ ok: true, ...finalizeTidy(answer.text, topic), model: answer.model, durationMs: answer.durationMs })
+    } catch (error) {
+      return c.json(failure(error), error instanceof ReplyError && error.code === "bad_request" ? 400 : 502)
+    }
+  })
+
+  routes.post("/tidy/prompt", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { topic?: unknown } | null
+    try {
+      return c.json({ ok: true, request: buildTidyRequest(checkTidyInput(body?.topic)) })
+    } catch (error) {
+      return c.json(failure(error), 400)
+    }
+  })
+
+  routes.post("/tidy/finalize", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { raw?: unknown; original?: unknown } | null
+    try {
+      return c.json({ ok: true, ...finalizeTidy(body?.raw, checkTidyInput(body?.original)) })
     } catch (error) {
       return c.json(failure(error), 502)
     }

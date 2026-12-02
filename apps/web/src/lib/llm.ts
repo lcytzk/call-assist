@@ -39,11 +39,12 @@ function failure(body: unknown, status: number): LlmError {
 }
 
 /** One model call; one per user action, never one to check another. */
-export async function ask<T = unknown>(prompt: string, options: LlmOptions = {}): Promise<LlmAnswer<T>> {
+export async function ask<T = unknown>(prompt: string, options: LlmOptions = {}, signal?: AbortSignal): Promise<LlmAnswer<T>> {
   const res = await fetch(LLM_URL, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ prompt, ...options }),
+    signal,
   })
   const body = await res.json().catch(() => null)
   if (!res.ok || !body?.ok) throw failure(body, res.status)

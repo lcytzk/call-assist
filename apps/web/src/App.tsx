@@ -178,7 +178,7 @@ export function App() {
       )}
       <div hidden={onSettings}>
         <div className="mx-auto flex w-full max-w-7xl flex-col gap-2 px-3 py-2">
-          <div className={cn("flex flex-col gap-2", compactCall && "h-[calc(100svh-1rem)] min-h-[34rem]")}>
+          <div className={cn("flex flex-col gap-2", compactCall && "min-h-[max(34rem,calc(100svh-1rem))]")}>
             <header className="flex flex-wrap items-center gap-x-4 gap-y-0">
               <h1 className="text-base font-semibold tracking-tight">电话助手</h1>
               <StatusLine
@@ -270,7 +270,7 @@ export function App() {
               conversation={conversation}
               suggestReply={suggestReply}
               manualInput={!recognize}
-              className={compactCall ? "flex-1" : "h-[calc(100svh-5rem)] min-h-[34rem]"}
+              className={compactCall ? "flex-1" : "min-h-[max(34rem,calc(100svh-5rem))]"}
               context={
                 <CallContext
                   key={recording ? "call" : "idle"}
@@ -281,6 +281,7 @@ export function App() {
                   onKeytermsChange={setKeytermsText}
                   recording={recording}
                   recognizer={recognize ? recognizer.id : undefined}
+                  tidy={host.topicTidy}
                 />
               }
             />

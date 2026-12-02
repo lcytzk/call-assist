@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef } from "react"
+import { type ReactNode, useLayoutEffect, useRef } from "react"
 import { FIELD_CLASS } from "@/lib/field-class"
 
 const DEFAULT_MIN_ROWS = 6
 const MAX_ROWS = 16
 const FALLBACK_LINE_PX = 20
+const FIELD_ID = "call-topic"
 
 interface TopicFieldProps {
   value: string
@@ -11,10 +12,12 @@ interface TopicFieldProps {
   placeholder: string
   recording: boolean
   minRows?: number
+  /** Buttons beside the title. */
+  actions?: ReactNode
 }
 
 /** Grows with what is typed up to MAX_ROWS, then scrolls; still resizable by hand. */
-export function TopicField({ value, onChange, placeholder, recording, minRows = DEFAULT_MIN_ROWS }: TopicFieldProps) {
+export function TopicField({ value, onChange, placeholder, recording, minRows = DEFAULT_MIN_ROWS, actions }: TopicFieldProps) {
   const ref = useRef<HTMLTextAreaElement>(null)
 
   useLayoutEffect(() => {
@@ -29,12 +32,17 @@ export function TopicField({ value, onChange, placeholder, recording, minRows = 
   }, [value, minRows])
 
   return (
-    <label className="flex flex-col gap-1 text-sm">
-      <span className="flex items-baseline gap-2">
-        <span className="font-medium">本次通话主题</span>
-        {recording && <span className="text-xs text-muted-foreground">通话中可以改，从下一次回复起生效</span>}
-      </span>
+    <div className="flex flex-col gap-1 text-sm">
+      <div className="flex min-h-8 items-center gap-2">
+        <label htmlFor={FIELD_ID} className="flex items-baseline gap-2">
+          <span className="font-medium">本次通话主题</span>
+          {recording && <span className="text-xs text-muted-foreground">通话中可以改，从下一次回复起生效</span>}
+        </label>
+        <span className="flex-1" />
+        {actions}
+      </div>
       <textarea
+        id={FIELD_ID}
         ref={ref}
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -42,6 +50,6 @@ export function TopicField({ value, onChange, placeholder, recording, minRows = 
         placeholder={placeholder}
         className={`${FIELD_CLASS} resize-y`}
       />
-    </label>
+    </div>
   )
 }

@@ -1,5 +1,6 @@
 import { ReplyError } from "./answer.ts"
 import type { ReplyRequest } from "./prompt.ts"
+import type { TidyRequest } from "./tidy.ts"
 
 /**
  * DeepSeek, OpenAI-compatible chat completions: https://api-docs.deepseek.com/ (base URL, bearer key,
@@ -10,6 +11,7 @@ import type { ReplyRequest } from "./prompt.ts"
 export const DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
 export const DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
 const MAX_TOKENS = 500
+export const TIDY_MAX_TOKENS = 1500
 const TIMEOUT_MS = 20_000
 
 export interface DeepSeekSettings {
@@ -18,6 +20,7 @@ export interface DeepSeekSettings {
   url?: string
   fetchImpl?: typeof fetch
   timeoutMs?: number
+  maxTokens?: number
 }
 
 const ERROR_HINTS: Record<number, string> = {
@@ -32,7 +35,7 @@ const ERROR_HINTS: Record<number, string> = {
 
 const ERROR_CODES: Record<number, string> = { 401: "unauthorized", 402: "insufficient_balance", 429: "busy" }
 
-export async function callDeepSeek(request: ReplyRequest, settings: DeepSeekSettings): Promise<{ text: string; model: string; durationMs: number }> {
+export async function callDeepSeek(request: ReplyRequest | TidyRequest, settings: DeepSeekSettings): Promise<{ text: string; model: string; durationMs: number }> {
   const model = settings.model || DEFAULT_DEEPSEEK_MODEL
   const fetchImpl = settings.fetchImpl ?? fetch
   const started = Date.now()
@@ -49,7 +52,7 @@ export async function callDeepSeek(request: ReplyRequest, settings: DeepSeekSett
         ],
         thinking: { type: "disabled" },
         response_format: { type: "json_object" },
-        max_tokens: MAX_TOKENS,
+        max_tokens: settings.maxTokens ?? MAX_TOKENS,
         temperature: 0.3,
         stream: false,
       }),

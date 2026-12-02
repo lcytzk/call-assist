@@ -301,7 +301,7 @@ export function ConversationPanel({ snapshot, conversation, suggestReply, manual
   return (
     <section
       className={cn(
-        "flex min-h-0 flex-col gap-2 rounded-xl border bg-card p-2.5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:grid-rows-[auto_auto_minmax(0,1fr)_auto] lg:gap-x-3",
+        "flex min-h-0 flex-col gap-2 rounded-xl border bg-card p-2.5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:grid-rows-[auto_auto_minmax(15rem,1fr)_auto] lg:gap-x-3",
         className,
       )}
       aria-label="对话"
@@ -322,7 +322,7 @@ export function ConversationPanel({ snapshot, conversation, suggestReply, manual
         )}
       </div>
 
-      <div className="lg:col-start-2 lg:row-start-2">{context}</div>
+      <div className="lg:col-start-2 lg:row-start-2 lg:max-h-[45svh] lg:overflow-y-auto">{context}</div>
 
       <div className="relative min-h-32 flex-1 lg:col-start-1 lg:row-start-2 lg:row-end-4 lg:min-h-0">
         <ul
