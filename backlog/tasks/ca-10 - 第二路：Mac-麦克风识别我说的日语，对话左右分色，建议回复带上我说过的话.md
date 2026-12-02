@@ -4,7 +4,7 @@ title: 第二路：Mac 麦克风识别我说的日语，对话左右分色，建
 status: In Progress
 assignee: []
 created_date: '2026-12-02 13:12'
-updated_date: '2026-12-02 13:19'
+updated_date: '2026-12-02 13:55'
 labels: []
 dependencies: []
 ordinal: 10000
@@ -29,4 +29,6 @@ ordinal: 10000
 
 <!-- SECTION:NOTES:BEGIN -->
 b0e6202：前端实现（mic-capture + AudioWorklet 16 kHz、左右聊天布局、sttMe/partialMe、spoken 进上下文、你已回复）。api 592 / web 86 测试通过。OS 侧需给 app iframe 加 allow=microphone，否则跨源 iframe 里 getUserMedia 被拒。真机耳机测试由用户进行。
+
+后续已上线：9a46a26/4c23dd8 模型容忍识别错误并显示推测；55b8a5d 对方停顿后再给建议（默认 1.5 s）；93d4427 两路「没说话不上传」开关（默认关）；13aa1b1 麦克风「逐句（非实时）」识别方式（默认实时）。均未实测，等用户接耳机测试。
 <!-- SECTION:NOTES:END -->
