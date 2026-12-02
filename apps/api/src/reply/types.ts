@@ -19,8 +19,8 @@ export interface ReplyTurn {
 }
 
 export type ReplyTarget =
-  /** `zh`: the Chinese the recogniser already showed; the model then only answers. `skipZh`: the Chinese is not wanted from the model either. */
-  | { kind: "other"; text: string; zh?: string; skipZh?: boolean }
+  /** `zh`: the Chinese the recogniser already showed; the model then only answers. `skipZh`: the Chinese is not wanted from the model either. `earlier`: the other side's lines just before `text`, said in one go and not answered yet. */
+  | { kind: "other"; text: string; zh?: string; skipZh?: boolean; earlier?: string[] }
   | { kind: "intent"; text: string }
 
 export interface ReplyInput {

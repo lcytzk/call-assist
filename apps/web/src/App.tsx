@@ -20,7 +20,7 @@ import { useProviders } from "@/hooks/use-providers"
 import { useSessions } from "@/hooks/use-sessions"
 import { ConversationHost } from "@/lib/conversation-host"
 import { applyLatencyDefaults } from "@/lib/os-model"
-import { loadPreferences, parseKeyterms, savedSource, savePreferences } from "@/lib/preferences"
+import { loadPreferences, parseKeyterms, savedReplyPauseMs, savedSource, savePreferences } from "@/lib/preferences"
 import type { ReplyProvider } from "@/lib/reply-client"
 import { useKeyChecks } from "@/lib/key-check-store"
 import { type Health, recognitionHealth, replyHealth } from "@/lib/health"
@@ -58,6 +58,7 @@ export function App() {
   const [replyProvider, setReplyProvider] = useState<ReplyProvider>(() => (loadPreferences().replyProvider === "claude-os" ? "claude-os" : "deepseek"))
   const [deepseekModel, setDeepseekModel] = useState(() => loadPreferences().deepseekModel ?? "")
   const [difficulty, setDifficulty] = useState<"n5" | "n4">(() => (loadPreferences().difficulty === "n4" ? "n4" : "n5"))
+  const [replyPauseMs, setReplyPauseMs] = useState(() => savedReplyPauseMs(loadPreferences()))
   const [micEnabled, setMicEnabled] = useState(() => loadPreferences().micEnabled ?? true)
   const [micDeviceId, setMicDeviceId] = useState(() => loadPreferences().micDeviceId)
   const providers = useProviders()
@@ -73,8 +74,8 @@ export function App() {
   const topicRef = useRef(topic)
   useEffect(() => {
     topicRef.current = topic
-    host.configure({ topic, keyterms, difficulty, suggestReply, translateByModel, providerTranslates }, { provider: replyProvider, deepseekModel })
-  }, [host, topic, keyterms, difficulty, suggestReply, translateByModel, providerTranslates, replyProvider, deepseekModel])
+    host.configure({ topic, keyterms, difficulty, replyPauseMs, suggestReply, translateByModel, providerTranslates }, { provider: replyProvider, deepseekModel })
+  }, [host, topic, keyterms, difficulty, replyPauseMs, suggestReply, translateByModel, providerTranslates, replyProvider, deepseekModel])
 
   const snapshot = useSyncExternalStore(conversation.subscribe, conversation.getSnapshot)
 
@@ -115,10 +116,11 @@ export function App() {
       replyProvider,
       deepseekModel,
       difficulty,
+      replyPauseMs,
       micEnabled,
       micDeviceId,
     })
-  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, keytermsText, replyProvider, deepseekModel, difficulty, micEnabled, micDeviceId])
+  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, keytermsText, replyProvider, deepseekModel, difficulty, replyPauseMs, micEnabled, micDeviceId])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -173,6 +175,8 @@ export function App() {
           onDeepseekModelChange={setDeepseekModel}
           difficulty={difficulty}
           onDifficultyChange={setDifficulty}
+          replyPauseMs={replyPauseMs}
+          onReplyPauseMsChange={setReplyPauseMs}
           micEnabled={micEnabled}
           onMicEnabledChange={setMicEnabled}
           micDeviceId={micDeviceId}

@@ -197,6 +197,11 @@ function ReplyPanel({ snapshot, conversation, suggestReply }: ReplyPanelProps) {
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <h3 className="shrink-0 text-sm font-medium whitespace-nowrap text-foreground">建议回复</h3>
           {stale && !pinnedCard && <Badge variant="outline">你已回复</Badge>}
+          {snapshot.awaitingPauseFor && !pinnedCard && (
+            <span role="status" className="text-xs whitespace-nowrap">
+              等对方说完…
+            </span>
+          )}
           {pinnedCard ? (
             <Button variant="ghost" size="xs" onClick={() => setPinned(undefined)}>
               返回建议

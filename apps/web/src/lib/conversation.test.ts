@@ -29,6 +29,8 @@ const translated = (their_zh: string): ReplyOutcome => ({ roundTripMs: 80, resul
 
 function setup(requestReply: (input: ReplyInput, mode: ReplyMode) => Promise<ReplyOutcome>, switches: Partial<ConversationContext> = {}) {
   let clock = 1000
+  let nextTimer = 1
+  const timers = new Map<number, { run: () => void; ms: number }>()
   const sent: unknown[] = []
   const conversation = new Conversation({
     requestReply,
@@ -40,10 +42,21 @@ function setup(requestReply: (input: ReplyInput, mode: ReplyMode) => Promise<Rep
       suggestReply: true,
       translateByModel: true,
       providerTranslates: false,
+      replyPauseMs: 0,
       ...switches,
     }),
     now: () => (clock += 500),
+    setTimer: (run, ms) => {
+      timers.set(nextTimer, { run, ms })
+      return nextTimer++
+    },
+    clearTimer: (handle) => void timers.delete(handle as number),
   })
+  const fireTimer = () => {
+    const [handle, timer] = [...timers][0]
+    timers.delete(handle)
+    timer.run()
+  }
   const final = (id: string, text: string): ServerMessage => ({
     type: "final",
     entry: {
@@ -57,7 +70,9 @@ function setup(requestReply: (input: ReplyInput, mode: ReplyMode) => Promise<Rep
       reading: reading(text),
     } as TranscriptEntry,
   })
-  return { conversation, sent, final, switches }
+  const other = (type: "partial" | "final", speaker: "other" | "me", text: string, id = "x"): ServerMessage =>
+    type === "partial" ? { type: "partial", speaker, text } : ({ type: "final", entry: { id, speaker, source: "stt", text, startMs: 0, endMs: 1, timing: "provider", reading: reading(text) } } as ServerMessage)
+  return { conversation, sent, final, switches, timers, fireTimer, other }
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -492,5 +507,157 @@ describe("Conversation with the user's own microphone", () => {
     conversation.handleServer(final("s2", "お名前をお願いします"))
     await settle()
     expect(isReplyStale(conversation.getSnapshot(), conversation.getSnapshot().entries[2])).toBe(false)
+  })
+})
+
+describe("Conversation waiting for the other party to pause", () => {
+  const pause = { replyPauseMs: 1500 }
+  const partial = (speaker: "other" | "me", text: string): ServerMessage => ({ type: "partial", speaker, text })
+
+  it("asks for one reply for the last of several quick finals and passes the earlier ones along", async () => {
+    const calls: { input: ReplyInput; mode: ReplyMode }[] = []
+    const { conversation, final, timers, fireTimer } = setup(async (input, mode) => (calls.push({ input, mode }), mode === "reply" ? outcome("はい。", "好。", { their_zh: "二" }) : translated("一")), pause)
+    conversation.handleServer(final("s1", "いらっしゃいませ"))
+    expect(conversation.getSnapshot().awaitingPauseFor).toBe("s1")
+    expect(timers.size).toBe(1)
+    expect([...timers.values()][0].ms).toBe(1500)
+    expect(conversation.getSnapshot().pending).toEqual({})
+    conversation.handleServer(final("s2", "何名様でしょうか"))
+    expect(conversation.getSnapshot().awaitingPauseFor).toBe("s2")
+    expect(timers.size).toBe(1)
+    fireTimer()
+    expect(conversation.getSnapshot().awaitingPauseFor).toBeUndefined()
+    await settle()
+    const replies = calls.filter((call) => call.mode === "reply")
+    expect(replies).toHaveLength(1)
+    expect(replies[0].input.target).toMatchObject({ kind: "other", text: "何名様でしょうか", earlier: ["いらっしゃいませ"] })
+    expect(conversation.getSnapshot().entries[1].reply?.ja).toBe("はい。")
+    expect(conversation.getSnapshot().entries[0].reply).toBeUndefined()
+  })
+
+  it("sends no earlier lines when there is only one", async () => {
+    const calls: ReplyInput[] = []
+    const { conversation, final, fireTimer } = setup(async (input) => (calls.push(input), outcome("はい。", "好。")), pause)
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    fireTimer()
+    await settle()
+    expect(calls[0].target).toMatchObject({ earlier: undefined })
+  })
+
+  it("starts counting again for every partial of the other party, but not for an empty one", () => {
+    const { conversation, final, timers } = setup(async () => outcome("はい。", "好。"), pause)
+    conversation.handleServer(final("s1", "いらっしゃいませ"))
+    const [first] = [...timers.keys()]
+    conversation.handleServer(partial("other", "なんめい"))
+    const [second] = [...timers.keys()]
+    expect(timers.size).toBe(1)
+    expect(second).not.toBe(first)
+    conversation.handleServer(partial("other", ""))
+    expect([...timers.keys()]).toEqual([second])
+  })
+
+  it("starts no timer for a partial when nothing is waiting", () => {
+    const { conversation, timers } = setup(async () => outcome("はい。", "好。"), pause)
+    conversation.handleServer(partial("other", "もしもし"))
+    expect(timers.size).toBe(0)
+  })
+
+  it("reads the pause when the timer starts", () => {
+    const { conversation, final, timers, switches } = setup(async () => outcome("はい。", "好。"), pause)
+    conversation.handleServer(final("s1", "一つ目"))
+    switches.replyPauseMs = 3000
+    conversation.handleServer(partial("other", "ふたつ"))
+    expect([...timers.values()].map((timer) => timer.ms)).toEqual([3000])
+  })
+
+  it("drops the wait when the user speaks, and still gives the line its Chinese", async () => {
+    const modes: ReplyMode[] = []
+    const { conversation, final, timers, other } = setup(async (_input, mode) => (modes.push(mode), translated("请问几位？")), pause)
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    conversation.handleServer(partial("me", ""))
+    expect(timers.size).toBe(1)
+    conversation.handleServer(partial("me", "ふたり"))
+    expect(timers.size).toBe(0)
+    expect(conversation.getSnapshot().awaitingPauseFor).toBeUndefined()
+    await settle()
+    expect(modes).toEqual(["translate"])
+
+    conversation.handleServer(final("s2", "ご予約でしょうか"))
+    conversation.handleServer(other("final", "me", "はい", "me1"))
+    expect(timers.size).toBe(0)
+    await settle()
+    expect(modes).toEqual(["translate", "translate"])
+  })
+
+  it("translates a superseded line at once when the model is responsible for the Chinese", async () => {
+    const calls: { mode: ReplyMode; text: string }[] = []
+    const { conversation, final, fireTimer } = setup(async (input, mode) => (calls.push({ mode, text: input.target.text }), mode === "reply" ? outcome("はい。", "好。", { their_zh: "二" }) : translated("一")), pause)
+    conversation.handleServer(final("s1", "いらっしゃいませ"))
+    await settle()
+    expect(calls).toEqual([])
+    conversation.handleServer(final("s2", "何名様でしょうか"))
+    expect(conversation.getSnapshot().pendingMode).toEqual({ s1: "translate" })
+    await settle()
+    expect(conversation.getSnapshot().entries[0].zh).toBe("一")
+    fireTimer()
+    await settle()
+    expect(calls.map((call) => `${call.mode}:${call.text}`)).toEqual(["translate:いらっしゃいませ", "reply:何名様でしょうか"])
+    expect(conversation.getSnapshot().entries[1].zh).toBe("二")
+  })
+
+  it("does not translate a superseded line the recogniser translates itself", async () => {
+    const modes: ReplyMode[] = []
+    const { conversation, final, fireTimer } = setup(async (_input, mode) => (modes.push(mode), outcome("はい。", "好。")), { ...pause, providerTranslates: true })
+    conversation.handleServer(final("s1", "いらっしゃいませ"))
+    conversation.handleServer({ type: "entry_update", id: "s1", patch: { translation: "欢迎光临" } })
+    conversation.handleServer(final("s2", "何名様でしょうか"))
+    fireTimer()
+    await settle()
+    expect(modes).toEqual(["reply"])
+  })
+
+  it("does not translate a superseded line that already has the recogniser's Chinese", async () => {
+    const modes: ReplyMode[] = []
+    const { conversation, final, fireTimer } = setup(async (_input, mode) => (modes.push(mode), outcome("はい。", "好。")), { ...pause, translateByModel: true })
+    conversation.handleServer(final("s1", "いらっしゃいませ"))
+    conversation.handleServer({ type: "entry_update", id: "s1", patch: { translation: "欢迎光临" } })
+    conversation.handleServer(final("s2", "何名様でしょうか"))
+    fireTimer()
+    await settle()
+    expect(modes).toEqual(["reply"])
+  })
+
+  it("keeps translate mode immediate for every line", async () => {
+    const modes: ReplyMode[] = []
+    const { conversation, final, timers } = setup(async (_input, mode) => (modes.push(mode), translated("你好")), { ...pause, suggestReply: false })
+    conversation.handleServer(final("s1", "一つ目"))
+    conversation.handleServer(final("s2", "二つ目"))
+    expect(timers.size).toBe(0)
+    expect(conversation.getSnapshot().pendingMode).toEqual({ s1: "translate", s2: "translate" })
+    await settle()
+    expect(modes).toEqual(["translate", "translate"])
+  })
+
+  it("keeps typed lines, 我想说 and 重新生成 immediate", async () => {
+    const modes: ReplyMode[] = []
+    const { conversation, final, timers } = setup(async (_input, mode) => (modes.push(mode), outcome("はい。", "好。")), pause)
+    await conversation.addManual("ご予約でしょうか")
+    await settle()
+    expect(modes).toEqual(["reply"])
+    conversation.submitIntent("两位")
+    await settle()
+    conversation.handleServer(final("s1", "一つ目"))
+    conversation.regenerate("s1")
+    await settle()
+    expect(modes).toEqual(["reply", "reply", "reply"])
+    expect(timers.size).toBe(1)
+  })
+
+  it("forgets the wait on reset", () => {
+    const { conversation, final, timers } = setup(async () => outcome("はい。", "好。"), pause)
+    conversation.handleServer(final("s1", "一つ目"))
+    conversation.reset()
+    expect(timers.size).toBe(0)
+    expect(conversation.getSnapshot().awaitingPauseFor).toBeUndefined()
   })
 })

@@ -32,6 +32,8 @@ export interface ConversationSnapshot {
   pendingMode: Readonly<Record<string, ReplyMode>>
   /** Entry id -> the model is also producing the Chinese of that line. */
   translating: Readonly<Record<string, boolean>>
+  /** The other party's newest line, whose suggested reply waits until they have been quiet for a while. */
+  awaitingPauseFor?: string
   /** A reason replies cannot be had at all (model off, no key): shown once in the reply panel. */
   blocked?: { code: string; message: string }
 }
@@ -40,6 +42,8 @@ export interface ConversationContext extends ModelSwitches {
   topic: string
   keyterms: string[]
   difficulty?: ReplyInput["difficulty"]
+  /** How long the other party must be quiet before a suggested reply is asked for; 0 asks at once. */
+  replyPauseMs: number
 }
 
 export interface ConversationDeps {
@@ -49,6 +53,8 @@ export interface ConversationDeps {
   sendEntry(patch: Partial<TranscriptEntry> & { id: string }): void
   context(): ConversationContext
   now?(): number
+  setTimer?(run: () => void, ms: number): unknown
+  clearTimer?(handle: unknown): void
 }
 
 const MAX_CONCURRENT_CALLS = 2
@@ -67,6 +73,10 @@ export class Conversation {
   private modes: Record<string, ReplyMode> = {}
   private translating: Record<string, boolean> = {}
   private blocked?: { code: string; message: string }
+  /** Other-party lines heard since the last reply was asked for, oldest first; the last one gets the reply once the pause has passed. */
+  private awaiting: string[] = []
+  private pauseTimer: unknown
+  private earlierIds: Record<string, string[]> = {}
   private manualCounter = 0
   private snapshot!: ConversationSnapshot
   private readonly listeners = new Set<Listener>()
@@ -101,12 +111,16 @@ export class Conversation {
       pending: { ...this.pending },
       pendingMode: { ...this.modes },
       translating: { ...this.translating },
+      awaitingPauseFor: this.awaiting.at(-1),
       blocked: this.blocked,
     }
     for (const listener of this.listeners) listener()
   }
 
   reset(): void {
+    this.stopPauseTimer()
+    this.awaiting = []
+    this.earlierIds = {}
     this.entries = []
     this.partial = ""
     this.partialMe = ""
@@ -122,13 +136,20 @@ export class Conversation {
   handleServer(message: ServerMessage): void {
     switch (message.type) {
       case "partial":
-        if (message.speaker === "me") this.partialMe = message.text
-        else this.partial = message.text
+        if (message.speaker === "me") {
+          this.partialMe = message.text
+          if (message.text) this.cancelPause()
+        } else {
+          this.partial = message.text
+          if (message.text && this.awaiting.length) this.startPauseTimer()
+        }
         break
       case "final": {
         const mine = message.entry.speaker === "me"
-        if (mine) this.partialMe = ""
-        else this.partial = ""
+        if (mine) {
+          this.partialMe = ""
+          this.cancelPause()
+        } else this.partial = ""
         if (!this.entries.some((entry) => entry.id === message.entry.id)) {
           this.entries.push(message.entry)
           if (!mine) this.requestAutomatically(message.entry.id)
@@ -188,7 +209,7 @@ export class Conversation {
       text: trimmed,
       reading: entry.reading,
     })
-    this.requestAutomatically(entry.id)
+    this.requestAutomatically(entry.id, true)
   }
 
   /** The user's terse Chinese: one model call turns it into a Japanese reply. */
@@ -225,18 +246,71 @@ export class Conversation {
     this.enqueue(id, "reply")
   }
 
-  private requestAutomatically(id: string): void {
+  private requestAutomatically(id: string, immediate = false): void {
     if (this.blocked) return
+    const context = this.deps.context()
+    const mode = automaticMode(context, this.fromRecogniser(id))
+    if (!mode) return
+    if (mode === "reply" && !immediate && context.replyPauseMs > 0) this.awaitPause(id)
+    else this.enqueue(id, mode)
+  }
+
+  /** A speaker who goes on after a sentence final is not done yet, so a reply asked for per sentence would answer half of what they said. */
+  private awaitPause(id: string): void {
+    const superseded = this.awaiting.at(-1)
+    if (superseded) this.translateOnly(superseded)
+    this.awaiting.push(id)
+    this.startPauseTimer()
+  }
+
+  private startPauseTimer(): void {
+    this.stopPauseTimer()
+    const set = this.deps.setTimer ?? ((run, ms) => setTimeout(run, ms))
+    this.pauseTimer = set(() => this.firePause(), this.deps.context().replyPauseMs)
+  }
+
+  private stopPauseTimer(): void {
+    if (this.pauseTimer === undefined) return
+    const clear = this.deps.clearTimer ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>))
+    clear(this.pauseTimer)
+    this.pauseTimer = undefined
+  }
+
+  private firePause(): void {
+    this.pauseTimer = undefined
+    const lines = this.awaiting
+    this.awaiting = []
+    const id = lines.at(-1)
+    if (id === undefined || this.blocked) return this.publish()
     const mode = automaticMode(this.deps.context(), this.fromRecogniser(id))
-    if (mode) this.enqueue(id, mode)
+    if (!mode) return this.publish()
+    this.enqueue(id, mode, lines.slice(0, -1))
+  }
+
+  /** The user spoke: the reply being waited for is moot, but the line still needs its Chinese. */
+  private cancelPause(): void {
+    if (!this.awaiting.length) return
+    this.stopPauseTimer()
+    const last = this.awaiting.at(-1)!
+    this.awaiting = []
+    this.translateOnly(last)
+    this.publish()
+  }
+
+  /** A line that will not get a reply of its own, so the model's Chinese is all it can still get. */
+  private translateOnly(id: string): void {
+    const entry = this.entries.find((candidate) => candidate.id === id)
+    if (!entry || entry.translation || entry.zh) return
+    if (modelTranslates(this.deps.context(), this.fromRecogniser(id))) this.enqueue(id, "translate")
   }
 
   private fromRecogniser(id: string): boolean {
     return this.entries.find((entry) => entry.id === id)?.source === "stt"
   }
 
-  private enqueue(id: string, mode: ReplyMode): void {
+  private enqueue(id: string, mode: ReplyMode, earlier?: string[]): void {
     if (this.pending[id] !== undefined || this.waiting.includes(id)) return
+    if (earlier?.length) this.earlierIds[id] = earlier
     this.pending[id] = this.now()
     this.modes[id] = mode
     this.translating[id] = mode === "translate" || modelTranslates(this.deps.context(), this.fromRecogniser(id))
@@ -261,6 +335,7 @@ export class Conversation {
     if (index < 0) return undefined
     const entry = this.entries[index]
     const { topic, keyterms, difficulty } = this.deps.context()
+    const earlier = mode === "reply" ? this.earlierTexts(id) : undefined
     const turns: ReplyTurn[] = this.entries
       .slice(0, index)
       .map((earlier) => ({
@@ -275,8 +350,13 @@ export class Conversation {
       keyterms,
       turns,
       difficulty,
-      target: entry.speaker === "me" ? { kind: "intent", text: entry.text } : { kind: "other", text: entry.text, zh: mode === "reply" ? entry.translation : undefined, skipZh: mode === "reply" && !this.translating[id] ? true : undefined },
+      target: entry.speaker === "me" ? { kind: "intent", text: entry.text } : { kind: "other", text: entry.text, zh: mode === "reply" ? entry.translation : undefined, skipZh: mode === "reply" && !this.translating[id] ? true : undefined, earlier },
     }
+  }
+
+  private earlierTexts(id: string): string[] | undefined {
+    const texts = (this.earlierIds[id] ?? []).flatMap((earlierId) => this.entries.find((entry) => entry.id === earlierId)?.text ?? [])
+    return texts.length ? texts : undefined
   }
 
   private async call(id: string): Promise<void> {
@@ -310,6 +390,7 @@ export class Conversation {
           delete this.pending[key]
           delete this.modes[key]
           delete this.translating[key]
+          delete this.earlierIds[key]
         }
       } else {
         this.patchLocal(id, { replyError: failure.message })
@@ -319,6 +400,7 @@ export class Conversation {
       delete this.pending[id]
       delete this.modes[id]
       delete this.translating[id]
+      delete this.earlierIds[id]
       this.publish()
     }
   }

@@ -116,6 +116,21 @@ export function trimHistory(turns: readonly ReplyTurn[]): ReplyTurn[] {
   return kept.reverse()
 }
 
+const HEARD_FIX = "如果你纠正了识别错误，仍然要写 heard_ja 和 heard_zh。输出 json。"
+const WHOLE_UTTERANCE = "这是同一段话（语音识别结果，可能有识别错误），按先后顺序，回复要针对整段，重点是最后一句。"
+
+function targetSection(target: ReplyInput["target"]): string {
+  if (target.kind === "intent") return `【现在要处理】用户想说（中文，可能很简略）：「${clip(target.text, 200)}」\n请补全成完整意思写进 intent_zh，并给出日语回复（their_zh 留空字符串）。输出 json。`
+  const earlier = (target.earlier ?? []).filter(Boolean)
+  const whole = earlier.length > 0
+  const said = whole
+    ? `【现在要处理】对方刚连续说了：${[...earlier, target.text].map((sentence) => `「${clip(sentence, 400)}」`).join("")}\n${WHOLE_UTTERANCE}`
+    : `【现在要处理】对方刚说（语音识别结果，可能有识别错误）：「${clip(target.text, 400)}」`
+  if (target.zh) return `${said}\n${whole ? "最后一句" : "它"}的中文翻译已经显示给用户：「${clip(target.zh, 400)}」。their_zh 和 intent_zh 都留空字符串，只给出用户的回复；${HEARD_FIX}`
+  if (target.skipZh) return `${said}\n不需要翻译${whole ? "这段话" : "这句话"}。their_zh 和 intent_zh 都留空字符串，只给出用户的回复；${HEARD_FIX}`
+  return `${said}\ntheir_zh 要完整翻译${whole ? "最后一句（前面的句子已经另外翻译过）" : "这句话"}，不要概括（纠正了识别错误时翻译纠正后的意思）；再给出用户的回复（intent_zh 留空字符串）。输出 json。`
+}
+
 export function buildUserPrompt(input: ReplyInput): string {
   const lines: string[] = []
   lines.push(`【本次通话主题】\n${input.topic?.trim() ? clip(input.topic.trim(), MAX_TOPIC_CHARS) : "（用户没有写主题）"}`)
@@ -129,15 +144,7 @@ export function buildUserPrompt(input: ReplyInput): string {
     })
     lines.push(`【最近的对话】\n${rendered.join("\n")}`)
   }
-  lines.push(
-    input.target.kind === "other" && input.target.zh
-      ? `【现在要处理】对方刚说（语音识别结果，可能有识别错误）：「${clip(input.target.text, 400)}」\n它的中文翻译已经显示给用户：「${clip(input.target.zh, 400)}」。their_zh 和 intent_zh 都留空字符串，只给出用户的回复；如果你纠正了识别错误，仍然要写 heard_ja 和 heard_zh。输出 json。`
-      : input.target.kind === "other" && input.target.skipZh
-        ? `【现在要处理】对方刚说（语音识别结果，可能有识别错误）：「${clip(input.target.text, 400)}」\n不需要翻译这句话。their_zh 和 intent_zh 都留空字符串，只给出用户的回复；如果你纠正了识别错误，仍然要写 heard_ja 和 heard_zh。输出 json。`
-      : input.target.kind === "other"
-        ? `【现在要处理】对方刚说（语音识别结果，可能有识别错误）：「${clip(input.target.text, 400)}」\ntheir_zh 要完整翻译这句话，不要概括（纠正了识别错误时翻译纠正后的意思）；再给出用户的回复（intent_zh 留空字符串）。输出 json。`
-      : `【现在要处理】用户想说（中文，可能很简略）：「${clip(input.target.text, 200)}」\n请补全成完整意思写进 intent_zh，并给出日语回复（their_zh 留空字符串）。输出 json。`,
-  )
+  lines.push(targetSection(input.target))
   return lines.join("\n\n")
 }
 

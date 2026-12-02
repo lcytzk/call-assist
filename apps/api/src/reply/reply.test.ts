@@ -19,6 +19,13 @@ describe("prompt builder", () => {
     expect(prompt).toContain("输出 json")
   })
 
+  it("renders the lines the other side said in a row as one utterance, the target last", () => {
+    const prompt = buildUserPrompt({ ...base, target: { kind: "other", text: "何名様でしょうか", earlier: ["いらっしゃいませ", "ご予約でしょうか"] } })
+    expect(prompt).toContain("【现在要处理】对方刚连续说了：「いらっしゃいませ」「ご予約でしょうか」「何名様でしょうか」")
+    expect(prompt).toContain("最后一句")
+    expect(buildUserPrompt({ ...base, target: { kind: "other", text: "何名様でしょうか", earlier: [] } })).not.toContain("连续说了")
+  })
+
   it("mentions json in the system prompt (DeepSeek's JSON mode needs it) and describes every field", () => {
     const system = buildSystemPrompt()
     expect(system).toMatch(/json/i)

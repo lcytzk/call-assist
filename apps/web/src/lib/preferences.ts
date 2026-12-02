@@ -23,6 +23,15 @@ export interface Preferences {
   /** The user's own microphone as a second input; on unless switched off. */
   micEnabled?: boolean
   micDeviceId?: string
+  /** How long the other party must be quiet before a reply is suggested. */
+  replyPauseMs?: number
+}
+
+export const REPLY_PAUSE_OPTIONS_MS = [800, 1200, 1500, 2000, 3000]
+export const DEFAULT_REPLY_PAUSE_MS = 1500
+
+export function savedReplyPauseMs(preferences: Preferences): number {
+  return REPLY_PAUSE_OPTIONS_MS.includes(preferences.replyPauseMs ?? NaN) ? preferences.replyPauseMs! : DEFAULT_REPLY_PAUSE_MS
 }
 
 export function loadPreferences(): Preferences {

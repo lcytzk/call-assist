@@ -2,6 +2,7 @@ import type { Reading } from "@api/kana/types"
 import type { TranscriptEntry } from "@api/types"
 import { Conversation, type ConversationContext } from "./conversation"
 import { type ReplySettings, requestReply, requestTidy } from "./reply-client"
+import { DEFAULT_REPLY_PAUSE_MS } from "./preferences"
 import { TopicTidy } from "./topic-tidy"
 
 async function readKana(text: string): Promise<Reading | undefined> {
@@ -19,7 +20,7 @@ type Sender = (patch: Partial<TranscriptEntry> & { id: string }) => void
 export class ConversationHost {
   readonly conversation: Conversation
   readonly topicTidy = new TopicTidy((topic, signal) => requestTidy(this.reply, topic, signal))
-  private context: ConversationContext = { topic: "", keyterms: [], suggestReply: true, translateByModel: true, providerTranslates: false }
+  private context: ConversationContext = { topic: "", keyterms: [], suggestReply: true, translateByModel: true, providerTranslates: false, replyPauseMs: DEFAULT_REPLY_PAUSE_MS }
   private reply: ReplySettings = { provider: "deepseek", deepseekModel: "" }
   private send: Sender = () => {}
 

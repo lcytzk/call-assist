@@ -11,7 +11,9 @@ import { FIELD_CLASS } from "@/lib/field-class"
 import type { ReplyProvider } from "@/lib/reply-client"
 import { checkOfModel, type KeyChecks, runKeyCheck } from "@/lib/key-check-store"
 import type { Health } from "@/lib/health"
+import { cn } from "@workspace/ui/lib/utils"
 import { modelUse } from "@/lib/model-use"
+import { REPLY_PAUSE_OPTIONS_MS } from "@/lib/preferences"
 import { RECOGNIZERS, type RecognizerId, recognizerById } from "@/lib/recognizers"
 import { DEEPSEEK_KEY, REPLY_PROVIDERS } from "@/lib/reply-providers"
 
@@ -31,6 +33,8 @@ export interface SettingsPageProps {
   onDeepseekModelChange: (model: string) => void
   difficulty: "n5" | "n4"
   onDifficultyChange: (difficulty: "n5" | "n4") => void
+  replyPauseMs: number
+  onReplyPauseMsChange: (ms: number) => void
   micEnabled: boolean
   onMicEnabledChange: (enabled: boolean) => void
   micDeviceId: string | undefined
@@ -190,6 +194,19 @@ export function SettingsPage(props: SettingsPageProps) {
               <ModelSettings />
             )}
             <ReplyStatusLine health={props.replyHealth} />
+
+            {props.suggestReply && (
+              <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
+                <span>对方停顿多久后给建议</span>
+                <select value={props.replyPauseMs} onChange={(event) => props.onReplyPauseMsChange(Number(event.target.value))} className={cn(FIELD_CLASS, "w-auto")}>
+                  {REPLY_PAUSE_OPTIONS_MS.map((ms) => (
+                    <option key={ms} value={ms}>
+                      {ms / 1000} 秒
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             {props.suggestReply && (
               <label className="flex flex-col gap-0.5 text-sm">
