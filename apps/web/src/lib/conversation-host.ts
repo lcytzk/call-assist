@@ -1,10 +1,9 @@
 import type { Reading } from "@api/kana/types"
-import type { TidyPrep } from "@api/reply/types"
 import type { TranscriptEntry } from "@api/types"
 import { Conversation, type ConversationContext } from "./conversation"
 import { type ReplySettings, requestReply, requestTidy } from "./reply-client"
 import { DEFAULT_REPLY_PAUSE_MS } from "./preferences"
-import { TopicTidy } from "./topic-tidy"
+import { TopicTidy, type TidyInitial } from "./topic-tidy"
 
 async function readKana(text: string): Promise<Reading | undefined> {
   try {
@@ -25,8 +24,8 @@ export class ConversationHost {
   private reply: ReplySettings = { provider: "deepseek", deepseekModel: "", deepseekThinking: "" }
   private send: Sender = () => {}
 
-  constructor(initialPrep?: TidyPrep) {
-    this.topicTidy = new TopicTidy((topic, signal) => requestTidy(this.reply, topic, this.context.difficulty, signal), initialPrep)
+  constructor(initialTidy?: TidyInitial) {
+    this.topicTidy = new TopicTidy((topic, signal) => requestTidy(this.reply, topic, this.context.difficulty, signal), initialTidy)
     this.conversation = new Conversation({
       requestReply: (input, mode) => requestReply(this.reply, input, mode),
       readKana,

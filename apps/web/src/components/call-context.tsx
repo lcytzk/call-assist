@@ -1,4 +1,3 @@
-import { inventedNumbers } from "@api/reply/tidy-numbers"
 import { Button } from "@workspace/ui/components/button"
 import { ChevronDown, ChevronRight, Loader2, Pencil, WandSparkles } from "lucide-react"
 import { useState, useSyncExternalStore } from "react"
@@ -6,7 +5,6 @@ import { KeytermsRow } from "@/components/keyterms-row"
 import { TopicField } from "@/components/topic-field"
 import { TopicOutlineView } from "@/components/topic-outline"
 import { useQuestionChecks } from "@/hooks/use-question-checks"
-import { FIELD_CLASS } from "@/lib/field-class"
 import type { RecognizerId } from "@/lib/recognizers"
 import type { TopicTidy } from "@/lib/topic-tidy"
 import { parseTopicOutline, questionItems, topicMode } from "@/lib/topic-outline"
@@ -72,60 +70,31 @@ function ReadView({ topic, recording, original, undoable, onEdit, onUndo }: { to
   )
 }
 
-function ReviewPanel({ tidy, original, draft, topic, onAccept }: { tidy: TopicTidy; original: string; draft: string; topic: string; onAccept: (text: string) => void }) {
-  const [adjusting, setAdjusting] = useState(false)
-  const unknownNumbers = inventedNumbers(original, draft)
+function InventedNumbers({ numbers, onDismiss }: { numbers: string[]; onDismiss: () => void }) {
   return (
-    <div className="flex flex-col gap-1.5 rounded-lg border border-primary/40 bg-primary/5 p-2" role="group" aria-label="整理结果">
-      <OriginalFold text={original} />
-      {unknownNumbers.length > 0 && (
-        <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
-          整理结果里有原文没有的数字：{unknownNumbers.join("、")}，请核对
-        </p>
-      )}
-      <div className="flex flex-col gap-1">
-        <div className="flex min-h-6 items-center">
-          <span className="text-xs text-muted-foreground">整理后</span>
-          <span className="flex-1" />
-          <Button variant="ghost" size="xs" onClick={() => setAdjusting(!adjusting)}>
-            {adjusting ? "看效果" : "修改"}
-          </Button>
-        </div>
-        {adjusting ? (
-          <textarea
-            aria-label="整理后的主题"
-            value={draft}
-            onChange={(event) => tidy.editDraft(event.target.value)}
-            className={`${FIELD_CLASS} max-h-64 min-h-24 resize-y [field-sizing:content]`}
-          />
-        ) : (
-          <TopicOutlineView outline={parseTopicOutline(draft)} />
-        )}
-      </div>
-      <div className="flex gap-2">
-        <Button
-          disabled={!draft.trim()}
-          onClick={() => {
-            const text = tidy.accept(topic)
-            if (text !== undefined) onAccept(text)
-          }}
-        >
-          用这个
-        </Button>
-        <Button variant="outline" onClick={() => tidy.discard()}>
-          取消
-        </Button>
-      </div>
-    </div>
+    <p role="status" className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
+      <span className="min-w-0 flex-1">整理结果里有原文没有的数字：{numbers.join("、")}，请核对（展开「原文」对照）</span>
+      <button type="button" className="shrink-0 underline-offset-4 hover:underline" onClick={onDismiss}>
+        知道了
+      </button>
+    </p>
   )
 }
 
 export function CallContext({ topic, onTopicChange, topicPlaceholder, keytermsText, onKeytermsChange, recording, recognizer, tidy, editing, onEditingChange }: Props) {
-  const { phase, undoable, original } = useSyncExternalStore(tidy.subscribe, tidy.getSnapshot)
+  const { phase, undoable, original, invented } = useSyncExternalStore(tidy.subscribe, tidy.getSnapshot)
   const reading = topicMode(editing, topic) === "read" && phase.name === "idle"
+
+  const runTidy = async () => {
+    const tidied = await tidy.run(topic)
+    if (tidied === undefined) return
+    onTopicChange(tidied)
+    onEditingChange(false)
+  }
 
   return (
     <div className="flex flex-col gap-2">
+      {invented.length > 0 && <InventedNumbers numbers={invented} onDismiss={() => tidy.dismissInvented()} />}
       {reading ? (
         <ReadView
           topic={topic}
@@ -164,12 +133,12 @@ export function CallContext({ topic, onTopicChange, topicPlaceholder, keytermsTe
                     </Button>
                   </>
                 ) : (
-                  <Button variant="outline" size="sm" disabled={!topic.trim() || phase.name === "review"} onClick={() => void tidy.run(topic)}>
+                  <Button variant="outline" size="sm" disabled={!topic.trim()} onClick={() => void runTidy()}>
                     <WandSparkles data-icon="inline-start" aria-hidden />
                     整理
                   </Button>
                 )}
-                {topic.trim() && phase.name !== "review" && phase.name !== "working" && (
+                {topic.trim() && phase.name !== "working" && (
                   <Button size="sm" onClick={() => onEditingChange(false)}>
                     完成
                   </Button>
@@ -184,18 +153,6 @@ export function CallContext({ topic, onTopicChange, topicPlaceholder, keytermsTe
                 知道了
               </button>
             </p>
-          )}
-          {phase.name === "review" && (
-            <ReviewPanel
-              tidy={tidy}
-              original={phase.original}
-              draft={phase.draft}
-              topic={topic}
-              onAccept={(text) => {
-                onTopicChange(text)
-                onEditingChange(false)
-              }}
-            />
           )}
         </>
       )}

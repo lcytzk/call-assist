@@ -21,6 +21,8 @@ export interface Preferences {
   topic?: string
   /** Words and phrases from the latest tidy of the topic; for the user to preview, never sent to the reply model. */
   prep?: TidyPrep
+  /** The topic as it was before the last tidy, so 原文 and 撤销整理 survive a reload. */
+  tidyOriginal?: string
   replyProvider?: string
   deepseekModel?: string
   deepseekThinking?: string
@@ -62,6 +64,10 @@ export function savePreferences(preferences: Preferences): void {
   } catch {
     // private windows and blocked storage just forget the choice
   }
+}
+
+export function savedTidyOriginal(preferences: Preferences): string | undefined {
+  return typeof preferences.tidyOriginal === "string" && preferences.tidyOriginal.trim() ? preferences.tidyOriginal : undefined
 }
 
 export function savedPinned(preferences: Preferences): boolean {

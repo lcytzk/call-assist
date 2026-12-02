@@ -1,41 +1,47 @@
 import type { TidyPrep, TidyResult } from "@api/reply/types"
+import { inventedNumbers } from "@api/reply/tidy-numbers"
 
-export type TidyPhase =
-  | { name: "idle" }
-  | { name: "working" }
-  | { name: "review"; original: string; draft: string }
-  | { name: "failed"; message: string }
+export type TidyPhase = { name: "idle" } | { name: "working" } | { name: "failed"; message: string }
 
 export interface TidySnapshot {
   phase: TidyPhase
-  /** The topic as it was before the last accepted tidy; gone at the next edit of the topic. */
+  /** The topic as it was before the last tidy; gone at the next edit of the topic. */
   undoable: boolean
-  /** The topic as it was before the last accepted tidy, for showing next to the tidied one; same lifetime as `undoable`. */
+  /** The topic as it was before the last tidy, for showing next to the tidied one; same lifetime as `undoable`. */
   original: string | undefined
-  /** Words and phrases from the latest tidy, kept apart from the topic: accepting or discarding the tidy text does not touch it. */
+  /** Words and phrases from the latest tidy, kept apart from the topic: undoing the tidy text does not touch it. */
   prep: TidyPrep | undefined
+  /** Numbers the last tidy added that the original does not have; shown once until dismissed. */
+  invented: string[]
+}
+
+export interface TidyInitial {
+  prep?: TidyPrep
+  original?: string
 }
 
 type Listener = () => void
 
 /**
- * The tidy flow for the call's topic. It never touches the topic itself: it hands text back
- * only from `accept` and `undo`, which the user's buttons call.
+ * The tidy flow for the call's topic. It never touches the topic itself: `run` hands the tidied
+ * text back for the caller to apply, and `undo` hands back what the topic was before.
  */
 export class TopicTidy {
   private phase: TidyPhase = { name: "idle" }
   private undoText: string | undefined
   private running: AbortController | undefined
   private prep: TidyPrep | undefined
-  private snapshot: TidySnapshot = { phase: this.phase, undoable: false, original: undefined, prep: undefined }
+  private invented: string[] = []
+  private snapshot: TidySnapshot
   private readonly listeners = new Set<Listener>()
 
   private readonly request: (topic: string, signal: AbortSignal) => Promise<TidyResult>
 
-  constructor(request: (topic: string, signal: AbortSignal) => Promise<TidyResult>, initialPrep?: TidyPrep) {
+  constructor(request: (topic: string, signal: AbortSignal) => Promise<TidyResult>, initial: TidyInitial = {}) {
     this.request = request
-    this.prep = initialPrep
-    this.snapshot = { phase: this.phase, undoable: false, original: undefined, prep: initialPrep }
+    this.prep = initial.prep
+    this.undoText = initial.original?.trim() ? initial.original : undefined
+    this.snapshot = this.build()
   }
 
   subscribe = (listener: Listener): (() => void) => {
@@ -45,19 +51,28 @@ export class TopicTidy {
 
   getSnapshot = (): TidySnapshot => this.snapshot
 
-  async run(topic: string): Promise<void> {
-    if (!topic.trim() || this.phase.name === "working") return
+  /** The tidied topic, or undefined when nothing came of it (empty topic, busy, cancelled, failed). */
+  async run(topic: string): Promise<string | undefined> {
+    if (!topic.trim() || this.phase.name === "working") return undefined
     const controller = new AbortController()
     this.running = controller
     this.set({ name: "working" })
     try {
       const { tidy, prep } = await this.request(topic, controller.signal)
-      if (this.running === controller) {
-        this.prep = prep.words.length || prep.phrases.length ? prep : undefined
-        this.set({ name: "review", original: topic, draft: tidy })
+      if (this.running !== controller) return undefined
+      if (!tidy.trim()) {
+        this.phase = { name: "failed", message: "整理结果是空的" }
+        this.publish()
+        return undefined
       }
+      this.prep = prep.words.length || prep.phrases.length ? prep : undefined
+      this.undoText = topic
+      this.invented = inventedNumbers(topic, tidy)
+      this.set({ name: "idle" })
+      return tidy
     } catch (error) {
       if (this.running === controller) this.set({ name: "failed", message: error instanceof Error ? error.message : String(error) })
+      return undefined
     } finally {
       if (this.running === controller) this.running = undefined
     }
@@ -74,33 +89,28 @@ export class TopicTidy {
     this.publish()
   }
 
-  editDraft(draft: string): void {
-    if (this.phase.name === "review") this.set({ ...this.phase, draft })
-  }
-
   discard(): void {
     this.set({ name: "idle" })
   }
 
-  /** What to put into the topic, if the user is reviewing a non-empty draft. */
-  accept(currentTopic: string): string | undefined {
-    if (this.phase.name !== "review" || !this.phase.draft.trim()) return undefined
-    const { draft } = this.phase
-    this.undoText = currentTopic
-    this.set({ name: "idle" })
-    return draft
+  dismissInvented(): void {
+    if (!this.invented.length) return
+    this.invented = []
+    this.publish()
   }
 
   undo(): string | undefined {
     const text = this.undoText
     this.undoText = undefined
+    this.invented = []
     this.publish()
     return text
   }
 
   topicEdited(): void {
-    if (this.undoText === undefined) return
+    if (this.undoText === undefined && !this.invented.length) return
     this.undoText = undefined
+    this.invented = []
     this.publish()
   }
 
@@ -109,8 +119,12 @@ export class TopicTidy {
     this.publish()
   }
 
+  private build(): TidySnapshot {
+    return { phase: this.phase, undoable: this.undoText !== undefined, original: this.undoText, prep: this.prep, invented: this.invented }
+  }
+
   private publish(): void {
-    this.snapshot = { phase: this.phase, undoable: this.undoText !== undefined, original: this.undoText, prep: this.prep }
+    this.snapshot = this.build()
     this.listeners.forEach((listener) => listener())
   }
 }

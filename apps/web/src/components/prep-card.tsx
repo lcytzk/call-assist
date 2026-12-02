@@ -1,14 +1,12 @@
-import type { PrepWord, TidyPrep } from "@api/reply/types"
+import type { PrepPhrase, PrepWord, TidyPrep } from "@api/reply/types"
 import { Button } from "@workspace/ui/components/button"
+import { cn } from "@workspace/ui/lib/utils"
 import { ChevronDown, ChevronUp } from "lucide-react"
-import { useState } from "react"
+import { type ReactNode, useState } from "react"
 import { RubyLine } from "@/components/reading-line"
 
-interface Props {
-  prep: TidyPrep | undefined
-  recording: boolean
-  onClear: () => void
-}
+const CARD_CLASS = "flex min-h-0 flex-col rounded-lg border bg-background/50"
+const TOGGLE_CLASS = "flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 text-left text-sm focus-visible:outline-2"
 
 function Japanese({ item }: { item: PrepWord }) {
   if (item.reading.chunks.length) return <RubyLine reading={item.reading} className="text-base" />
@@ -19,82 +17,82 @@ function Japanese({ item }: { item: PrepWord }) {
   )
 }
 
-/** Phrases are what might be read out during a call, so only the word list gives way then. */
-export function PrepCard({ prep, recording, onClear }: Props) {
-  const [cardChoice, setCardChoice] = useState<{ recording: boolean; open: boolean }>()
-  const [wordsChoice, setWordsChoice] = useState<{ recording: boolean; open: boolean }>()
-  if (!prep) return null
-  const open = cardChoice?.recording === recording ? cardChoice.open : true
-  const wordsOpen = wordsChoice?.recording === recording ? wordsChoice.open : !recording
-  const Chevron = open ? ChevronUp : ChevronDown
-  const WordsChevron = wordsOpen ? ChevronUp : ChevronDown
+interface CardProps {
+  label: string
+  summary: string
+  open: boolean
+  onToggle: () => void
+  action?: ReactNode
+  className?: string
+  children: ReactNode
+}
 
+function Card({ label, summary, open, onToggle, action, className, children }: CardProps) {
+  const Chevron = open ? ChevronUp : ChevronDown
   return (
-    <section className="rounded-lg border bg-background/50" aria-label="预习">
-      <div className="flex items-center gap-1 pr-1">
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setCardChoice({ recording, open: !open })}
-          className="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 text-left text-sm focus-visible:outline-2"
-        >
-          <span className="font-medium">预习</span>
-          <span className="truncate text-xs text-muted-foreground">
-            {prep.words.length} 词 · {prep.phrases.length} 句
-          </span>
+    <section className={cn(CARD_CLASS, className)} aria-label={label}>
+      <div className="flex shrink-0 items-center gap-1 pr-1">
+        <button type="button" aria-expanded={open} onClick={onToggle} className={TOGGLE_CLASS}>
+          <span className="font-medium">{label}</span>
+          <span className="truncate text-xs text-muted-foreground">{summary}</span>
           <Chevron className="ml-auto size-4 shrink-0 text-muted-foreground" aria-hidden />
         </button>
-        <Button variant="ghost" size="sm" onClick={onClear}>
-          清除
-        </Button>
+        {action}
       </div>
-      {open && (
-        <div className="flex flex-col gap-2 border-t px-2.5 py-2">
-          {prep.phrases.length > 0 && (
-            <div className="flex flex-col gap-1">
-              <h3 className="text-xs text-muted-foreground">常用句</h3>
-              <ul className="flex flex-col gap-1">
-                {prep.phrases.map((phrase) => (
-                  <li key={phrase.ja} className="min-w-0">
-                    <Japanese item={phrase} />
-                    <p className="-mt-1 text-sm break-words">
-                      {phrase.zh}
-                      {phrase.when && <span className="ml-1.5 text-xs text-muted-foreground">{phrase.when}</span>}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {prep.words.length > 0 && (
-            <div className="flex flex-col gap-1">
-              {recording ? (
-                <button
-                  type="button"
-                  aria-expanded={wordsOpen}
-                  onClick={() => setWordsChoice({ recording, open: !wordsOpen })}
-                  className="flex w-fit items-center gap-1 rounded-md text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  单词 {prep.words.length}
-                  <WordsChevron className="size-3.5" aria-hidden />
-                </button>
-              ) : (
-                <h3 className="text-xs text-muted-foreground">单词</h3>
-              )}
-              {(wordsOpen || !recording) && (
-                <ul className="grid grid-cols-2 gap-x-3 gap-y-1">
-                  {prep.words.map((word) => (
-                    <li key={word.ja} className="min-w-0">
-                      <Japanese item={word} />
-                      <p className="-mt-1 text-xs break-words text-muted-foreground">{word.zh}</p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      {open && <div className="min-h-0 overflow-y-auto border-t px-2.5 py-2">{children}</div>}
     </section>
+  )
+}
+
+/** What might be read out during a call, so it stays open and sits where the reply is. */
+export function PhrasesCard({ phrases, className }: { phrases: PrepPhrase[]; className?: string }) {
+  const [open, setOpen] = useState(true)
+  if (!phrases.length) return null
+  return (
+    <Card label="常用句" summary={`${phrases.length} 句`} open={open} onToggle={() => setOpen(!open)} className={className}>
+      <ul className="flex flex-col gap-1.5">
+        {phrases.map((phrase) => (
+          <li key={phrase.ja} className="min-w-0">
+            <Japanese item={phrase} />
+            <p className="-mt-1 text-sm break-words">
+              {phrase.zh}
+              {phrase.when && <span className="ml-1.5 text-xs text-muted-foreground">{phrase.when}</span>}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  )
+}
+
+interface WordsProps {
+  prep: TidyPrep | undefined
+  recording: boolean
+  onClear: () => void
+}
+
+/** Words are for study before the call, so a call starts with the list folded. */
+export function WordsCard({ prep, recording, onClear }: WordsProps) {
+  const [choice, setChoice] = useState<{ recording: boolean; open: boolean }>()
+  if (!prep) return null
+  const clear = (
+    <Button variant="ghost" size="sm" onClick={onClear}>
+      清除预习
+    </Button>
+  )
+  if (!prep.words.length) return <div className="flex justify-end">{clear}</div>
+  const open = choice?.recording === recording ? choice.open : !recording
+
+  return (
+    <Card label="预习单词" summary={`${prep.words.length} 词`} open={open} onToggle={() => setChoice({ recording, open: !open })} action={clear}>
+      <ul className="grid grid-cols-2 gap-x-3 gap-y-1">
+        {prep.words.map((word) => (
+          <li key={word.ja} className="min-w-0">
+            <Japanese item={word} />
+            <p className="-mt-1 text-xs break-words text-muted-foreground">{word.zh}</p>
+          </li>
+        ))}
+      </ul>
+    </Card>
   )
 }

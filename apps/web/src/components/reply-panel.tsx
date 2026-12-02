@@ -53,7 +53,7 @@ export function ReplyPanel({ snapshot, conversation, suggestReply, className }: 
       aria-label="建议回复"
       className={cn(
         "flex min-h-0 flex-col gap-1 rounded-xl border bg-card p-2 shadow-sm lg:gap-1.5 lg:p-3",
-        "max-h-[40svh] shrink-0 lg:max-h-[55dvh] xl:max-h-[70dvh]",
+        "max-h-[40svh] shrink-0 lg:max-h-[55dvh] xl:max-h-[60dvh]",
         className,
       )}
     >

@@ -7,7 +7,7 @@ import type { ColumnSizes } from "@/lib/column-sizes"
 
 const HANDLE_LABELS = {
   two: ["调整对话与右栏的宽度"],
-  three: ["调整对话与建议回复的宽度", "调整建议回复与准备工作的宽度"],
+  three: ["调整对话与通话中要看的宽度", "调整通话中要看的与准备工作的宽度"],
 }
 
 interface Props {
@@ -18,7 +18,9 @@ interface Props {
   alerts: ReactNode
   conversation: ReactNode
   reply: ReactNode
-  context: ReactNode
+  phrases: ReactNode
+  topic: ReactNode
+  words: ReactNode
   columnSizes: ColumnSizes
   onColumnSizesChange: (sizes: ColumnSizes) => void
 }
@@ -27,9 +29,15 @@ interface Props {
  * One viewport tall; only the regions inside scroll. The children of `main` keep their position
  * between modes so pinning never remounts the conversation (the unsent text stays).
  */
-export function CallLayout({ desktop, pinned, header, pinnedBar, alerts, conversation, reply, context, columnSizes, onColumnSizesChange }: Props) {
-  const layout = useWide() ? "three" : "two"
+function ContextCard({ children }: { children: ReactNode }) {
+  return <div className="flex flex-col gap-2 rounded-xl border bg-card p-2.5">{children}</div>
+}
+
+export function CallLayout({ desktop, pinned, header, pinnedBar, alerts, conversation, reply, phrases, topic, words, columnSizes, onColumnSizesChange }: Props) {
+  const wide = useWide()
+  const layout = wide ? "three" : "two"
   const resizable = desktop && !pinned
+  const stackedContext = resizable && !wide
   const { attachContainer, ...resize } = useColumnResize({ layout, enabled: resizable, sizes: columnSizes, onCommit: onColumnSizesChange })
   return (
     <div className="flex h-dvh min-h-0 flex-col gap-2 overflow-hidden p-2">
@@ -46,13 +54,39 @@ export function CallLayout({ desktop, pinned, header, pinnedBar, alerts, convers
           desktop && pinned && "grid-cols-[minmax(0,1fr)_minmax(24rem,34rem)]",
         )}
       >
-        {!desktop && !pinned && <div className="max-h-[32svh] shrink-0 overflow-y-auto">{context}</div>}
+        {!desktop && !pinned && (
+          <div className="max-h-[32svh] shrink-0 overflow-y-auto">
+            <ContextCard>
+              {topic}
+              {phrases}
+              {words}
+            </ContextCard>
+          </div>
+        )}
         {conversation}
         {desktop && (
-          <aside className={cn("flex min-h-0 flex-col gap-2", !pinned && "xl:contents")}>
+          <aside className="flex min-h-0 flex-col gap-2">
             <div className="flex min-h-0 shrink-0 flex-col">{reply}</div>
-            {!pinned && <div className="min-h-0 flex-1 overflow-y-auto">{context}</div>}
+            {stackedContext ? (
+              <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
+                <div className="flex shrink-0 flex-col">{phrases}</div>
+                <ContextCard>
+                  {topic}
+                  {words}
+                </ContextCard>
+              </div>
+            ) : (
+              <div className="flex min-h-0 flex-col">{phrases}</div>
+            )}
           </aside>
+        )}
+        {desktop && !pinned && wide && (
+          <div className="min-h-0 overflow-y-auto">
+            <ContextCard>
+              {topic}
+              {words}
+            </ContextCard>
+          </div>
         )}
         {resizable &&
           Array.from({ length: resize.handleCount }, (_, boundary) => (

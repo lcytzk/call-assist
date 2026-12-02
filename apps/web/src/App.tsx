@@ -7,7 +7,7 @@ import { ConversationPanel } from "@/components/conversation-panel"
 import { DetailsDialog } from "@/components/details-dialog"
 import { CaptureErrorAlert } from "@/components/meters-card"
 import { PhoneAlerts } from "@/components/phone-status"
-import { PrepCard } from "@/components/prep-card"
+import { PhrasesCard, WordsCard } from "@/components/prep-card"
 import { RecordingsPage } from "@/components/recordings-page"
 import { ReplyPanel } from "@/components/reply-panel"
 import { SettingsPage } from "@/components/settings-page"
@@ -75,8 +75,8 @@ export function App() {
   const micSettings = useMemo(() => ({ enabled: micActive, deviceId: micDeviceId }), [micActive, micDeviceId])
   const currentModelUse = modelUse({ suggestReply, translateByModel, providerTranslates })
 
-  const [host] = useState(() => new ConversationHost(savedPrep(loadPreferences().prep)))
-  const { prep } = useSyncExternalStore(host.topicTidy.subscribe, host.topicTidy.getSnapshot)
+  const [host] = useState(() => new ConversationHost({ prep: savedPrep(loadPreferences().prep), original: savedTidyOriginal(loadPreferences()) }))
+  const { prep, original: tidyOriginal } = useSyncExternalStore(host.topicTidy.subscribe, host.topicTidy.getSnapshot)
   const { conversation } = host
   const keyterms = useMemo(() => parseKeyterms(keytermsText), [keytermsText])
   const topicRef = useRef(topic)
@@ -124,6 +124,7 @@ export function App() {
       translate,
       topic,
       prep,
+      tidyOriginal,
       keyterms: keytermsText,
       replyProvider,
       deepseekModel,
@@ -138,7 +139,7 @@ export function App() {
       conversationPinned: pinned,
       columnSizes,
     })
-  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, prep, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode, pinned, columnSizes])
+  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, prep, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode, pinned, columnSizes])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -167,22 +168,19 @@ export function App() {
   const openSettings = () => navigate("/settings")
 
   const reply = <ReplyPanel snapshot={snapshot} conversation={conversation} suggestReply={suggestReply} />
-  const context = (
-    <div className="flex flex-col gap-2 rounded-xl border bg-card p-2.5">
-      <CallContext
-        editing={topicEditing}
-        onEditingChange={setTopicEditing}
-        topic={topic}
-        onTopicChange={setTopic}
-        topicPlaceholder={TOPIC_PLACEHOLDER}
-        keytermsText={keytermsText}
-        onKeytermsChange={setKeytermsText}
-        recording={recording}
-        recognizer={recognize ? recognizer.id : undefined}
-        tidy={host.topicTidy}
-      />
-      <PrepCard prep={prep} recording={recording} onClear={() => host.topicTidy.clearPrep()} />
-    </div>
+  const topicBlock = (
+    <CallContext
+      editing={topicEditing}
+      onEditingChange={setTopicEditing}
+      topic={topic}
+      onTopicChange={setTopic}
+      topicPlaceholder={TOPIC_PLACEHOLDER}
+      keytermsText={keytermsText}
+      onKeytermsChange={setKeytermsText}
+      recording={recording}
+      recognizer={recognize ? recognizer.id : undefined}
+      tidy={host.topicTidy}
+    />
   )
 
   return (
@@ -291,7 +289,9 @@ export function App() {
             />
           }
           reply={reply}
-          context={context}
+          phrases={<PhrasesCard phrases={prep?.phrases ?? []} className={desktop ? "rounded-xl bg-card shadow-sm" : undefined} />}
+          topic={topicBlock}
+          words={<WordsCard prep={prep} recording={recording} onClear={() => host.topicTidy.clearPrep()} />}
           columnSizes={columnSizes}
           onColumnSizesChange={setColumnSizes}
         />
