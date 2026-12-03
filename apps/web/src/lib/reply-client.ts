@@ -58,13 +58,13 @@ async function postJson<T>(url: string, body: unknown, signal?: AbortSignal): Pr
 export async function requestTidy(settings: ReplySettings, topic: string, difficulty: Difficulty | undefined, signal?: AbortSignal): Promise<TidyResult> {
   try {
     if (settings.provider === "deepseek") {
-      const { tidy, prep } = await postJson<TidyResult>("/api/reply/tidy", { topic, difficulty, model: settings.deepseekModel || undefined }, signal)
-      return { tidy, prep }
+      const { tidy, prep, opening } = await postJson<TidyResult>("/api/reply/tidy", { topic, difficulty, model: settings.deepseekModel || undefined }, signal)
+      return { tidy, prep, opening }
     }
     const { request } = await postJson<{ request: { system: string; prompt: string; schema: Record<string, unknown> } }>("/api/reply/tidy/prompt", { topic, difficulty }, signal)
     const answer = await ask(request.prompt, { system: request.system, schema: request.schema, timeoutSeconds: 60 }, signal)
-    const { tidy, prep } = await postJson<TidyResult>("/api/reply/tidy/finalize", { raw: answer.json ?? answer.text }, signal)
-    return { tidy, prep }
+    const { tidy, prep, opening } = await postJson<TidyResult>("/api/reply/tidy/finalize", { raw: answer.json ?? answer.text }, signal)
+    return { tidy, prep, opening }
   } catch (error) {
     if (signal?.aborted) throw error
     throw fromLlmError(error)

@@ -38,19 +38,40 @@ export function stripWordSpaces(text: string): string {
 const JSON_IN_TEXT = /\{[\s\S]*\}/
 
 /** The model's JSON, from an already-parsed value or from text that may carry words around the object. */
+/** A long answer sometimes ends without its last closing braces; adding them back is safe when nothing else is wrong. */
+function closeOpenBrackets(text: string): string {
+  const open: string[] = []
+  let inString = false
+  let escaped = false
+  for (const char of text) {
+    if (inString) {
+      if (escaped) escaped = false
+      else if (char === "\\") escaped = true
+      else if (char === '"') inString = false
+    } else if (char === '"') inString = true
+    else if (char === "{") open.push("}")
+    else if (char === "[") open.push("]")
+    else if (char === "}" || char === "]") open.pop()
+  }
+  return inString ? text : text + open.reverse().join("")
+}
+
 export function extractJson(raw: unknown): unknown {
   if (raw && typeof raw === "object") return raw
   if (typeof raw !== "string" || !raw.trim()) throw new ReplyError("bad_output", "模型没有返回内容")
   try {
     return JSON.parse(raw)
   } catch {
-    const found = JSON_IN_TEXT.exec(raw)?.[0]
-    if (!found) throw new ReplyError("bad_output", `模型返回的不是 JSON：${raw.slice(0, 120)}`)
-    try {
-      return JSON.parse(found)
-    } catch {
-      throw new ReplyError("bad_output", `模型返回的 JSON 无法解析：${raw.slice(0, 120)}`)
+    const start = raw.indexOf("{")
+    if (start < 0) throw new ReplyError("bad_output", `模型返回的不是 JSON：${raw.slice(0, 120)}`)
+    for (const candidate of [JSON_IN_TEXT.exec(raw)?.[0], closeOpenBrackets(raw.slice(start).trimEnd())]) {
+      try {
+        if (candidate) return JSON.parse(candidate)
+      } catch {
+        /* try the next shape */
+      }
     }
+    throw new ReplyError("bad_output", `模型返回的 JSON 无法解析：${raw.slice(0, 120)}`)
   }
 }
 

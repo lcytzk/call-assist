@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { initAnalyzer } from "../kana/index.ts"
-import { finalizeAnswer, finalizeTranslation, ReplyError } from "./answer.ts"
+import { extractJson, finalizeAnswer, finalizeTranslation, ReplyError } from "./answer.ts"
 import { callDeepSeek } from "./deepseek.ts"
 import { buildReplyRequest, buildSystemPrompt, buildUserPrompt, historyLines, MAX_HISTORY_CHARS, REPLY_SCHEMA, type ReplyInput, TRANSLATE_SCHEMA } from "./prompt.ts"
 import { replyRoutes } from "./service.ts"
@@ -40,7 +40,7 @@ describe("prompt builder", () => {
     for (const field of ["their_zh", "intent_zh", "reply_ja", "reply_zh", "note_zh", "heard_ja", "heard_zh"]) expect(system).toContain(field)
     expect(Object.keys(REPLY_SCHEMA.properties)).toEqual(["their_zh", "intent_zh", "reply_ja", "reply_zh", "note_zh", "heard_ja", "heard_zh"])
     expect(REPLY_SCHEMA.required).not.toContain("heard_ja")
-    expect(REPLY_SCHEMA.properties.reply_ja.maxLength).toBe(80)
+    expect(REPLY_SCHEMA.properties.reply_ja.maxLength).toBe(200)
   })
 
   it("asks for a faithful translation of what the other side said, not a summary", () => {
@@ -136,6 +136,18 @@ describe("prompt builder", () => {
     expect(prompt).toContain("【对方现在说】（语音识别结果，可能有识别错误）：「ありがとうございます」")
     expect(prompt).not.toContain("谢谢")
     expect(prompt).not.toContain("中文翻译已经显示")
+  })
+
+  it("hands the prepared opening to the model in Japanese only, and the method says to use it", () => {
+    const opening = "〇〇といいます。せんしゅう、もうしこみしょをゆうそうしました。"
+    const prompt = buildUserPrompt({ ...base, opening })
+    expect(prompt).toContain(`【用户准备好的开场白】\n${opening}`)
+    expect(prompt.indexOf("【本次通话主题】")).toBeLessThan(prompt.indexOf("【用户准备好的开场白】"))
+    expect(buildUserPrompt(base)).not.toContain("开场白")
+    expect(buildUserPrompt({ ...base, opening: "  " })).not.toContain("开场白")
+    const system = buildSystemPrompt()
+    expect(system).toContain("【用户准备好的开场白】")
+    expect(system).toContain("开场这一句就用它")
   })
 
   it("takes the topic as written now, extra requirements in it included, and has no separate notes", () => {
@@ -237,6 +249,13 @@ describe("answer handling", () => {
   it("marks a reply that is too long for a beginner", () => {
     const { reply } = finalizeAnswer({ ...good, reply_ja: "あした の ばん の しちじ に ふたり で よやく を おねがい したい の ですが ひとつ だけ かくにん しても いい でしょうか。 それから なまえ も おしえて ください。 でんわ ばんごう は ありません が めーる なら おしえる こと が できます。" })
     expect(reply.long).toBe(true)
+  })
+
+  it("adds back the closing braces a long answer was missing, and only then", () => {
+    expect(extractJson('{"a":{"b":[1,2]')).toEqual({ a: { b: [1, 2] } })
+    expect(extractJson('说明 {"a":{"b":"x}"}')).toEqual({ a: { b: "x}" } })
+    expect(() => extractJson('{"a":"没有结尾')).toThrow(/无法解析/)
+    expect(() => extractJson('{"a":}')).toThrow(/无法解析/)
   })
 
   it("rejects what is not the schema, with a reason, without trying again", () => {

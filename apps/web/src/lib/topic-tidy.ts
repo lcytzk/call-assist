@@ -1,4 +1,4 @@
-import type { TidyPrep, TidyResult } from "@api/reply/types"
+import type { TidyOpening, TidyPrep, TidyResult } from "@api/reply/types"
 import { inventedNumbers } from "@api/reply/tidy-numbers"
 
 export type TidyPhase = { name: "idle" } | { name: "working" } | { name: "failed"; message: string }
@@ -11,12 +11,15 @@ export interface TidySnapshot {
   original: string | undefined
   /** Words and phrases from the latest tidy, kept apart from the topic: undoing the tidy text does not touch it. */
   prep: TidyPrep | undefined
+  /** What to read out first, from the latest tidy; replaced by the next tidy, dropped by its undo, kept when the preview is cleared. */
+  opening: TidyOpening | undefined
   /** Numbers the last tidy added that the original does not have; shown once until dismissed. */
   invented: string[]
 }
 
 export interface TidyInitial {
   prep?: TidyPrep
+  opening?: TidyOpening
   original?: string
 }
 
@@ -31,6 +34,7 @@ export class TopicTidy {
   private undoText: string | undefined
   private running: AbortController | undefined
   private prep: TidyPrep | undefined
+  private opening: TidyOpening | undefined
   private invented: string[] = []
   private snapshot: TidySnapshot
   private readonly listeners = new Set<Listener>()
@@ -40,6 +44,7 @@ export class TopicTidy {
   constructor(request: (topic: string, signal: AbortSignal) => Promise<TidyResult>, initial: TidyInitial = {}) {
     this.request = request
     this.prep = initial.prep
+    this.opening = initial.opening
     this.undoText = initial.original?.trim() ? initial.original : undefined
     this.snapshot = this.build()
   }
@@ -58,7 +63,7 @@ export class TopicTidy {
     this.running = controller
     this.set({ name: "working" })
     try {
-      const { tidy, prep } = await this.request(topic, controller.signal)
+      const { tidy, prep, opening } = await this.request(topic, controller.signal)
       if (this.running !== controller) return undefined
       if (!tidy.trim()) {
         this.phase = { name: "failed", message: "整理结果是空的" }
@@ -66,6 +71,7 @@ export class TopicTidy {
         return undefined
       }
       this.prep = prep.words.length || prep.phrases.length ? prep : undefined
+      this.opening = opening?.sentences.length ? opening : undefined
       this.undoText = topic
       this.invented = inventedNumbers(topic, tidy)
       this.set({ name: "idle" })
@@ -102,6 +108,7 @@ export class TopicTidy {
   undo(): string | undefined {
     const text = this.undoText
     this.undoText = undefined
+    this.opening = undefined
     this.invented = []
     this.publish()
     return text
@@ -120,7 +127,7 @@ export class TopicTidy {
   }
 
   private build(): TidySnapshot {
-    return { phase: this.phase, undoable: this.undoText !== undefined, original: this.undoText, prep: this.prep, invented: this.invented }
+    return { phase: this.phase, undoable: this.undoText !== undefined, original: this.undoText, prep: this.prep, opening: this.opening, invented: this.invented }
   }
 
   private publish(): void {

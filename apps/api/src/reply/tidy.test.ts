@@ -4,7 +4,7 @@ import { ReplyError } from "./answer.ts"
 import { DEEPSEEK_FAILURES } from "./fixtures/deepseek.ts"
 import { buildReplyRequest, LEVELS } from "./prompt.ts"
 import { replyRoutes } from "./service.ts"
-import { buildTidyRequest, finalizeTidy, MAX_PREP_PHRASES, MAX_PREP_WORDS, MAX_TIDY_INPUT_CHARS, TIDY_SCHEMA } from "./tidy.ts"
+import { buildTidyRequest, finalizeOpening, finalizeTidy, MAX_OPENING_SENTENCES, MAX_PREP_PHRASES, MAX_PREP_WORDS, MAX_TIDY_INPUT_CHARS, TIDY_SCHEMA } from "./tidy.ts"
 import { inventedNumbers } from "./tidy-numbers.ts"
 
 beforeAll(() => initAnalyzer())
@@ -31,7 +31,7 @@ describe("tidy prompt", () => {
     for (const heading of ["要办的事", "我的信息", "要求与底线", "想问的问题", "其他"]) expect(system).toContain(heading)
     expect(system).toContain("「- 」")
     expect(system).toMatch(/json/i)
-    expect(Object.keys(TIDY_SCHEMA.properties)).toEqual(["tidy", "prep"])
+    expect(Object.keys(TIDY_SCHEMA.properties)).toEqual(["tidy", "prep", "opening"])
   })
 
   it("asks for prep as suggestions the no-invention rules do not bind, kept apart from the tidy rules", () => {
@@ -124,6 +124,44 @@ describe("tidy routes", () => {
   const post = (app: ReturnType<typeof replyRoutes>, path: string, body: unknown) => app.request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
   const completion = (content: string) => new Response(JSON.stringify({ choices: [{ message: { content }, finish_reason: "stop" }] }))
 
+  it("asks for an opening only when the situation has to be told, in a block apart from tidy and prep", () => {
+    const { system } = buildTidyRequest(MESSY)
+    expect(system).toContain("【三、opening")
+    for (const part of ["问询", "我是谁", "〇〇", "背景", "目的", "不需要，整个 opening 省略", `3 到 ${MAX_OPENING_SENTENCES} 句`, "不受这个限制"]) expect(system).toContain(part)
+    expect(system.indexOf("【二、prep")).toBeLessThan(system.indexOf("【三、opening"))
+    expect(Object.keys(TIDY_SCHEMA.properties.opening.properties)).toEqual(["sentences", "note_zh"])
+    expect(TIDY_SCHEMA.required).toEqual(["tidy", "prep"])
+  })
+
+  it("reads an opening sentence by sentence with our reader, and keeps the note", () => {
+    const result = finalizeTidy({
+      tidy: TIDY,
+      prep: PREP_RAW,
+      opening: { sentences: [{ ja: "〇〇 といいます。", zh: "我叫〇〇。" }, { ja: "せんしゅう、申込書を郵送しました。", zh: "上周我邮寄了申请表。" }], note_zh: "名字要自己补上" },
+    })
+    expect(result.opening?.sentences.map((sentence) => sentence.ja)).toEqual(["〇〇といいます。", "せんしゅう、申込書を郵送しました。"])
+    expect(result.opening?.sentences[1].reading.kana.replace(/ /g, "")).toContain("もうしこみしょ")
+    expect(result.opening?.note).toBe("名字要自己补上")
+  })
+
+  it.each([
+    ["no opening", { tidy: TIDY }],
+    ["null opening", { tidy: TIDY, opening: null }],
+    ["opening without sentences", { tidy: TIDY, opening: { note_zh: "x" } }],
+    ["sentences all invalid", { tidy: TIDY, opening: { sentences: [{ ja: "はい。" }, { zh: "好" }, null, "x"] } }],
+  ])("has no opening when %s, and still returns the tidy", (_name, raw) => {
+    const result = finalizeTidy(raw)
+    expect(result.tidy).toBe(TIDY)
+    expect(result).not.toHaveProperty("opening")
+  })
+
+  it("caps the sentences, drops over-long ones and omits an empty note", () => {
+    const sentences = Array.from({ length: 9 }, (_, index) => ({ ja: `いち${index}です。`, zh: `第${index}句` }))
+    const opening = finalizeOpening({ sentences: [...sentences, { ja: "あ".repeat(100), zh: "太长" }], note_zh: "  " })!
+    expect(opening.sentences).toHaveLength(MAX_OPENING_SENTENCES)
+    expect(opening).not.toHaveProperty("note")
+  })
+
   it("makes exactly one DeepSeek call and returns the tidy text", async () => {
     let calls = 0
     const app = replyRoutes({ secrets: secrets({ DEEPSEEK_API_KEY: "K" }), fetchImpl: async () => (calls++, completion(JSON.stringify({ tidy: TIDY }))) })
@@ -172,11 +210,13 @@ describe("tidy routes", () => {
     const app = replyRoutes({ secrets: secrets({}) })
     const prompt = await (await post(app, "/tidy/prompt", { topic: MESSY })).json()
     expect(prompt.request.prompt).toContain(MESSY)
-    expect(Object.keys(prompt.request.schema.properties)).toEqual(["tidy", "prep"])
+    expect(Object.keys(prompt.request.schema.properties)).toEqual(["tidy", "prep", "opening"])
     expect(prompt.request.system).toContain(LEVELS.n5)
     const n4 = await (await post(app, "/tidy/prompt", { topic: MESSY, difficulty: "n4" })).json()
     expect(n4.request.system).toContain(LEVELS.n4)
     expect(await (await post(app, "/tidy/finalize", { raw: { tidy: TIDY } })).json()).toMatchObject({ ok: true, tidy: TIDY, prep: { words: [], phrases: [] } })
+    const withOpening = await (await post(app, "/tidy/finalize", { raw: { tidy: TIDY, opening: { sentences: [{ ja: "〇〇です。", zh: "我是〇〇。" }] } } })).json()
+    expect(withOpening.opening.sentences[0]).toMatchObject({ ja: "〇〇です。", zh: "我是〇〇。" })
     const withPrep = await (await post(app, "/tidy/finalize", { raw: { tidy: TIDY, prep: PREP_RAW } })).json()
     expect(withPrep.prep.phrases[1].reading.kana.replace(/ /g, "")).toBe("もういちどおねがいします。")
     const bad = await post(app, "/tidy/finalize", { raw: { nope: 1 } })

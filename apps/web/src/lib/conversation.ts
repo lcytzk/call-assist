@@ -43,6 +43,8 @@ export interface ConversationSnapshot {
 export interface ConversationContext extends ModelSwitches {
   topic: string
   keyterms: string[]
+  /** The prepared opening, Japanese only. */
+  opening?: string
   difficulty?: ReplyInput["difficulty"]
   /** How long the other party must be quiet before a suggested reply is asked for; 0 asks at once. */
   replyPauseMs: number
@@ -371,7 +373,7 @@ export class Conversation {
     const index = this.entries.findIndex((entry) => entry.id === id)
     if (index < 0) return undefined
     const entry = this.entries[index]
-    const { topic, keyterms, difficulty } = this.deps.context()
+    const { topic, keyterms, opening, difficulty } = this.deps.context()
     const earlier = mode === "reply" ? this.earlierTexts(id) : undefined
     const turns: ReplyTurn[] = this.entries
       .slice(0, index)
@@ -386,6 +388,7 @@ export class Conversation {
     return {
       topic,
       keyterms,
+      opening: turns.some((turn) => turn.speaker === "me") ? undefined : opening,
       turns,
       difficulty,
       target: entry.speaker === "me" ? { kind: "intent", text: entry.text } : { kind: "other", text: entry.text, zh: mode === "reply" ? entry.translation : undefined, skipZh: mode === "reply" && !this.translating[id] ? true : undefined, earlier },

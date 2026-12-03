@@ -18,6 +18,7 @@ interface Props {
   alerts: ReactNode
   conversation: ReactNode
   reply: ReactNode
+  opening: ReactNode
   phrases: ReactNode
   topic: ReactNode
   words: ReactNode
@@ -33,7 +34,7 @@ function ContextCard({ children }: { children: ReactNode }) {
   return <div className="flex flex-col gap-2 rounded-xl border bg-card p-2.5">{children}</div>
 }
 
-export function CallLayout({ desktop, pinned, header, pinnedBar, alerts, conversation, reply, phrases, topic, words, columnSizes, onColumnSizesChange }: Props) {
+export function CallLayout({ desktop, pinned, header, pinnedBar, alerts, conversation, reply, opening, phrases, topic, words, columnSizes, onColumnSizesChange }: Props) {
   const wide = useWide()
   const layout = wide ? "three" : "two"
   const resizable = desktop && !pinned
@@ -56,16 +57,20 @@ export function CallLayout({ desktop, pinned, header, pinnedBar, alerts, convers
       >
         {!desktop && !pinned && (
           <div className="max-h-[32svh] shrink-0 overflow-y-auto">
-            <ContextCard>
-              {topic}
-              {phrases}
-              {words}
-            </ContextCard>
+            <div className="flex flex-col gap-2">
+              {opening}
+              <ContextCard>
+                {topic}
+                {phrases}
+                {words}
+              </ContextCard>
+            </div>
           </div>
         )}
         {conversation}
         {desktop && (
           <aside className="flex min-h-0 flex-col gap-2">
+            <div className="flex max-h-[36dvh] min-h-0 shrink-0 flex-col">{opening}</div>
             <div className="flex min-h-0 shrink-0 flex-col">{reply}</div>
             {stackedContext ? (
               <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">

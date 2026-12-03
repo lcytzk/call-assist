@@ -26,6 +26,8 @@ export type ReplyTarget =
 
 export interface ReplyInput {
   topic?: string
+  /** The opening the user prepared at tidy time, Japanese only. */
+  opening?: string
   keyterms?: string[]
   turns: ReplyTurn[]
   target: ReplyTarget
@@ -57,7 +59,21 @@ export interface TidyPrep {
   phrases: PrepPhrase[]
 }
 
+export interface OpeningSentence {
+  ja: string
+  zh: string
+  reading: Reading
+}
+
+/** What the user reads out first when the other side has to be told the situation; absent when a call needs no such telling. */
+export interface TidyOpening {
+  sentences: OpeningSentence[]
+  /** E.g. what the user still has to fill in. */
+  note?: string
+}
+
 export interface TidyResult {
   tidy: string
   prep: TidyPrep
+  opening?: TidyOpening
 }

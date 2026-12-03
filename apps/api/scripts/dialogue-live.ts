@@ -4,8 +4,9 @@
  * know nothing of the reply prompt's rules, so they cannot be steered by them.
  */
 import { finalizeAnswer } from "../src/reply/answer.ts"
-import { callDeepSeek, type DeepSeekSettings, type DeepSeekThinking } from "../src/reply/deepseek.ts"
+import { callDeepSeek, type DeepSeekSettings, type DeepSeekThinking, TIDY_MAX_TOKENS } from "../src/reply/deepseek.ts"
 import { buildReplyRequest, type Difficulty, type ReplyRequest, type ReplyTurn } from "../src/reply/prompt.ts"
+import { buildTidyRequest, finalizeTidy } from "../src/reply/tidy.ts"
 
 export interface LiveScenario {
   name: string
@@ -96,10 +97,16 @@ export interface LiveResult {
   verdict: string
 }
 
-export async function runLive(args: { scenario: LiveScenario; run: number; ask: Ask; replyDeps: Omit<DeepSeekSettings, "thinking" | "maxTokens">; replyThinking: DeepSeekThinking; difficulty: Difficulty; maxTurns?: number; say: (line: string) => void }): Promise<LiveResult> {
+export async function runLive(args: { scenario: LiveScenario; run: number; ask: Ask; replyDeps: Omit<DeepSeekSettings, "thinking" | "maxTokens">; replyThinking: DeepSeekThinking; difficulty: Difficulty; maxTurns?: number; withOpening?: boolean; say: (line: string) => void }): Promise<LiveResult> {
   const { scenario, ask, replyDeps, replyThinking, difficulty, say } = args
   const maxTurns = args.maxTurns ?? 14
   say(`\n==== LIVE ${scenario.name} (run ${args.run})\n${scenario.topic}\n`)
+  let opening: string | undefined
+  if (args.withOpening) {
+    const tidied = finalizeTidy((await callDeepSeek(buildTidyRequest(scenario.topic, difficulty), { ...replyDeps, maxTokens: TIDY_MAX_TOKENS })).text)
+    opening = tidied.opening?.sentences.map((sentence) => sentence.ja).join("")
+    say(`【开场白】${tidied.opening ? tidied.opening.sentences.map((sentence) => `\n  ${sentence.ja}（${sentence.zh}）`).join("") + (tidied.opening.note ? `\n  提示：${tidied.opening.note}` : "") : "（整理没有给出开场白）"}\n`)
+  }
   const transcript: { who: "other" | "me"; ja: string }[] = []
   const turns: ReplyTurn[] = []
   const replyLatencies: number[] = []
@@ -110,7 +117,7 @@ export async function runLive(args: { scenario: LiveScenario; run: number; ask: 
     say(`[${turn}] 对方：${line}`)
     transcript.push({ who: "other", ja: line })
     if (ended) break
-    const answer = await callDeepSeek(buildReplyRequest({ topic: scenario.topic, turns, target: { kind: "other", text: line }, difficulty }), { ...replyDeps, thinking: replyThinking })
+    const answer = await callDeepSeek(buildReplyRequest({ topic: scenario.topic, opening: turns.some((entry) => entry.speaker === "me") ? undefined : opening, turns, target: { kind: "other", text: line }, difficulty }), { ...replyDeps, thinking: replyThinking })
     const { reply } = finalizeAnswer(answer.text, { model: answer.model, durationMs: answer.durationMs })
     replyLatencies.push(answer.durationMs)
     say(`    我：${reply.ja}  (${(answer.durationMs / 1000).toFixed(1)} s)\n    中文：${reply.zh}${reply.note ? `\n    提示：${reply.note}` : ""}`)

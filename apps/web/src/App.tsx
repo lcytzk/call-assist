@@ -7,6 +7,7 @@ import { ConversationPanel } from "@/components/conversation-panel"
 import { DetailsDialog } from "@/components/details-dialog"
 import { CaptureErrorAlert } from "@/components/meters-card"
 import { PhoneAlerts } from "@/components/phone-status"
+import { OpeningCard } from "@/components/opening-card"
 import { PhrasesCard, WordsCard } from "@/components/prep-card"
 import { RecordingsPage } from "@/components/recordings-page"
 import { ReplyPanel } from "@/components/reply-panel"
@@ -19,7 +20,7 @@ import { useProviders } from "@/hooks/use-providers"
 import { useSessions } from "@/hooks/use-sessions"
 import { ConversationHost } from "@/lib/conversation-host"
 import { applyLatencyDefaults } from "@/lib/os-model"
-import { savedPrep } from "@/lib/prep"
+import { savedOpening, savedPrep } from "@/lib/prep"
 import { loadPreferences, parseKeyterms, savedColumnSizes, savedPinned, savedReplyPauseMs, savedSource, savedTidyOriginal, savePreferences } from "@/lib/preferences"
 import type { ReplyProvider } from "@/lib/reply-client"
 import { useKeyChecks } from "@/lib/key-check-store"
@@ -64,6 +65,7 @@ export function App() {
   const [micDeviceId, setMicDeviceId] = useState(() => loadPreferences().micDeviceId)
   const [micGate, setMicGate] = useState(() => loadPreferences().micGate ?? false)
   const [otherGate, setOtherGate] = useState(() => loadPreferences().otherGate ?? false)
+  const [openingCollapsed, setOpeningCollapsed] = useState(() => loadPreferences().openingCollapsed === true)
   const [pinned, setPinned] = useState(() => savedPinned(loadPreferences()))
   const [columnSizes, setColumnSizes] = useState(() => savedColumnSizes(loadPreferences()))
   const [micMode, setMicMode] = useState<"realtime" | "utterance">(() => (loadPreferences().micMode === "utterance" ? "utterance" : "realtime"))
@@ -75,15 +77,15 @@ export function App() {
   const micSettings = useMemo(() => ({ enabled: micActive, deviceId: micDeviceId }), [micActive, micDeviceId])
   const currentModelUse = modelUse({ suggestReply, translateByModel, providerTranslates })
 
-  const [host] = useState(() => new ConversationHost({ prep: savedPrep(loadPreferences().prep), original: savedTidyOriginal(loadPreferences()) }))
-  const { prep, original: tidyOriginal } = useSyncExternalStore(host.topicTidy.subscribe, host.topicTidy.getSnapshot)
+  const [host] = useState(() => new ConversationHost({ prep: savedPrep(loadPreferences().prep), opening: savedOpening(loadPreferences().opening), original: savedTidyOriginal(loadPreferences()) }))
+  const { prep, opening, original: tidyOriginal } = useSyncExternalStore(host.topicTidy.subscribe, host.topicTidy.getSnapshot)
   const { conversation } = host
   const keyterms = useMemo(() => parseKeyterms(keytermsText), [keytermsText])
   const topicRef = useRef(topic)
   useEffect(() => {
     topicRef.current = topic
-    host.configure({ topic, keyterms, difficulty, replyPauseMs, suggestReply, translateByModel, providerTranslates }, { provider: replyProvider, deepseekModel, deepseekThinking })
-  }, [host, topic, keyterms, difficulty, replyPauseMs, suggestReply, translateByModel, providerTranslates, replyProvider, deepseekModel, deepseekThinking])
+    host.configure({ topic, keyterms, opening: opening?.sentences.map((sentence) => sentence.ja).join(""), difficulty, replyPauseMs, suggestReply, translateByModel, providerTranslates }, { provider: replyProvider, deepseekModel, deepseekThinking })
+  }, [host, topic, keyterms, opening, difficulty, replyPauseMs, suggestReply, translateByModel, providerTranslates, replyProvider, deepseekModel, deepseekThinking])
 
   const snapshot = useSyncExternalStore(conversation.subscribe, conversation.getSnapshot)
 
@@ -124,6 +126,8 @@ export function App() {
       translate,
       topic,
       prep,
+      opening,
+      openingCollapsed,
       tidyOriginal,
       keyterms: keytermsText,
       replyProvider,
@@ -139,7 +143,7 @@ export function App() {
       conversationPinned: pinned,
       columnSizes,
     })
-  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, prep, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode, pinned, columnSizes])
+  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode, pinned, columnSizes])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -289,6 +293,7 @@ export function App() {
             />
           }
           reply={reply}
+          opening={<OpeningCard opening={opening} collapsed={openingCollapsed} onCollapsedChange={setOpeningCollapsed} recording={recording} />}
           phrases={<PhrasesCard phrases={prep?.phrases ?? []} className={desktop ? "rounded-xl bg-card shadow-sm" : undefined} />}
           topic={topicBlock}
           words={<WordsCard prep={prep} recording={recording} onClear={() => host.topicTidy.clearPrep()} />}

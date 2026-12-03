@@ -1,4 +1,4 @@
-import type { TidyPrep } from "@api/reply/types"
+import type { TidyOpening, TidyPrep } from "@api/reply/types"
 import type { SourceId } from "@api/types"
 import { type ColumnSizes, parseColumnSizes } from "./column-sizes"
 import { ORDINARY_CALL, PHONE_SOUND } from "./sources"
@@ -21,6 +21,10 @@ export interface Preferences {
   topic?: string
   /** Words and phrases from the latest tidy of the topic; for the user to preview, never sent to the reply model. */
   prep?: TidyPrep
+  /** The opening from the latest tidy, kept until the next tidy or an undo of it. */
+  opening?: TidyOpening
+  /** The opening card is folded to one line. */
+  openingCollapsed?: boolean
   /** The topic as it was before the last tidy, so 原文 and 撤销整理 survive a reload. */
   tidyOriginal?: string
   replyProvider?: string

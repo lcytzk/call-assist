@@ -1,4 +1,4 @@
-import type { TidyPrep, TidyResult } from "@api/reply/types"
+import type { TidyOpening, TidyPrep, TidyResult } from "@api/reply/types"
 import { describe, expect, it } from "vitest"
 import { TopicTidy } from "./topic-tidy"
 
@@ -8,7 +8,9 @@ const TIDY = "要办的事\n- 预约明天 7 点，两个人\n- 想坐包间"
 const reading = { chunks: [{ t: "予約", k: "よやく", source: "analyzer" as const }], kana: "よやく" }
 const PREP: TidyPrep = { words: [{ ja: "予約", zh: "预约", reading }], phrases: [{ ja: "予約をお願いします。", zh: "我想预约。", when: "说明来意", reading }] }
 const NO_PREP: TidyPrep = { words: [], phrases: [] }
+const OPENING: TidyOpening = { sentences: [{ ja: "せんしゅう、もうしこみしょをゆうそうしました。", zh: "上周我邮寄了申请表。", reading }], note: "名字要自己补上" }
 const RESULT: TidyResult = { tidy: TIDY, prep: PREP }
+const WITH_OPENING: TidyResult = { ...RESULT, opening: OPENING }
 
 function deferred() {
   let resolve!: (value: TidyResult) => void
@@ -25,6 +27,40 @@ describe("topic tidy", () => {
     expect(tidy.undo()).toBe(RAW)
     expect(tidy.getSnapshot()).toMatchObject({ undoable: false, original: undefined })
     expect(tidy.undo()).toBeUndefined()
+  })
+
+  describe("opening", () => {
+    it("is kept from the tidy, replaced by the next tidy, and gone when that tidy has none", async () => {
+      let result = WITH_OPENING
+      const tidy = new TopicTidy(async () => result)
+      expect(tidy.getSnapshot().opening).toBeUndefined()
+      await tidy.run(RAW)
+      expect(tidy.getSnapshot().opening).toEqual(OPENING)
+      result = RESULT
+      await tidy.run(RAW)
+      expect(tidy.getSnapshot().opening).toBeUndefined()
+    })
+
+    it("goes with 撤销整理 but stays when only the preview is cleared or the topic is edited", async () => {
+      const tidy = new TopicTidy(async () => WITH_OPENING)
+      await tidy.run(RAW)
+      tidy.clearPrep()
+      tidy.topicEdited()
+      expect(tidy.getSnapshot()).toMatchObject({ opening: OPENING, prep: undefined })
+      await tidy.run(RAW)
+      tidy.undo()
+      expect(tidy.getSnapshot().opening).toBeUndefined()
+    })
+
+    it("starts from a saved opening, so it is there after a reload", () => {
+      expect(new TopicTidy(async () => RESULT, { opening: OPENING }).getSnapshot().opening).toEqual(OPENING)
+    })
+
+    it("a failed or empty tidy leaves the earlier opening alone", async () => {
+      const tidy = new TopicTidy(async () => ({ tidy: " ", prep: PREP, opening: undefined }), { opening: OPENING })
+      await tidy.run(RAW)
+      expect(tidy.getSnapshot().opening).toEqual(OPENING)
+    })
   })
 
   it("asks the model once per run and not at all for an empty topic", async () => {

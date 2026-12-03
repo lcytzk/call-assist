@@ -3,7 +3,7 @@
  * suggested reply stands in for what the user said (or `userSays` when the user spoke their own line).
  * Prints the transcript so the suggestions can be judged against what each step should do.
  *
- *   pnpm --filter api dialogue-sim -- [--only 1,3] [--model name] [--env path] [--difficulty n5|n4] [--thinking off|low|high|max] [--runs N] [--quiet] [--live [--scenario 1|2]]
+ *   pnpm --filter api dialogue-sim -- [--only 1,3] [--model name] [--env path] [--difficulty n5|n4] [--thinking off|low|high|max] [--runs N] [--quiet] [--live [--scenario 1|2] [--opening]]
  */
 import { join, resolve } from "node:path"
 import { finalizeAnswer } from "../src/reply/answer.ts"
@@ -130,7 +130,7 @@ async function main() {
     for (const scenario of picked) {
       for (let run = 1; run <= runs; run++) {
         try {
-          const result = await runLive({ scenario, run, ask, replyDeps: deps, replyThinking: thinking ?? "high", difficulty, say })
+          const result = await runLive({ scenario, run, ask, replyDeps: deps, replyThinking: thinking ?? "high", difficulty, withOpening: args.includes("--opening"), say })
           all.push(...result.replyLatencies)
           verdicts.push(`${scenario.name} #${run}: ${result.verdict}`)
         } catch (error) {

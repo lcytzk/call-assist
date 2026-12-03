@@ -8,7 +8,7 @@ import { RubyLine } from "@/components/reading-line"
 const CARD_CLASS = "flex min-h-0 flex-col rounded-lg border bg-background/50"
 const TOGGLE_CLASS = "flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 text-left text-sm focus-visible:outline-2"
 
-function Japanese({ item }: { item: PrepWord }) {
+export function Japanese({ item }: { item: PrepWord }) {
   if (item.reading.chunks.length) return <RubyLine reading={item.reading} className="text-base" />
   return (
     <p className="text-base leading-[2.1] break-words" lang="ja">
@@ -27,7 +27,7 @@ interface CardProps {
   children: ReactNode
 }
 
-function Card({ label, summary, open, onToggle, action, className, children }: CardProps) {
+export function Card({ label, summary, open, onToggle, action, className, children }: CardProps) {
   const Chevron = open ? ChevronUp : ChevronDown
   return (
     <section className={cn(CARD_CLASS, className)} aria-label={label}>

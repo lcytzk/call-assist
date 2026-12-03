@@ -173,7 +173,7 @@ describe("Conversation topic", () => {
     conversation.handleServer(final("s1", "何名様でしょうか"))
     await settle()
     expect(calls).toHaveLength(1)
-    expect(Object.keys(calls[0]).sort()).toEqual(["difficulty", "keyterms", "target", "topic", "turns"])
+    expect(Object.keys(calls[0]).sort()).toEqual(["difficulty", "keyterms", "opening", "target", "topic", "turns"])
     expect(JSON.stringify(calls)).not.toContain("ヒミツノタンゴ")
   })
 
@@ -301,6 +301,19 @@ describe("Conversation", () => {
     expect(mine.reply?.intent).toBe("理解为：告诉对方我会晚 10 分钟")
     expect(sent).toContainEqual(expect.objectContaining({ speaker: "me", kind: "intent", text: "晚10分" }))
     expect(currentReplyEntry(conversation.getSnapshot())?.id).toBe(mine.id)
+  })
+
+  it("sends the prepared opening with the reply request until the user has said something", async () => {
+    const requestReply = vi.fn(async (_input: ReplyInput, _mode: ReplyMode) => outcome("はい。", "好。"))
+    const { conversation, final } = setup(requestReply, { opening: "〇〇といいます。" })
+    conversation.handleServer(final("s1", "愛育病院です"))
+    await settle()
+    expect(requestReply.mock.calls[0][0].opening).toBe("〇〇といいます。")
+    conversation.submitIntent("包间?")
+    await settle()
+    conversation.handleServer(final("s2", "はい"))
+    await settle()
+    expect(requestReply.mock.calls.at(-1)![0].opening).toBeUndefined()
   })
 
   it("when the OS model is off (503 disabled) says so once, makes no more calls, and everything else keeps working", async () => {

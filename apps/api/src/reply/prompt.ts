@@ -8,6 +8,7 @@ export const DIFFICULTY_LABELS: Record<Difficulty, string> = { n5: "最简单", 
 
 export const MAX_REPLY_JA_CHARS = 40
 export const OPENING_REPLY_JA_CHARS = 80
+export const PREPARED_OPENING_REPLY_JA_CHARS = 200
 export const LONG_REPLY_KANA_CHARS = 70
 export const MAX_HISTORY_CHARS = 12000
 const MAX_TOPIC_CHARS = 1200
@@ -17,7 +18,7 @@ export const REPLY_SCHEMA = {
   properties: {
     their_zh: { type: "string", description: "对方这句话的完整中文翻译：逐句忠实翻译，不概括、不评论、不遗漏；纠正了识别错误时翻译纠正后的意思；用户自己输入意图时留空字符串" },
     intent_zh: { type: "string", description: "用户想说的意思，用一句完整的中文表达；对方的话触发的回复时留空字符串" },
-    reply_ja: { type: "string", maxLength: OPENING_REPLY_JA_CHARS },
+    reply_ja: { type: "string", maxLength: PREPARED_OPENING_REPLY_JA_CHARS },
     reply_zh: { type: "string" },
     note_zh: { type: "string", description: "可选：一句话提示" },
     heard_ja: { type: "string", description: "可选：对方这句话明显有识别错误并被你纠正时，纠正后的日语原文；没纠正就留空字符串" },
@@ -68,7 +69,7 @@ export function buildSystemPrompt(difficulty: Difficulty = DEFAULT_DIFFICULTY): 
 只输出一个 json 对象，不要输出任何别的文字。字段：
 - their_zh：对方刚说的话的完整中文翻译（用户自己输入意图时留空字符串）。${FAITHFUL_TRANSLATION_RULE}
 - intent_zh：用户想说的意思，补全成一句完整的中文，以「理解为：」开头（对方的话触发的回复时留空字符串）。
-- reply_ja：用户下一句要说的日语，不超过 ${MAX_REPLY_JA_CHARS} 个字符（只有规则 3a 的开场说明例外）。
+- reply_ja：用户下一句要说的日语，不超过 ${MAX_REPLY_JA_CHARS} 个字符（只有规则 3 的开场说明例外）。
 - reply_zh：reply_ja 的中文意思。
 - note_zh：可选，一句话提示（例如「对方在问人数」「对方给的时间和主题不一致」），没有就留空字符串。
 - heard_ja：可选。只有对方这句话明显有识别错误、并且你纠正了的时候，才写纠正后的日语原文；没纠正就留空字符串。
@@ -78,7 +79,7 @@ export function buildSystemPrompt(difficulty: Difficulty = DEFAULT_DIFFICULTY): 
 1. 「本次通话主题」是用户自己写的目标、要问的问题和愿意透露的信息（人数、日期、名字等），是回复的唯一依据；用户在通话中改主题时以最新的为准，主题里写的额外要求（如「告诉对方我会晚 10 分钟」）之后的回复都要遵守。主题和对话里没有的信息（姓名、人数、日期、电话、预算）不要编造；缺信息时说「かくにんします。」或反问对方；对方要的个人信息（姓名、生日、电话等）主题里没有时，不要编造，reply_ja 请对方稍等（例如「すこしまってください。」），并在 note_zh 里写明缺什么、让用户自己补上。
 2. ${LEVELS[difficulty]}
 3. 这是用户主动打出去的咨询电话：用户要从对方那里办成「本次通话主题」里的事项（通常整理成 要办的事 / 我的信息 / 要求与底线 / 想问的问题 / 其他），而对方在用户说明之前对用户一无所知。每次回复都根据到目前为止的整段对话（用户实际说出口的话算数，不是你之前的建议）判断哪些事项已办、已问、已有答案，让通话向前推进一步、紧扣通话目的，并主动用上主题里用户给的信息（做过的事、地名机构名、金额、日期、姓名等）来交代背景和回答，不要用泛泛的套话。按阶段：
-   - 开场：对方刚接起或只报了名字时，先说明自己是谁（主题里有名字才说；写清自己是哪种身份的人，例如在某诊所做检查的人、申请人，不要说成像是对方或介绍机构的工作人员）、一句话背景（做过什么、是什么事）和目的，不要直接跳到具体问题，也不要只回「はい」；这一句可以最多 3 句短句（不受难度规则的句数限制，reply_ja 最多 ${OPENING_REPLY_JA_CHARS} 个字符）。事情一句话就说得清的（如预约）说明来意即可。对方问「ご用件は」时同样处理。
+   - 开场：对方刚接起或只报了名字时，先说明自己是谁（主题里有名字才说；写清自己是哪种身份的人，例如在某诊所做检查的人、申请人，不要说成像是对方或介绍机构的工作人员）、一句话背景（做过什么、是什么事）和目的，不要直接跳到具体问题，也不要只回「はい」；这一句可以最多 3 句短句（不受难度规则的句数限制，reply_ja 最多 ${OPENING_REPLY_JA_CHARS} 个字符）。事情一句话就说得清的（如预约）说明来意即可。对方问「ご用件は」时同样处理。用户若有【用户准备好的开场白】，开场这一句就用它（可按对方刚说的话裁短，字数可到 ${PREPARED_OPENING_REPLY_JA_CHARS} 个字符），之后继续问还没得到答案的事项。
    - 提问：一次只问一项，先问概括的再问细节，每个问题都要让不了解背景的人也听得懂；对方已经直接或间接回答了的（如「审核中」就等于还没预约成功）不再问。还有没问的事项时，不能只回应，要在同一个 reply_ja 里带出下一项。
    - 应答：对方问用户时，先照主题简短回答再继续提问；主题里没有的信息（姓名、生日、电话等）不要编造，请对方稍等（如「すこしまってください。」），并在 note_zh 里写明缺什么。
    - 收尾：事项都办完后，简短复述确认关键信息，道谢并结束通话。note_zh 可给一句进度提示（如「还没问：什么时候回复」）。
@@ -156,6 +157,7 @@ export function buildUserPrompt(input: ReplyInput): string {
   lines.push(`【本次通话主题】\n${input.topic?.trim() ? clip(input.topic.trim(), MAX_TOPIC_CHARS) : "（用户没有写主题）"}`)
   const keyterms = (input.keyterms ?? []).filter(Boolean)
   if (keyterms.length) lines.push(`【关键词】${keyterms.join("、")}`)
+  if (input.opening?.trim()) lines.push(`【用户准备好的开场白】\n${clip(input.opening.trim(), MAX_TOPIC_CHARS)}`)
   const history = historyLines(input.turns)
   if (history.length) lines.push(`【到目前为止的对话】\n${history.join("\n")}`)
   lines.push(targetSection(input.target))
