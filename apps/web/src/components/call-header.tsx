@@ -2,7 +2,7 @@ import type { DevicesResponse } from "@api/types"
 import { Button } from "@workspace/ui/components/button"
 import { Switch } from "@workspace/ui/components/switch"
 import { cn } from "@workspace/ui/lib/utils"
-import { Activity, History, PinOff, Play, Settings, Square } from "lucide-react"
+import { Activity, History, LayoutDashboard, PinOff, Play, Settings, Square } from "lucide-react"
 import type { ReactNode } from "react"
 import { MiniMeter } from "@/components/live-view"
 import { PhoneBadge } from "@/components/phone-status"
@@ -130,6 +130,8 @@ interface HeaderProps extends CallStateProps {
   onOpenDetails: () => void
   onOpenRecordings: () => void
   onOpenSettings: () => void
+  /** Only where the panels can be rearranged. */
+  onResetLayout?: () => void
 }
 
 function HeaderIconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
@@ -175,6 +177,11 @@ export function CallHeader(props: HeaderProps) {
       <div className="hidden min-w-0 flex-1 xl:block">{props.status}</div>
 
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        {props.onResetLayout && (
+          <Button variant="ghost" size="icon" aria-label="恢复默认布局" title="恢复默认布局" onClick={props.onResetLayout}>
+            <LayoutDashboard aria-hidden />
+          </Button>
+        )}
         <HeaderIconButton label="详情" onClick={props.onOpenDetails}>
           <Activity aria-hidden />
         </HeaderIconButton>

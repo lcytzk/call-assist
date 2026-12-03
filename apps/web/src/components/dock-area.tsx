@@ -1,0 +1,138 @@
+import { createContext, type ReactNode, useContext, useEffect, useRef } from "react"
+import { type AddPanelPositionOptions, DockviewDefaultTab, DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelHeaderProps, type IDockviewPanelProps, type SerializedDockview } from "dockview-react"
+import "dockview-react/dist/styles/dockview.css"
+import "@/dock.css"
+import { DockedContext } from "@/hooks/use-docked"
+import { PANEL_COMPONENT, PANEL_IDS, PANEL_MIN_HEIGHT_PX, PANEL_MIN_WIDTH_PX, PANEL_TITLES, type PanelId } from "@/lib/dock-layout"
+
+const SAVE_DELAY_MS = 250
+const NARROW_SIDE_PX = 400
+
+const DockNodes = createContext<Record<PanelId, ReactNode> | undefined>(undefined)
+
+function PanelBody({ api }: IDockviewPanelProps) {
+  const nodes = useContext(DockNodes)
+  return (
+    <DockedContext value>
+      <div className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto p-2">{nodes?.[api.id as PanelId]}</div>
+    </DockedContext>
+  )
+}
+
+function PanelTab(props: IDockviewPanelHeaderProps) {
+  return <DockviewDefaultTab {...props} hideClose />
+}
+
+const COMPONENTS = { [PANEL_COMPONENT]: PanelBody }
+
+function panelOptions(id: PanelId) {
+  return { id, title: PANEL_TITLES[id], component: PANEL_COMPONENT, minimumWidth: PANEL_MIN_WIDTH_PX, minimumHeight: PANEL_MIN_HEIGHT_PX }
+}
+
+/** Today's arrangement: three columns on a wide screen, two with the context as tabs on a narrower one. */
+function buildDefaultLayout(api: DockviewApi, wide: boolean) {
+  api.clear()
+  const add = (id: PanelId, position?: AddPanelPositionOptions) => api.addPanel({ ...panelOptions(id), ...(position && { position }) })
+  const size = (id: PanelId, dimension: { width: number } | { height: number }) => api.getPanel(id)?.group.api.setSize(dimension)
+  const { width, height } = api
+  if (wide) {
+    add("conversation")
+    add("topic", { direction: "right" })
+    add("reply", { referencePanel: "conversation", direction: "right" })
+    add("phrases", { referencePanel: "reply", direction: "below" })
+    add("opening", { referencePanel: "topic", direction: "below" })
+    add("words", { referencePanel: "opening", direction: "below" })
+    const unit = width / 3
+    size("conversation", { width: unit * 1.1 })
+    size("reply", { width: unit * 0.9 })
+    size("topic", { width: unit })
+    size("reply", { height: height * 0.4 })
+    size("phrases", { height: height * 0.6 })
+    size("topic", { height: height * 0.4 })
+    size("opening", { height: height * 0.35 })
+    size("words", { height: height * 0.25 })
+    return
+  }
+  add("conversation")
+  add("reply", { referencePanel: "conversation", direction: "right" })
+  add("topic", { referencePanel: "reply", direction: "below" })
+  for (const id of ["phrases", "opening", "words"] as const) api.addPanel({ ...panelOptions(id), position: { referencePanel: "topic", direction: "within" }, inactive: true })
+  size("reply", { width: NARROW_SIDE_PX })
+  size("reply", { height: height * 0.5 })
+  size("topic", { height: height * 0.5 })
+  api.getPanel("topic")?.api.setActive()
+}
+
+function restoreLayout(api: DockviewApi, saved: SerializedDockview): boolean {
+  try {
+    api.fromJSON(saved)
+    return api.panels.length === PANEL_IDS.length
+  } catch {
+    return false
+  }
+}
+
+interface Props {
+  nodes: Record<PanelId, ReactNode>
+  wide: boolean
+  saved: SerializedDockview | undefined
+  /** `undefined` means the user went back to the default arrangement. */
+  onChange: (layout: SerializedDockview | undefined) => void
+  /** Each increase puts the default arrangement back. */
+  resetCount: number
+}
+
+/** Panels the user can drag next to, above or into one another; only an arrangement the user made is saved, so the default keeps following the screen size. */
+export function DockArea({ nodes, wide, saved, onChange, resetCount }: Props) {
+  const apiRef = useRef<DockviewApi>(undefined)
+  const arranged = useRef(saved !== undefined)
+  const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const latest = useRef({ wide, onChange })
+  const handledReset = useRef(resetCount)
+
+  useEffect(() => {
+    latest.current = { wide, onChange }
+  })
+
+  useEffect(
+    () => () => clearTimeout(saveTimer.current),
+    [],
+  )
+
+  useEffect(() => {
+    const api = apiRef.current
+    if (!api || handledReset.current === resetCount) return
+    handledReset.current = resetCount
+    clearTimeout(saveTimer.current)
+    arranged.current = false
+    buildDefaultLayout(api, latest.current.wide)
+    latest.current.onChange(undefined)
+  }, [resetCount])
+
+  const onReady = ({ api }: DockviewReadyEvent) => {
+    apiRef.current = api
+    if (!saved || !restoreLayout(api, saved)) {
+      arranged.current = false
+      buildDefaultLayout(api, wide)
+    }
+    api.onDidLayoutChange(() => {
+      if (!arranged.current) return
+      clearTimeout(saveTimer.current)
+      saveTimer.current = setTimeout(() => latest.current.onChange(api.toJSON()), SAVE_DELAY_MS)
+    })
+  }
+
+  return (
+    <div className="-m-1 h-[calc(100%+0.5rem)] min-h-0" onPointerDownCapture={() => (arranged.current = true)}>
+      <DockNodes value={nodes}>
+        <DockviewReact
+          className="dockview-theme-light-spaced call-dock"
+          components={COMPONENTS}
+          defaultTabComponent={PanelTab}
+          disableFloatingGroups
+          onReady={onReady}
+        />
+      </DockNodes>
+    </div>
+  )
+}

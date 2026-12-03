@@ -1,8 +1,9 @@
 import type { TidyOpening } from "@api/reply/types"
 import { cn } from "@workspace/ui/lib/utils"
 import { useEffect, useState } from "react"
-import { Card } from "@/components/prep-card"
+import { Card, EmptyPanel } from "@/components/prep-card"
 import { RubyLine } from "@/components/reading-line"
+import { useDocked } from "@/hooks/use-docked"
 
 interface Props {
   opening: TidyOpening | undefined
@@ -18,8 +19,9 @@ interface Props {
 /** What to say first when the other side must be told the situation; stays on screen and is read a sentence at a time. */
 export function OpeningCard({ opening, collapsed, onCollapsedChange, recording, conversationEpoch, className }: Props) {
   const [read, setRead] = useState<ReadonlySet<number>>(new Set())
+  const docked = useDocked()
   useEffect(() => setRead(new Set()), [opening, recording, conversationEpoch])
-  if (!opening) return null
+  if (!opening) return docked ? <EmptyPanel>需要先向对方交代情况的电话，整理通话主题时会给出开场白。</EmptyPanel> : null
   const toggle = (index: number) =>
     setRead((current) => {
       const next = new Set(current)

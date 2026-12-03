@@ -1,0 +1,47 @@
+.call-dock {
+  color-scheme: inherit;
+  --dv-spacing-padding: 0px;
+  --dv-group-view-background-color: var(--background);
+  --dv-tabs-and-actions-container-background-color: var(--card);
+  --dv-tabs-and-actions-container-height: 1.75rem;
+  --dv-tabs-and-actions-container-font-size: 0.75rem;
+  --dv-tab-font-size: 0.75rem;
+  --dv-border-radius: var(--radius-xl);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--card);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--card);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--card);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--card);
+  --dv-activegroup-visiblepanel-tab-color: var(--foreground);
+  --dv-activegroup-hiddenpanel-tab-color: var(--muted-foreground);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--foreground);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--muted-foreground);
+  --dv-tab-divider-color: transparent;
+  --dv-separator-border: transparent;
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--primary);
+  --dv-drag-over-background-color: color-mix(in oklab, var(--primary) 12%, transparent);
+  --dv-drag-over-border-color: var(--primary);
+  --dv-icon-hover-background-color: var(--muted);
+}
+
+.call-dock .dv-view:has(> .dv-groupview) {
+  padding: 0.25rem;
+}
+
+.call-dock .dv-groupview {
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) * 1.4);
+  background: var(--card);
+  overflow: hidden;
+}
+
+.call-dock .dv-groupview .dv-tabs-and-actions-container {
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  padding: 0 0.25rem;
+}
+
+.call-dock .dv-tab {
+  cursor: grab;
+  font-weight: 500;
+}

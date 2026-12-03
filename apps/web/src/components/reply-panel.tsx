@@ -4,6 +4,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { Loader2, RefreshCw, TriangleAlert } from "lucide-react"
 import { useEffect, useState } from "react"
 import { RubyLine } from "@/components/reading-line"
+import { useDocked } from "@/hooks/use-docked"
 import { type Conversation, type ConversationSnapshot, currentReplyEntry, isReplyStale } from "@/lib/conversation"
 import { formatSeconds } from "@/lib/format"
 
@@ -35,6 +36,7 @@ interface ReplyPanelProps {
 }
 
 export function ReplyPanel({ snapshot, conversation, suggestReply, className }: ReplyPanelProps) {
+  const docked = useDocked()
   const newest = snapshot.entries.at(-1)
   const current = currentReplyEntry(snapshot)
   const entry = suggestReply || current?.id === newest?.id ? current : undefined
@@ -52,14 +54,14 @@ export function ReplyPanel({ snapshot, conversation, suggestReply, className }: 
     <section
       aria-label="建议回复"
       className={cn(
-        "flex min-h-0 flex-col gap-1 rounded-xl border bg-card p-2 shadow-sm lg:gap-1.5 lg:p-3",
-        "max-h-[40svh] shrink-0 lg:max-h-[55dvh] xl:max-h-[60dvh]",
+        "flex min-h-0 flex-col gap-1 lg:gap-1.5",
+        docked ? "h-full" : "max-h-[40svh] shrink-0 rounded-xl border bg-card p-2 shadow-sm lg:max-h-[55dvh] lg:p-3 xl:max-h-[60dvh]",
         className,
       )}
     >
       <div className={cn("flex min-h-0 min-w-0 flex-auto flex-col gap-1 overflow-y-auto transition-opacity lg:min-h-36 lg:gap-1.5", stale && !rescueCard && "opacity-60")}>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <h3 className="shrink-0 text-sm font-medium whitespace-nowrap text-foreground">建议回复</h3>
+          {!docked && <h3 className="shrink-0 text-sm font-medium whitespace-nowrap text-foreground">建议回复</h3>}
           {stale && !rescueCard && <Badge variant="outline">你已回复</Badge>}
           {snapshot.awaitingPauseFor && !rescueCard && (
             <span role="status" className="text-xs whitespace-nowrap">

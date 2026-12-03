@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from "react"
 import { KeytermsRow } from "@/components/keyterms-row"
 import { TopicField } from "@/components/topic-field"
 import { TopicOutlineView } from "@/components/topic-outline"
+import { useDocked } from "@/hooks/use-docked"
 import { useQuestionChecks } from "@/hooks/use-question-checks"
 import type { RecognizerId } from "@/lib/recognizers"
 import type { TopicTidy } from "@/lib/topic-tidy"
@@ -42,10 +43,11 @@ function OriginalFold({ text }: { text: string }) {
 function ReadView({ topic, recording, original, undoable, onEdit, onUndo }: { topic: string; recording: boolean; original?: string; undoable: boolean; onEdit: () => void; onUndo: () => void }) {
   const outline = parseTopicOutline(topic)
   const checks = useQuestionChecks(questionItems(outline), recording)
+  const docked = useDocked()
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex min-h-7 items-center gap-1">
-        <span className="text-sm font-medium">通话主题</span>
+        {!docked && <span className="text-sm font-medium">通话主题</span>}
         <span className="flex-1" />
         {checks.checked.size > 0 && (
           <Button variant="ghost" size="sm" onClick={checks.reset}>

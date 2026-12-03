@@ -1,14 +1,8 @@
 import { cn } from "@workspace/ui/lib/utils"
+import type { SerializedDockview } from "dockview-react"
 import type { ReactNode } from "react"
-import { ColumnResizer } from "@/components/column-resizer"
+import { DockArea } from "@/components/dock-area"
 import { useWide } from "@/hooks/use-desktop"
-import { useColumnResize } from "@/hooks/use-column-resize"
-import type { ColumnSizes } from "@/lib/column-sizes"
-
-const HANDLE_LABELS = {
-  two: ["调整对话与右栏的宽度"],
-  three: ["调整对话与通话中要看的宽度", "调整通话中要看的与准备工作的宽度"],
-}
 
 interface Props {
   desktop: boolean
@@ -22,80 +16,62 @@ interface Props {
   phrases: ReactNode
   topic: ReactNode
   words: ReactNode
-  columnSizes: ColumnSizes
-  onColumnSizesChange: (sizes: ColumnSizes) => void
+  dockLayout: SerializedDockview | undefined
+  onDockLayoutChange: (layout: SerializedDockview | undefined) => void
+  dockResetCount: number
 }
 
-/**
- * One viewport tall; only the regions inside scroll. The children of `main` keep their position
- * between modes so pinning never remounts the conversation (the unsent text stays).
- */
 function ContextCard({ children }: { children: ReactNode }) {
   return <div className="flex flex-col gap-2 rounded-xl border bg-card p-2.5">{children}</div>
 }
 
-export function CallLayout({ desktop, pinned, header, pinnedBar, alerts, conversation, reply, opening, phrases, topic, words, columnSizes, onColumnSizesChange }: Props) {
+/**
+ * One viewport tall; only the regions inside scroll. On a desktop the panels sit in a dock the user
+ * arranges; pinned or on a phone the layout is fixed.
+ */
+export function CallLayout({ desktop, pinned, header, pinnedBar, alerts, conversation, reply, opening, phrases, topic, words, dockLayout, onDockLayoutChange, dockResetCount }: Props) {
   const wide = useWide()
-  const layout = wide ? "three" : "two"
-  const resizable = desktop && !pinned
-  const stackedContext = resizable && !wide
-  const { attachContainer, ...resize } = useColumnResize({ layout, enabled: resizable, sizes: columnSizes, onCommit: onColumnSizesChange })
+  const docked = desktop && !pinned
   return (
     <div className="flex h-dvh min-h-0 flex-col gap-2 overflow-hidden p-2">
       {pinned ? pinnedBar : header}
       {!pinned && alerts}
       <main
-        ref={attachContainer}
-        style={resizable ? { gridTemplateColumns: resize.template } : undefined}
         className={cn(
           "min-h-0 flex-1",
           !desktop && "flex flex-col gap-2",
-          desktop && "grid grid-rows-[minmax(0,1fr)]",
-          desktop && pinned && "gap-2",
-          desktop && pinned && "grid-cols-[minmax(0,1fr)_minmax(24rem,34rem)]",
+          desktop && pinned && "grid grid-rows-[minmax(0,1fr)] gap-2 grid-cols-[minmax(0,1fr)_minmax(24rem,34rem)]",
         )}
       >
-        {!desktop && !pinned && (
-          <div className="max-h-[32svh] shrink-0 overflow-y-auto">
-            <ContextCard>
-              {topic}
-              {opening}
-              {phrases}
-              {words}
-            </ContextCard>
-          </div>
-        )}
-        {conversation}
-        {desktop && (
-          <aside className="flex min-h-0 flex-col gap-2">
-            <div className="flex min-h-0 shrink-0 flex-col">{reply}</div>
-            {stackedContext ? (
-              <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
-                <div className="flex shrink-0 flex-col">{phrases}</div>
+        {docked ? (
+          <DockArea
+            nodes={{ conversation, reply, phrases, topic, opening, words }}
+            wide={wide}
+            saved={dockLayout}
+            onChange={onDockLayoutChange}
+            resetCount={dockResetCount}
+          />
+        ) : (
+          <>
+            {!desktop && !pinned && (
+              <div className="max-h-[32svh] shrink-0 overflow-y-auto">
                 <ContextCard>
                   {topic}
                   {opening}
+                  {phrases}
                   {words}
                 </ContextCard>
               </div>
-            ) : (
-              <div className="flex min-h-0 flex-col">{phrases}</div>
             )}
-          </aside>
+            {conversation}
+            {desktop && (
+              <aside className="flex min-h-0 flex-col gap-2">
+                <div className="flex min-h-0 shrink-0 flex-col">{reply}</div>
+                <div className="flex min-h-0 flex-col">{phrases}</div>
+              </aside>
+            )}
+          </>
         )}
-        {desktop && !pinned && wide && (
-          <div className="min-h-0 overflow-y-auto">
-            <ContextCard>
-              {topic}
-              {opening}
-              {words}
-            </ContextCard>
-          </div>
-        )}
-        {resizable &&
-          Array.from({ length: resize.handleCount }, (_, boundary) => (
-            <ColumnResizer key={`${layout}-${boundary}`} label={HANDLE_LABELS[layout][boundary]} column={2 * boundary + 2} {...resize.handleProps(boundary)} />
-          ))}
       </main>
     </div>
   )

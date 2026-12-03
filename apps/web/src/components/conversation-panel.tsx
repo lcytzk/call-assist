@@ -7,6 +7,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react"
 import { HeardLine } from "@/components/heard-line"
 import { RubyLine } from "@/components/reading-line"
 import { ChannelStatus, type MicView } from "@/components/channel-status"
+import { useDocked } from "@/hooks/use-docked"
 import type { Conversation, ConversationSnapshot } from "@/lib/conversation"
 import { formatEntryTime, formatSeconds } from "@/lib/format"
 import { SPEAKER_STYLE } from "@/lib/speaker-style"
@@ -211,17 +212,26 @@ interface Props {
   dockedReply?: ReactNode
   /** Shown while the conversation is not pinned; the pinned view has its own bar with the unpin button. */
   onPin?: () => void
+  /** Unsent text lives with the owner so it survives the panel being rebuilt (pinning, resetting the layout). */
+  drafts: Drafts
   className?: string
+}
+
+export interface Drafts {
+  other: string
+  mine: string
+  onOtherChange: (text: string) => void
+  onMineChange: (text: string) => void
 }
 
 const AT_BOTTOM_PX = 24
 
-export function ConversationPanel({ snapshot, conversation, manualInput, mic, recording, dockedReply, onPin, className }: Props) {
+export function ConversationPanel({ snapshot, conversation, manualInput, mic, recording, dockedReply, onPin, drafts, className }: Props) {
+  const docked = useDocked()
   const listRef = useRef<HTMLUListElement>(null)
   const stickToBottom = useRef(true)
   const [awayFromLatest, setAwayFromLatest] = useState(false)
-  const [otherText, setOtherText] = useState("")
-  const [mineText, setMineText] = useState("")
+  const { other: otherText, mine: mineText, onOtherChange: setOtherText, onMineChange: setMineText } = drafts
   const mineRef = useRef<HTMLInputElement>(null)
   const latestOtherId = snapshot.entries.findLast((entry) => entry.speaker === "other")?.id
   const latestTimed = snapshot.entries.findLast(
@@ -273,9 +283,9 @@ export function ConversationPanel({ snapshot, conversation, manualInput, mic, re
   }
 
   return (
-    <section className={cn("flex min-h-0 min-w-0 flex-col gap-2 rounded-xl border bg-card p-2.5", className)} aria-label="对话">
+    <section className={cn("flex min-h-0 min-w-0 flex-col gap-2", docked ? "h-full" : "rounded-xl border bg-card p-2.5", className)} aria-label="对话">
       <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <h2 className="text-sm font-medium">对话</h2>
+        {!docked && <h2 className="text-sm font-medium">对话</h2>}
         <ChannelStatus other={snapshot.stt} me={snapshot.sttMe} mic={mic} />
         {snapshot.stt.state === "unconfigured" && snapshot.stt.message && <span className="text-xs text-muted-foreground">{snapshot.stt.message}</span>}
         <span className="flex-1" />

@@ -21,7 +21,7 @@ import { useSessions } from "@/hooks/use-sessions"
 import { ConversationHost } from "@/lib/conversation-host"
 import { applyLatencyDefaults } from "@/lib/os-model"
 import { savedOpening, savedPrep } from "@/lib/prep"
-import { loadPreferences, parseKeyterms, savedColumnSizes, savedPinned, savedReplyPauseMs, savedSource, savedTidyOriginal, savePreferences } from "@/lib/preferences"
+import { loadPreferences, parseKeyterms, savedDockLayout, savedPinned, savedReplyPauseMs, savedSource, savedTidyOriginal, savePreferences } from "@/lib/preferences"
 import type { ReplyProvider } from "@/lib/reply-client"
 import { useKeyChecks } from "@/lib/key-check-store"
 import { recognitionHealth, replyHealth } from "@/lib/health"
@@ -67,7 +67,10 @@ export function App() {
   const [otherGate, setOtherGate] = useState(() => loadPreferences().otherGate ?? false)
   const [openingCollapsed, setOpeningCollapsed] = useState(() => loadPreferences().openingCollapsed === true)
   const [pinned, setPinned] = useState(() => savedPinned(loadPreferences()))
-  const [columnSizes, setColumnSizes] = useState(() => savedColumnSizes(loadPreferences()))
+  const [dockLayout, setDockLayout] = useState(() => savedDockLayout(loadPreferences()))
+  const [dockResetCount, setDockResetCount] = useState(0)
+  const [otherDraft, setOtherDraft] = useState("")
+  const [mineDraft, setMineDraft] = useState("")
   const [micMode, setMicMode] = useState<"realtime" | "utterance">(() => (loadPreferences().micMode === "utterance" ? "utterance" : "realtime"))
   const providers = useProviders()
   const recognizer = recognizerById(recognizerChoice ?? defaultRecognizer(providers.configured))
@@ -141,9 +144,9 @@ export function App() {
       otherGate,
       micMode,
       conversationPinned: pinned,
-      columnSizes,
+      dockLayout,
     })
-  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode, pinned, columnSizes])
+  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode, pinned, dockLayout])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -266,6 +269,7 @@ export function App() {
               status={<StatusLine recognition={recognitionPart} model={modelPart} onOpenSettings={openSettings} />}
               onOpenDetails={() => setDetailsOpen(true)}
               onOpenRecordings={() => navigate("/recordings")}
+              onResetLayout={desktop ? () => setDockResetCount((count) => count + 1) : undefined}
               onOpenSettings={openSettings}
             />
           }
@@ -291,6 +295,7 @@ export function App() {
               dockedReply={desktop ? undefined : reply}
               className={desktop ? undefined : "flex-1"}
               onPin={pinned ? undefined : () => setPinned(true)}
+              drafts={{ other: otherDraft, mine: mineDraft, onOtherChange: setOtherDraft, onMineChange: setMineDraft }}
             />
           }
           reply={reply}
@@ -298,8 +303,9 @@ export function App() {
           phrases={<PhrasesCard phrases={prep?.phrases ?? []} className={desktop ? "rounded-xl bg-card shadow-sm" : undefined} />}
           topic={topicBlock}
           words={<WordsCard prep={prep} recording={recording} onClear={() => host.topicTidy.clearPrep()} />}
-          columnSizes={columnSizes}
-          onColumnSizesChange={setColumnSizes}
+          dockLayout={dockLayout}
+          onDockLayoutChange={setDockLayout}
+          dockResetCount={dockResetCount}
         />
         <DetailsDialog
           open={detailsOpen}

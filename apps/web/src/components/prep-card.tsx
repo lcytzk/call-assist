@@ -4,6 +4,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { ChevronDown, ChevronUp } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { RubyLine } from "@/components/reading-line"
+import { useDocked } from "@/hooks/use-docked"
 
 const CARD_CLASS = "flex min-h-0 flex-col rounded-lg border bg-background/50"
 const TOGGLE_CLASS = "flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 text-left text-sm focus-visible:outline-2"
@@ -27,8 +28,27 @@ interface CardProps {
   children: ReactNode
 }
 
+/** Shown in a dock panel that has nothing to show yet, so the panel keeps its place in the layout. */
+export function EmptyPanel({ children }: { children: ReactNode }) {
+  return <p className="text-sm text-muted-foreground">{children}</p>
+}
+
 export function Card({ label, summary, open, onToggle, action, className, children }: CardProps) {
+  const docked = useDocked()
   const Chevron = open ? ChevronUp : ChevronDown
+  if (docked) {
+    return (
+      <div className="flex min-h-0 flex-col gap-1.5">
+        {action && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-muted-foreground">{summary}</span>
+            {action}
+          </div>
+        )}
+        {children}
+      </div>
+    )
+  }
   return (
     <section className={cn(CARD_CLASS, className)} aria-label={label}>
       <div className="flex shrink-0 items-center gap-1 pr-1">
@@ -47,7 +67,8 @@ export function Card({ label, summary, open, onToggle, action, className, childr
 /** What might be read out during a call, so it stays open and sits where the reply is. */
 export function PhrasesCard({ phrases, className }: { phrases: PrepPhrase[]; className?: string }) {
   const [open, setOpen] = useState(true)
-  if (!phrases.length) return null
+  const docked = useDocked()
+  if (!phrases.length) return docked ? <EmptyPanel>整理通话主题时会生成常用句。</EmptyPanel> : null
   return (
     <Card label="常用句" summary={`${phrases.length} 句`} open={open} onToggle={() => setOpen(!open)} className={className}>
       <ul className="flex flex-col gap-1.5">
@@ -74,7 +95,8 @@ interface WordsProps {
 /** Words are for study before the call, so a call starts with the list folded. */
 export function WordsCard({ prep, recording, onClear }: WordsProps) {
   const [choice, setChoice] = useState<{ recording: boolean; open: boolean }>()
-  if (!prep) return null
+  const docked = useDocked()
+  if (!prep) return docked ? <EmptyPanel>整理通话主题时会生成预习单词。</EmptyPanel> : null
   const clear = (
     <Button variant="ghost" size="sm" onClick={onClear}>
       清除预习
