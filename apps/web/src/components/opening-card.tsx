@@ -8,15 +8,17 @@ interface Props {
   opening: TidyOpening | undefined
   collapsed: boolean
   onCollapsedChange: (collapsed: boolean) => void
-  /** A new call starts with every sentence unread again. */
+  /** A new call, or a restarted conversation, starts with every sentence unread again. */
   recording: boolean
+  /** Changes when the conversation starts over without a new recording. */
+  conversationEpoch: number
   className?: string
 }
 
 /** What to say first when the other side must be told the situation; stays on screen and is read a sentence at a time. */
-export function OpeningCard({ opening, collapsed, onCollapsedChange, recording, className }: Props) {
+export function OpeningCard({ opening, collapsed, onCollapsedChange, recording, conversationEpoch, className }: Props) {
   const [read, setRead] = useState<ReadonlySet<number>>(new Set())
-  useEffect(() => setRead(new Set()), [opening, recording])
+  useEffect(() => setRead(new Set()), [opening, recording, conversationEpoch])
   if (!opening) return null
   const toggle = (index: number) =>
     setRead((current) => {

@@ -38,6 +38,8 @@ export interface ConversationSnapshot {
   awaitingPauseFor?: string
   /** A reason replies cannot be had at all (model off, no key): shown once in the reply panel. */
   blocked?: { code: string; message: string }
+  /** Counts the fresh starts (开始, 重新开始对话), for things kept per call outside the conversation. */
+  epoch: number
 }
 
 export interface ConversationContext extends ModelSwitches {
@@ -85,6 +87,8 @@ export class Conversation {
   private pauseTimer: unknown
   private earlierIds: Record<string, string[]> = {}
   private manualCounter = 0
+  /** Model calls already in flight when the conversation starts over must not write into the new one. */
+  private epoch = 0
   private snapshot!: ConversationSnapshot
   private readonly listeners = new Set<Listener>()
   private readonly waiting: string[] = []
@@ -121,11 +125,14 @@ export class Conversation {
       translating: { ...this.translating },
       awaitingPauseFor: this.awaiting.at(-1),
       blocked: this.blocked,
+      epoch: this.epoch,
     }
     for (const listener of this.listeners) listener()
   }
 
+  /** Starts the conversation over: nothing said so far counts, and answers still on their way are dropped. */
   reset(): void {
+    this.epoch++
     this.stopPauseTimer()
     this.awaiting = []
     this.earlierIds = {}
@@ -404,9 +411,11 @@ export class Conversation {
     const mode = this.modes[id] ?? "reply"
     const input = this.inputFor(id, mode)
     const startedAt = this.pending[id] ?? this.now()
+    const epoch = this.epoch
     try {
       if (!input) return
       const { result } = await this.deps.requestReply(input, mode)
+      if (epoch !== this.epoch) return
       const elapsedMs = this.now() - startedAt
       const entry = this.entries.find((candidate) => candidate.id === id)
       const zh = entry?.speaker === "me" || entry?.translation ? undefined : result.their_zh || undefined
@@ -421,6 +430,7 @@ export class Conversation {
         ...(patch.heard ? { heard: patch.heard } : {}),
       })
     } catch (error) {
+      if (epoch !== this.epoch) return
       const failure = error instanceof ReplyFailure ? error : new ReplyFailure("failed", error instanceof Error ? error.message : String(error))
       if (failure.blocked) {
         this.blocked = { code: failure.code, message: failure.message }
@@ -438,11 +448,13 @@ export class Conversation {
         this.deps.sendEntry({ id, replyError: failure.message })
       }
     } finally {
-      delete this.pending[id]
-      delete this.modes[id]
-      delete this.translating[id]
-      delete this.earlierIds[id]
-      this.publish()
+      if (epoch === this.epoch) {
+        delete this.pending[id]
+        delete this.modes[id]
+        delete this.translating[id]
+        delete this.earlierIds[id]
+        this.publish()
+      }
     }
   }
 

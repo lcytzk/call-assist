@@ -140,6 +140,7 @@
 - 路由：`POST /api/reply`（DeepSeek，后端调用）、`POST /api/reply/prompt`（给页面拿提示去调 OS 的 Claude）、`POST /api/reply/finalize`（校验 + 读音 + 标记，OS Claude 的答案也走这里）、`GET /api/reply/status`。
 - 页面 `lib/conversation.ts`：同时最多 2 个调用；`disabled / not_configured / unauthorized` 等「整体不可用」只在回复面板提示一次并停止自动调用（「重新生成」解除），其他失败（`busy / timeout / bad_output / failed`）原文显示在那一句上、不影响后面的句子。
 - 等对方停顿再建议回复（`conversation.ts`）：识别服务按句出 final，但对方常常还在继续说，逐句调用会只回应半段话。自动模式为 reply 时，对方的 final 不立刻调用，而是进入等待：计时 `replyPauseMs`（设置里「对方停顿多久后给建议」，默认 1.5 秒，每次启动计时时读取），对方再有非空 partial 或新 final 就重新计时；到点只对最后一句请求一次回复，请求的 `target.earlier` 带上这次等待里更早的对方原话，`buildUserPrompt` 渲染成「对方刚连续说了：「…」「…」」，让回复针对整段话。被新句顶替的句子若需要模型出中文（模型翻译、识别服务没给），立刻单独发一次 translate 调用；用户自己的麦克风出现 partial 或 final 就取消等待（该句仍补中文）。translate 模式、手动输入的对方话、「我想说」和「重新生成」不等待。`snapshot.awaitingPauseFor` 让回复面板显示「等对方说完…」；计时器可注入（`setTimer / clearTimer`），`reset()` 清掉。
+- 重新开始对话（对话面板标题栏的 ↺，点一下变「确认重新开始」，3 秒内再点才执行；录音中和对话为空时禁用）：调 `conversation.reset()`，清掉所有对话、回复状态、等待计时，`epoch` 加一（开场白卡片据此把已读标记清空），下一句对方的话按新电话的第一句处理（没有用户回合，开场白会再随回复请求发出）。`reset()` 时还在路上的模型回复靠 `epoch` 丢弃，不会写进新对话，也不会发给后端录音。不动主题、整理结果、开场白、预习、设置和录音；对话本身不存本地，后端不保存回复历史（历史由页面随请求发送）。
 
 ## 页面（第 2 批）
 

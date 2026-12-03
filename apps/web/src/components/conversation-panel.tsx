@@ -2,7 +2,7 @@ import type { TranscriptEntry } from "@api/types"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
-import { ArrowDown, CornerDownLeft, Pin, TriangleAlert } from "lucide-react"
+import { ArrowDown, CornerDownLeft, Pin, RotateCcw, TriangleAlert } from "lucide-react"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { HeardLine } from "@/components/heard-line"
 import { RubyLine } from "@/components/reading-line"
@@ -164,6 +164,40 @@ function GhostBubble({ side, text }: { side: "other" | "me"; text: string }) {
   )
 }
 
+const CONFIRM_MS = 3000
+
+/** Starting over cannot be undone, so the first click only arms the button for a moment. */
+function RestartButton({ disabled, onConfirm }: { disabled: boolean; onConfirm: () => void }) {
+  const [armed, setArmed] = useState(false)
+  useEffect(() => {
+    if (!armed) return
+    const timer = setTimeout(() => setArmed(false), CONFIRM_MS)
+    return () => clearTimeout(timer)
+  }, [armed])
+  useEffect(() => {
+    if (disabled) setArmed(false)
+  }, [disabled])
+  if (armed) {
+    return (
+      <Button
+        variant="destructive"
+        size="sm"
+        onClick={() => {
+          setArmed(false)
+          onConfirm()
+        }}
+      >
+        确认重新开始
+      </Button>
+    )
+  }
+  return (
+    <Button variant="ghost" size="icon-sm" aria-label="重新开始对话" title="重新开始对话：清空已有的对话，下一句按新电话的第一句处理" disabled={disabled} onClick={() => setArmed(true)}>
+      <RotateCcw aria-hidden />
+    </Button>
+  )
+}
+
 interface Props {
   snapshot: ConversationSnapshot
   conversation: Conversation
@@ -171,6 +205,8 @@ interface Props {
   manualInput: boolean
   /** The user's own microphone: switched on, its state and level. */
   mic: MicView
+  /** A call is being recorded: the conversation cannot be started over meanwhile. */
+  recording: boolean
   /** On a narrow screen the suggested reply sits between the transcript and the input; on a wide one it has its own column. */
   dockedReply?: ReactNode
   /** Shown while the conversation is not pinned; the pinned view has its own bar with the unpin button. */
@@ -180,7 +216,7 @@ interface Props {
 
 const AT_BOTTOM_PX = 24
 
-export function ConversationPanel({ snapshot, conversation, manualInput, mic, dockedReply, onPin, className }: Props) {
+export function ConversationPanel({ snapshot, conversation, manualInput, mic, recording, dockedReply, onPin, className }: Props) {
   const listRef = useRef<HTMLUListElement>(null)
   const stickToBottom = useRef(true)
   const [awayFromLatest, setAwayFromLatest] = useState(false)
@@ -248,6 +284,7 @@ export function ConversationPanel({ snapshot, conversation, manualInput, mic, do
             <Metrics entry={latestTimed} prefix="最近 " />
           </span>
         )}
+        <RestartButton disabled={recording || (snapshot.entries.length === 0 && !snapshot.partial && !snapshot.partialMe)} onConfirm={() => conversation.reset()} />
         {onPin && (
           <Button variant="ghost" size="icon-sm" aria-label="固定对话" title="固定对话：整个屏幕只留对话" onClick={onPin}>
             <Pin aria-hidden />

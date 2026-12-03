@@ -815,3 +815,62 @@ describe("Conversation with the microphone recognised one utterance at a time", 
     expect(conversation.getSnapshot().entries).toEqual([])
   })
 })
+
+describe("Conversation starting over", () => {
+  it("empties the lines and the reply state, and counts the fresh start", async () => {
+    const { conversation, final } = setup(async () => outcome("はい。", "好。"))
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    await settle()
+    conversation.submitIntent("两位")
+    const before = conversation.getSnapshot().epoch
+    conversation.reset()
+    const snapshot = conversation.getSnapshot()
+    expect(snapshot.entries).toEqual([])
+    expect(snapshot.pending).toEqual({})
+    expect(snapshot.pendingMode).toEqual({})
+    expect(snapshot.partial).toBe("")
+    expect(currentReplyEntry(snapshot)).toBeUndefined()
+    expect(snapshot.epoch).toBe(before + 1)
+  })
+
+  it("drops an answer still on its way, so it neither shows nor is sent to the recording", async () => {
+    let answer!: (value: ReplyOutcome) => void
+    const { conversation, final, sent } = setup(() => new Promise<ReplyOutcome>((resolve) => (answer = resolve)))
+    conversation.handleServer(final("s1", "何名様でしょうか"))
+    conversation.reset()
+    answer(outcome("はい。", "好。"))
+    await settle()
+    expect(conversation.getSnapshot().entries).toEqual([])
+    expect(conversation.getSnapshot().pending).toEqual({})
+    expect(sent).toEqual([])
+  })
+
+  it("does not let an old answer land on a new line that reuses its id", async () => {
+    const answers: Array<(value: ReplyOutcome) => void> = []
+    const { conversation, sent } = setup(() => new Promise<ReplyOutcome>((resolve) => answers.push(resolve)))
+    await conversation.addManual("一つ目")
+    conversation.reset()
+    await conversation.addManual("二つ目")
+    await settle()
+    answers[0](outcome("古い。", "旧"))
+    await settle()
+    const [entry] = conversation.getSnapshot().entries
+    expect(entry.text).toBe("二つ目")
+    expect(entry.reply).toBeUndefined()
+    expect(conversation.getSnapshot().pending).toHaveProperty(entry.id)
+    expect(sent.some((patch) => (patch as { reply?: unknown }).reply)).toBe(false)
+  })
+
+  it("treats the next line as the first of a new call: the opening goes along again", async () => {
+    const inputs: ReplyInput[] = []
+    const { conversation, final } = setup(async (input) => (inputs.push(input), outcome("はい。", "好。")), { opening: "お世話になっております。" })
+    conversation.handleServer(final("s1", "もしもし"))
+    await settle()
+    conversation.submitIntent("好的")
+    await settle()
+    conversation.reset()
+    conversation.handleServer(final("s2", "もしもし"))
+    await settle()
+    expect(inputs.at(-1)).toMatchObject({ opening: "お世話になっております。", turns: [] })
+  })
+})

@@ -286,6 +286,7 @@ export function App() {
               snapshot={snapshot}
               conversation={conversation}
               manualInput={!recognize}
+              recording={recording}
               mic={{ enabled: micActive, state: capture.micState, level: capture.micLevel }}
               dockedReply={desktop ? undefined : reply}
               className={desktop ? undefined : "flex-1"}
@@ -293,7 +294,7 @@ export function App() {
             />
           }
           reply={reply}
-          opening={<OpeningCard opening={opening} collapsed={openingCollapsed} onCollapsedChange={setOpeningCollapsed} recording={recording} />}
+          opening={<OpeningCard opening={opening} collapsed={openingCollapsed} onCollapsedChange={setOpeningCollapsed} recording={recording} conversationEpoch={snapshot.epoch} />}
           phrases={<PhrasesCard phrases={prep?.phrases ?? []} className={desktop ? "rounded-xl bg-card shadow-sm" : undefined} />}
           topic={topicBlock}
           words={<WordsCard prep={prep} recording={recording} onClear={() => host.topicTidy.clearPrep()} />}
