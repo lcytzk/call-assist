@@ -3,7 +3,7 @@
  * suggested reply stands in for what the user said (or `userSays` when the user spoke their own line).
  * Prints the transcript so the suggestions can be judged against what each step should do.
  *
- *   pnpm --filter api dialogue-sim -- [--only 1,3] [--model name] [--env path] [--difficulty n5|n4] [--thinking off|low|high|max] [--runs N] [--quiet]
+ *   pnpm --filter api dialogue-sim -- [--only 1,3] [--model name] [--env path] [--difficulty n5|n4] [--thinking off|low|high|max] [--runs N] [--quiet] [--live [--scenario 1|2]]
  */
 import { join, resolve } from "node:path"
 import { finalizeAnswer } from "../src/reply/answer.ts"
@@ -11,6 +11,7 @@ import { callDeepSeek, DEEPSEEK_THINKING_LEVELS, parseThinking } from "../src/re
 import { buildReplyRequest, type Difficulty, type ReplyTurn } from "../src/reply/prompt.ts"
 import { EnvFileSecrets } from "../src/secrets.ts"
 import { initAnalyzer } from "../src/kana/index.ts"
+import { LIVE_SCENARIOS, makeAsk, runLive } from "./dialogue-live.ts"
 
 interface Step {
   other: string
@@ -119,6 +120,27 @@ async function main() {
   const quiet = args.includes("--quiet")
   const say = (line: string) => quiet || console.log(line)
   initAnalyzer()
+
+  if (args.includes("--live")) {
+    const deps = { apiKey, model, url: secrets.get("DEEPSEEK_URL") }
+    const ask = makeAsk(deps)
+    const picked = args.includes("--scenario") ? [LIVE_SCENARIOS[Number(flag("scenario")) - 1]] : LIVE_SCENARIOS
+    const all: number[] = []
+    const verdicts: string[] = []
+    for (const scenario of picked) {
+      for (let run = 1; run <= runs; run++) {
+        try {
+          const result = await runLive({ scenario, run, ask, replyDeps: deps, replyThinking: thinking ?? "high", difficulty, say })
+          all.push(...result.replyLatencies)
+          verdicts.push(`${scenario.name} #${run}: ${result.verdict}`)
+        } catch (error) {
+          verdicts.push(`${scenario.name} #${run}: 失败 ${error instanceof Error ? error.message : error}`)
+        }
+      }
+    }
+    console.log(`\n${verdicts.join("\n")}\n回复平均 ${(all.reduce((sum, ms) => sum + ms, 0) / Math.max(1, all.length) / 1000).toFixed(2)} s（${all.length} 次）`)
+    return
+  }
 
   const latencies: number[] = []
   let passed = 0
