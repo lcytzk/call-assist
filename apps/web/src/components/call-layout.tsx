@@ -57,26 +57,24 @@ export function CallLayout({ desktop, pinned, header, pinnedBar, alerts, convers
       >
         {!desktop && !pinned && (
           <div className="max-h-[32svh] shrink-0 overflow-y-auto">
-            <div className="flex flex-col gap-2">
+            <ContextCard>
+              {topic}
               {opening}
-              <ContextCard>
-                {topic}
-                {phrases}
-                {words}
-              </ContextCard>
-            </div>
+              {phrases}
+              {words}
+            </ContextCard>
           </div>
         )}
         {conversation}
         {desktop && (
           <aside className="flex min-h-0 flex-col gap-2">
-            <div className="flex max-h-[36dvh] min-h-0 shrink-0 flex-col">{opening}</div>
             <div className="flex min-h-0 shrink-0 flex-col">{reply}</div>
             {stackedContext ? (
               <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
                 <div className="flex shrink-0 flex-col">{phrases}</div>
                 <ContextCard>
                   {topic}
+                  {opening}
                   {words}
                 </ContextCard>
               </div>
@@ -89,6 +87,7 @@ export function CallLayout({ desktop, pinned, header, pinnedBar, alerts, convers
           <div className="min-h-0 overflow-y-auto">
             <ContextCard>
               {topic}
+              {opening}
               {words}
             </ContextCard>
           </div>
