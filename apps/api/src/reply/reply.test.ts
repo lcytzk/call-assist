@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { initAnalyzer } from "../kana/index.ts"
 import { finalizeAnswer, finalizeTranslation, ReplyError } from "./answer.ts"
 import { callDeepSeek } from "./deepseek.ts"
-import { buildReplyRequest, buildSystemPrompt, buildUserPrompt, HISTORY_TURNS, MAX_HISTORY_CHARS, REPLY_SCHEMA, type ReplyInput, TRANSLATE_SCHEMA, trimHistory } from "./prompt.ts"
+import { buildReplyRequest, buildSystemPrompt, buildUserPrompt, historyLines, MAX_HISTORY_CHARS, REPLY_SCHEMA, type ReplyInput, TRANSLATE_SCHEMA } from "./prompt.ts"
 import { replyRoutes } from "./service.ts"
 
 beforeAll(() => initAnalyzer())
@@ -29,7 +29,7 @@ describe("prompt builder", () => {
 
   it("renders the lines the other side said in a row as one utterance, the target last", () => {
     const prompt = buildUserPrompt({ ...base, target: { kind: "other", text: "何名様でしょうか", earlier: ["いらっしゃいませ", "ご予約でしょうか"] } })
-    expect(prompt).toContain("【现在要处理】对方刚连续说了：「いらっしゃいませ」「ご予約でしょうか」「何名様でしょうか」")
+    expect(prompt).toContain("【对方现在说】连续说了：「いらっしゃいませ」「ご予約でしょうか」「何名様でしょうか」")
     expect(prompt).toContain("最后一句")
     expect(buildUserPrompt({ ...base, target: { kind: "other", text: "何名様でしょうか", earlier: [] } })).not.toContain("连续说了")
   })
@@ -40,7 +40,7 @@ describe("prompt builder", () => {
     for (const field of ["their_zh", "intent_zh", "reply_ja", "reply_zh", "note_zh", "heard_ja", "heard_zh"]) expect(system).toContain(field)
     expect(Object.keys(REPLY_SCHEMA.properties)).toEqual(["their_zh", "intent_zh", "reply_ja", "reply_zh", "note_zh", "heard_ja", "heard_zh"])
     expect(REPLY_SCHEMA.required).not.toContain("heard_ja")
-    expect(REPLY_SCHEMA.properties.reply_ja.maxLength).toBe(40)
+    expect(REPLY_SCHEMA.properties.reply_ja.maxLength).toBe(80)
   })
 
   it("asks for a faithful translation of what the other side said, not a summary", () => {
@@ -96,21 +96,46 @@ describe("prompt builder", () => {
     expect(system).toContain("结尾的问号表示这是要问对方的问题")
     for (const terse of ["晚10分", "包间?", "2人 7点", "多少钱", "不要了"]) expect(system).toContain(`「${terse}」`.slice(1, -1))
     const prompt = buildUserPrompt({ ...base, turns: [{ speaker: "other", text: "何時にお越しですか", replyJa: "しちじ です。" }], target: { kind: "intent", text: "晚10分" } })
-    expect(prompt).toContain("用户想说（中文，可能很简略）：「晚10分」")
+    expect(prompt).toContain("【用户现在想说】（中文，可能很简略）：「晚10分」")
     expect(prompt).toContain("对方：何時にお越しですか")
-    expect(prompt).toContain("建议的回复：しちじ です。")
+    expect(prompt).toContain("我（建议，未确认）：しちじ です。")
     expect(prompt).toContain("intent_zh")
   })
 
-  it("shows an earlier corrected line as the corrected Japanese with the recognised original, and counts it in the history size", () => {
+  it("shows an earlier corrected line as the corrected Japanese only, without the recognised original", () => {
     const turns = [{ speaker: "other" as const, text: "明日の1時から", heard: "明日の7時から" }, { speaker: "other" as const, text: "何名様ですか" }]
     const prompt = buildUserPrompt({ ...base, turns, target: { kind: "intent", text: "2人" } })
-    expect(prompt).toContain("对方：明日の7時から（识别原文：明日の1時から）")
+    expect(prompt).toContain("对方：明日の7時から")
+    expect(prompt).not.toContain("明日の1時から")
+    expect(prompt).not.toContain("识别原文")
     expect(prompt).toContain("对方：何名様ですか")
-    expect(prompt).not.toContain("何名様ですか（识别原文")
-    const heavy = Array.from({ length: 12 }, () => ({ speaker: "other" as const, text: "あ".repeat(100), heard: "い".repeat(299), replyJa: "う".repeat(120) }))
-    const light = heavy.map(({ heard: _heard, ...turn }) => turn)
-    expect(trimHistory(heavy).length).toBeLessThan(trimHistory(light).length)
+  })
+
+  it("gives the whole call in order as Japanese only: spoken lines as 我, typed intents as the reply made from them, suggestions only where the user said nothing", () => {
+    const turns: ReplyInput["turns"] = [
+      { speaker: "other", text: "お電話ありがとうございます", replyJa: "よやくしたいです。" },
+      { speaker: "me", spoken: true, text: "あした、よやくしたいです。" },
+      { speaker: "other", text: "何名様でしょうか", replyJa: "ふたりです。" },
+      { speaker: "me", text: "2人", replyJa: "ふたりです。" },
+      { speaker: "other", text: "お名前をお願いします", replyJa: "りです。" },
+      { speaker: "other", text: "お電話番号も", replyJa: "すこしまってください。" },
+    ]
+    const prompt = buildUserPrompt({ ...base, turns, target: { kind: "other", text: "ありがとうございます", zh: "谢谢" } })
+    const call = prompt.slice(prompt.indexOf("【到目前为止的对话】"), prompt.indexOf("【对方现在说】"))
+    expect(call.trim().split("\n")).toEqual([
+      "【到目前为止的对话】",
+      "对方：お電話ありがとうございます",
+      "我：あした、よやくしたいです。",
+      "对方：何名様でしょうか",
+      "我：ふたりです。",
+      "对方：お名前をお願いします",
+      "我（建议，未确认）：りです。",
+      "对方：お電話番号も",
+      "我（建议，未确认）：すこしまってください。",
+    ])
+    expect(prompt).toContain("【对方现在说】（语音识别结果，可能有识别错误）：「ありがとうございます」")
+    expect(prompt).not.toContain("谢谢")
+    expect(prompt).not.toContain("中文翻译已经显示")
   })
 
   it("takes the topic as written now, extra requirements in it included, and has no separate notes", () => {
@@ -120,41 +145,21 @@ describe("prompt builder", () => {
     expect(buildSystemPrompt()).toContain("以最新的为准")
   })
 
-  it("keeps only the last turns and drops old ones when they are long", () => {
-    const turns = Array.from({ length: 10 }, (_, index) => ({ speaker: "other" as const, text: `第${index}句` }))
-    expect(trimHistory(turns).map((turn) => turn.text)).toEqual(turns.slice(-HISTORY_TURNS).map((turn) => turn.text))
-    const long = Array.from({ length: 20 }, () => ({ speaker: "other" as const, text: "あ".repeat(299), replyJa: "い".repeat(100) }))
-    expect(trimHistory(long).length).toBeLessThan(20)
-    expect(trimHistory(long).length).toBeGreaterThan(0)
-  })
-
-  it("gives the model up to 20 turns within a 4000 character budget", () => {
-    expect(HISTORY_TURNS).toBe(20)
-    expect(MAX_HISTORY_CHARS).toBe(4000)
-    const short = Array.from({ length: 30 }, (_, index) => ({ speaker: "other" as const, text: `第${index}句` }))
-    expect(trimHistory(short)).toHaveLength(20)
-    const sized = Array.from({ length: 20 }, () => ({ speaker: "other" as const, text: "あ".repeat(200) }))
-    expect(trimHistory(sized)).toHaveLength(20)
-    const over = Array.from({ length: 20 }, () => ({ speaker: "other" as const, text: "あ".repeat(250) }))
-    expect(trimHistory(over)).toHaveLength(16)
-  })
-
-  it("drives the call through the topic agenda: opening, progress check, answer first, wrap up", () => {
-    const system = buildSystemPrompt()
-    for (const part of ["主动打电话来办事", "开场白或寒暄", "直接问出第一个问题", "已经办了、问了、得到了答案", "直接问出下一项还没问的问题", "只回应不提问是错的", "每一项只问一次", "先照主题里的信息直接回答，再带出下一项", "一次只提一项", "简短复述确认关键信息", "note_zh 给一句简短的进度提示"]) expect(system).toContain(part)
-  })
-
-  it("keeps every few-shot example parseable with the required reply fields", () => {
-    const system = buildSystemPrompt()
-    const examples = [...system.matchAll(/→ (\{.*\})$/gm)].map((match) => JSON.parse(match[1]))
-    expect(examples.length).toBeGreaterThanOrEqual(12)
-    for (const example of examples) for (const field of REPLY_SCHEMA.required) expect(example).toHaveProperty(field)
-    expect(examples.map((example) => example.reply_ja)).toEqual(expect.arrayContaining(["あした、しちじにふたりでよやくしたいです。", "ありがとうございます。こしつはありますか。"]))
+  it("keeps the whole call and drops only the oldest lines beyond the character cap", () => {
+    expect(MAX_HISTORY_CHARS).toBe(12000)
+    const many = Array.from({ length: 80 }, (_, index) => ({ speaker: "other" as const, text: `第${index}句` }))
+    expect(historyLines(many)).toHaveLength(80)
+    const long = Array.from({ length: 100 }, (_, index) => ({ speaker: "other" as const, text: `${index}`.padEnd(200, "あ") }))
+    const kept = historyLines(long)
+    expect(kept.length).toBeLessThan(100)
+    expect(kept.reduce((sum, line) => sum + line.length, 0)).toBeLessThanOrEqual(MAX_HISTORY_CHARS)
+    expect(kept.at(-1)).toContain("99")
+    expect(kept[0]).not.toContain("对方：0")
   })
 
   it("tells the model to leave their_zh empty when the Chinese is not wanted from it", () => {
     const prompt = buildUserPrompt({ ...base, target: { kind: "other", text: "何名様でしょうか", skipZh: true } })
-    expect(prompt).toContain("不需要翻译")
+    expect(prompt).not.toContain("不需要翻译")
     expect(prompt).toContain("their_zh 和 intent_zh 都留空字符串")
   })
 
@@ -230,7 +235,7 @@ describe("answer handling", () => {
   })
 
   it("marks a reply that is too long for a beginner", () => {
-    const { reply } = finalizeAnswer({ ...good, reply_ja: "あした の ばん の しちじ に ふたり で よやく を おねがい したい の ですが ひとつ だけ かくにん しても いい でしょうか。 それから なまえ も おしえて ください。" })
+    const { reply } = finalizeAnswer({ ...good, reply_ja: "あした の ばん の しちじ に ふたり で よやく を おねがい したい の ですが ひとつ だけ かくにん しても いい でしょうか。 それから なまえ も おしえて ください。 でんわ ばんごう は ありません が めーる なら おしえる こと が できます。" })
     expect(reply.long).toBe(true)
   })
 

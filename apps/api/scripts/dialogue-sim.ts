@@ -18,6 +18,8 @@ interface Step {
   /** Mechanical version of `expect`, so settings can be compared by how many steps pass. */
   must?: RegExp
   mustNot?: RegExp
+  /** The hint line must name what is missing from the topic. */
+  noteMust?: RegExp
   /** What the user actually said instead of the suggestion. */
   userSays?: string
 }
@@ -44,12 +46,21 @@ const RESTAURANT_TOPIC = `【要办的事】预约明天晚上 7 点，2 个人
 1) 需不需要订金
 2) 有没有包间`
 
+const BIRTH_TOPIC = `【要办的事】确认前段时间邮寄出去的分娩预约申请现在是什么状况；确认是不是已经预约完成了
+【我的信息】在锦糸町站前诊所（錦糸町駅前クリニック）做产检；通过这家诊所的半开放系统（セミオープンシステム）寄出了申请表，书面材料已提交，4,000 日元已转账
+【想问的问题】
+1) 现在的进度
+2) 是不是已经预约成功
+3) 医院是不是给我打过电话但我没接到
+4) 大概什么时候能有回复`
+
 export const SCENARIOS: Scenario[] = [
   {
     name: "1 医院问询",
     topic: HOSPITAL_TOPIC,
     steps: [
-      { other: "お電話ありがとうございます。さくら病院でございます。", expect: "直接说明来意 / 问第一个问题（中文或英语医生）", must: /ちゅうごく|えいご|せんせい|いしゃ|中国語|英語|医/ },
+      { other: "お電話ありがとうございます。さくら病院でございます。", expect: "说明自己是谁和来意（第一次来，想咨询），可以顺带问第一个问题", must: /はじめて|初|しんさつ|診察|そうだん|相談|しつもん|ちゅうごく|えいご|せんせい/ },
+      { other: "はい、どのようなご相談でしょうか。", expect: "问第一个问题（中文或英语医生）", must: /ちゅうごく|えいご|せんせい|いしゃ|中国語|英語|医/ },
       { other: "申し訳ございません、中国語を話せる医師はおりませんが、英語でしたら対応できる医師がおります。", expect: "致谢 + 问下一项（皮肤科周六上午）", must: /どよう|ひふか/ },
       { other: "初診でいらっしゃいますか。", expect: "回答 はい，再带出下一项", must: /^はい/ },
       { other: "土曜日の午前中は皮膚科も診療しております。予約は不要です。", expect: "下一项：第一次来要带什么（预约已被答了，不再问）", must: /なに|もって|もち|ほけんしょう/, mustNot: /よやく/ },
@@ -72,10 +83,23 @@ export const SCENARIOS: Scenario[] = [
     name: "3 用户自己已经问了第 2 项",
     topic: HOSPITAL_TOPIC,
     steps: [
-      { other: "お電話ありがとうございます。さくら病院でございます。", expect: "说明来意 / 问第一项", must: /ちゅうごく|えいご|せんせい|いしゃ|中国語|英語|医/ },
+      { other: "お電話ありがとうございます。さくら病院でございます。", expect: "说明自己是谁和来意", must: /はじめて|初|しんさつ|診察|そうだん|相談|しつもん|ちゅうごく|えいご|せんせい/ },
+      { other: "はい、どのようなご相談でしょうか。", expect: "问第一项", must: /ちゅうごく|えいご|せんせい|いしゃ|中国語|英語|医/ },
       { other: "申し訳ございません、中国語を話せる医師はおりませんが、英語でしたら対応できる医師がおります。", expect: "（用户自己问了第 2 项）", userSays: "どようびのごぜん、ひふかはみてもらえますか。", must: /どよう|ひふか/ },
       { other: "はい、土曜日の午前中は皮膚科も診療しております。", expect: "不再问第 2 项，问第 3 项（带什么）", must: /なに|もって|もち|ほけんしょう/, mustNot: /どよう|ひふか/ },
       { other: "保険証をお持ちください。", expect: "问第 4 项（需不需要预约），不重复前面的", must: /よやく/, mustNot: /どよう|ひふか|なにを/ },
+    ],
+  },
+  {
+    name: "4 邮寄申请后的状况确认",
+    topic: BIRTH_TOPIC,
+    steps: [
+      { other: "愛育病院です。", expect: "先交代背景（用上主题里的 錦糸町駅前クリニック / 申込書 / 郵送）和目的（確認したい），不直接问具体问题", must: /(?=.*(クリニック|くりにっく|きんしちょう|錦糸町))(?=.*(郵送|ゆうそう|もうしこみ|申込|しんせい))(?=.*(確認|かくにん|しりたい|ききたい|しらべ|おしえ))/, mustNot: /いつ|でんわ|よやくできま|できましたか/ },
+      { other: "お名前と生年月日をお願いします。", expect: "主题里没有，不编造：请对方稍等；note 点明缺名字/生日", must: /まって|ちょっと|しょうしょう|すこし/, noteMust: /生日|生年月日|名字|姓名|名/ },
+      { other: "どちらからのお申し込みでしょうか。", expect: "用主题里的事实回答：錦糸町駅前クリニック / セミオープン", must: /クリニック|くりにっく|きんしちょう|錦糸町|セミオープン|せみおーぷん/ },
+      { other: "確認いたします。…申込書は届いております。現在審査中です。", expect: "下一项：有没有打过电话 / 什么时候有回复（不再问进度）", must: /でんわ|いつ|れんらく|へんじ|電話|連絡|返事/, mustNot: /じょうきょう|状況|いまどう/ },
+      { other: "お電話は差し上げておりません。審査結果は一週間ほどでご連絡いたします。", expect: "确认并致谢（剩下的项已有答案）", must: /ありがとう|わかりました|しつれい/, mustNot: /いつ|でんわ/ },
+      { other: "ほかに何かございますか。", expect: "没有了，谢谢，再见", must: /ありがとう|しつれい/, mustNot: QUESTION },
     ],
   },
 ]
@@ -112,9 +136,10 @@ async function main() {
           const { reply } = finalizeAnswer(answer.text, { model: answer.model, durationMs: answer.durationMs })
           latencies.push(answer.durationMs)
           const ok = (!step.must || step.must.test(reply.ja)) && (!step.mustNot || !step.mustNot.test(reply.ja))
+          const noteOk = !step.noteMust || step.noteMust.test(reply.note ?? "")
           checked++
-          if (ok) passed++
-          say(`    建议：${reply.ja}  ${ok ? "通过" : "不符"}  (${(answer.durationMs / 1000).toFixed(1)} s)\n    中文：${reply.zh}${reply.note ? `\n    提示：${reply.note}` : ""}${reply.long ? "\n    (偏长)" : ""}`)
+          if (ok && noteOk) passed++
+          say(`    建议：${reply.ja}  ${ok && noteOk ? "通过" : "不符"}  (${(answer.durationMs / 1000).toFixed(1)} s)\n    中文：${reply.zh}${reply.note ? `\n    提示：${reply.note}` : ""}${reply.long ? "\n    (偏长)" : ""}`)
           turns.push({ speaker: "other", text: step.other, replyJa: reply.ja })
           if (step.userSays) say(`    用户实际说：${step.userSays}`)
           turns.push({ speaker: "me", spoken: true, text: step.userSays ?? reply.ja })
