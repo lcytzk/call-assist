@@ -24,6 +24,15 @@ export function replyHealth(replyProvider: ReplyProvider, configured: Configured
   if (replyProvider === "deepseek" && !configured[DEEPSEEK_KEY]) return { kind: "missing", names: [DEEPSEEK_KEY] }
   const failed = replyProvider === "deepseek" ? failedCheck(checks, DEEPSEEK_KEY, "DeepSeek") : undefined
   if (failed) return failed
-  const message = snapshot.blocked?.message ?? snapshot.entries.findLast((entry) => entry.replyError)?.replyError
+  const message = snapshot.blocked?.message ?? latestReplyError(snapshot)
   return message ? { kind: "error", message } : { kind: "ok" }
+}
+
+/** A failure only counts until a later line got its reply: one transient error must not stick. */
+function latestReplyError(snapshot: ConversationSnapshot): string | undefined {
+  for (const entry of snapshot.entries.toReversed()) {
+    if (entry.replyError) return entry.replyError
+    if (entry.reply) return undefined
+  }
+  return undefined
 }

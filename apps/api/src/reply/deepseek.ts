@@ -13,7 +13,10 @@ export const DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
 const MAX_TOKENS = 500
 const THINKING_MAX_TOKENS = 4000
 export const TIDY_MAX_TOKENS = 3000
-const TIMEOUT_MS = 20_000
+/** A reply is wanted within a call; the page offers 重新生成 rather than waiting longer. */
+export const REPLY_TIMEOUT_MS = 20_000
+/** One call writes the tidy points, prep words and opening, a much longer output. */
+export const TIDY_TIMEOUT_MS = 90_000
 
 /** `off` disables thinking; the others enable it with that `reasoning_effort`. */
 export type DeepSeekThinking = "off" | "low" | "high" | "max"
@@ -39,6 +42,9 @@ export interface DeepSeekSettings {
   fetchImpl?: typeof fetch
   timeoutMs?: number
   maxTokens?: number
+  /** Names the call in the one-line log. */
+  kind?: "reply" | "tidy" | "translate"
+  log?: (line: string) => void
 }
 
 const ERROR_HINTS: Record<number, string> = {
@@ -56,9 +62,32 @@ const ERROR_CODES: Record<number, string> = { 401: "unauthorized", 402: "insuffi
 export async function callDeepSeek(request: ReplyRequest | TidyRequest, settings: DeepSeekSettings): Promise<{ text: string; model: string; durationMs: number }> {
   const model = settings.model || DEFAULT_DEEPSEEK_MODEL
   const thinking = settings.thinking ?? DEFAULT_DEEPSEEK_THINKING
+  const started = Date.now()
+  try {
+    const answer = await exchange(request, settings, model, thinking)
+    logCall(settings, { model, thinking, request, started, outcome: "ok" })
+    return answer
+  } catch (error) {
+    logCall(settings, { model, thinking, request, started, outcome: error instanceof ReplyError ? error.code : "failed" })
+    throw error
+  }
+}
+
+function logCall(settings: DeepSeekSettings, call: { model: string; thinking: DeepSeekThinking; request: ReplyRequest | TidyRequest; started: number; outcome: string }): void {
+  const chars = call.request.system.length + call.request.prompt.length
+  settings.log?.(`[deepseek] ${settings.kind ?? "call"} model=${call.model} thinking=${call.thinking} prompt=${chars} chars ${Date.now() - call.started} ms ${call.outcome}`)
+}
+
+function isTimeout(error: unknown): boolean {
+  return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
+}
+
+async function exchange(request: ReplyRequest | TidyRequest, settings: DeepSeekSettings, model: string, thinking: DeepSeekThinking): Promise<{ text: string; model: string; durationMs: number }> {
   const fetchImpl = settings.fetchImpl ?? fetch
   const started = Date.now()
+  const timeoutMs = settings.timeoutMs ?? REPLY_TIMEOUT_MS
   let response: Response
+  let body: string
   try {
     response = await fetchImpl(settings.url ?? DEEPSEEK_URL, {
       method: "POST",
@@ -75,14 +104,15 @@ export async function callDeepSeek(request: ReplyRequest | TidyRequest, settings
         temperature: 0.3,
         stream: false,
       }),
-      signal: AbortSignal.timeout(settings.timeoutMs ?? TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     })
+    // Headers arrive at once and the body only when the answer is done, so the timeout usually fires here.
+    body = await response.text()
   } catch (error) {
-    const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
-    throw new ReplyError(timedOut ? "timeout" : "failed", timedOut ? "DeepSeek 超时没有回答" : `连不上 DeepSeek：${error instanceof Error ? error.message : String(error)}`)
+    if (isTimeout(error)) throw new ReplyError("timeout", `DeepSeek 超时没有回答（${Math.round(timeoutMs / 1000)} 秒）`)
+    throw new ReplyError("failed", `连不上 DeepSeek：${error instanceof Error ? error.message : String(error)}`)
   }
 
-  const body = await response.text()
   if (!response.ok) {
     let detail = body.trimStart().startsWith("<") ? "服务器返回的是网页，不是错误说明" : body.slice(0, 300)
     try {

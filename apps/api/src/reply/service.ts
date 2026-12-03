@@ -1,18 +1,19 @@
 import { Hono } from "hono"
 import type { SecretReader } from "../secrets.ts"
 import { finalizeByMode, ReplyError, type ReplyResult } from "./answer.ts"
-import { callDeepSeek, DEFAULT_DEEPSEEK_MODEL, DEFAULT_REPLY_THINKING, parseThinking, TIDY_MAX_TOKENS } from "./deepseek.ts"
+import { callDeepSeek, DEFAULT_DEEPSEEK_MODEL, DEFAULT_REPLY_THINKING, parseThinking, TIDY_MAX_TOKENS, TIDY_TIMEOUT_MS } from "./deepseek.ts"
 import { buildReplyRequest, type ReplyInput, type ReplyMode } from "./prompt.ts"
 import { buildTidyRequest, checkDifficulty, checkTidyInput, finalizeTidy } from "./tidy.ts"
 
 export interface ReplyServiceOptions {
   secrets: SecretReader
   fetchImpl?: typeof fetch
+  log?: (line: string) => void
 }
 
 function failure(error: unknown): { ok: false; error: { code: string; message: string } } {
   if (error instanceof ReplyError) return { ok: false, error: { code: error.code, message: error.message } }
-  return { ok: false, error: { code: "failed", message: error instanceof Error ? error.message : String(error) } }
+  return { ok: false, error: { code: "failed", message: `出错了：${error instanceof Error ? error.message : String(error)}` } }
 }
 
 function modeOf(value: unknown): ReplyMode {
@@ -29,7 +30,7 @@ function validInput(value: unknown): value is ReplyInput {
  * for the OS's Claude the page makes the call and sends the answer to /finalize, which does the
  * same checking and reading.
  */
-export function replyRoutes({ secrets, fetchImpl }: ReplyServiceOptions): Hono {
+export function replyRoutes({ secrets, fetchImpl, log }: ReplyServiceOptions): Hono {
   const routes = new Hono()
 
   routes.get("/status", (c) => c.json({ deepseek: { configured: Boolean(secrets.get("DEEPSEEK_API_KEY")), model: secrets.get("DEEPSEEK_MODEL") || DEFAULT_DEEPSEEK_MODEL } }))
@@ -43,7 +44,7 @@ export function replyRoutes({ secrets, fetchImpl }: ReplyServiceOptions): Hono {
     const mode = modeOf(body?.mode)
     const thinking = mode === "reply" ? (parseThinking(body?.thinking) ?? parseThinking(secrets.get("DEEPSEEK_THINKING")) ?? DEFAULT_REPLY_THINKING) : undefined
     try {
-      const answer = await callDeepSeek(buildReplyRequest(body!.input as ReplyInput, mode), { apiKey, model, thinking, url: secrets.get("DEEPSEEK_URL"), fetchImpl })
+      const answer = await callDeepSeek(buildReplyRequest(body!.input as ReplyInput, mode), { apiKey, model, thinking, url: secrets.get("DEEPSEEK_URL"), fetchImpl, log, kind: mode === "translate" ? "translate" : "reply" })
       const result: ReplyResult = finalizeByMode(answer.text, { model: answer.model, durationMs: answer.durationMs }, mode)
       return c.json({ ok: true, result })
     } catch (error) {
@@ -73,7 +74,7 @@ export function replyRoutes({ secrets, fetchImpl }: ReplyServiceOptions): Hono {
       const apiKey = secrets.get("DEEPSEEK_API_KEY")
       if (!apiKey) return c.json({ ok: false, error: { code: "not_configured", message: "DeepSeek 未配置：在 .env.local 里填 DEEPSEEK_API_KEY" } }, 503)
       const model = typeof body?.model === "string" && body.model.trim() ? body.model.trim() : secrets.get("DEEPSEEK_MODEL")
-      const answer = await callDeepSeek(buildTidyRequest(topic, checkDifficulty(body?.difficulty)), { apiKey, model, url: secrets.get("DEEPSEEK_URL"), fetchImpl, maxTokens: TIDY_MAX_TOKENS })
+      const answer = await callDeepSeek(buildTidyRequest(topic, checkDifficulty(body?.difficulty)), { apiKey, model, url: secrets.get("DEEPSEEK_URL"), fetchImpl, log, kind: "tidy", maxTokens: TIDY_MAX_TOKENS, timeoutMs: TIDY_TIMEOUT_MS })
       return c.json({ ok: true, ...finalizeTidy(answer.text), model: answer.model, durationMs: answer.durationMs })
     } catch (error) {
       return c.json(failure(error), error instanceof ReplyError && error.code === "bad_request" ? 400 : 502)

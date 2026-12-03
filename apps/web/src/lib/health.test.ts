@@ -45,4 +45,11 @@ describe("replyHealth", () => {
   it("reports a missing DeepSeek key", () => {
     expect(replyHealth("deepseek", { ...configured, DEEPSEEK_API_KEY: false }, snapshot, {})).toEqual({ kind: "missing", names: ["DEEPSEEK_API_KEY"] })
   })
+
+  it("shows a reply error until a later line is answered, then clears it", () => {
+    const entries = (list: unknown[]) => ({ entries: list, blocked: undefined }) as unknown as ConversationSnapshot
+    const failed = { replyError: "DeepSeek 超时没有回答（20 秒）" }
+    expect(replyHealth("deepseek", configured, entries([{}, failed, {}]), {})).toEqual({ kind: "error", message: failed.replyError })
+    expect(replyHealth("deepseek", configured, entries([failed, { reply: {} }]), {})).toEqual({ kind: "ok" })
+  })
 })

@@ -125,7 +125,7 @@ app.post("/api/kana", async (c) => {
   return c.json({ readings: texts.map((text) => readingOf(text.slice(0, 2000)) ?? null) })
 })
 
-app.route("/api/reply", replyRoutes({ secrets }))
+app.route("/api/reply", replyRoutes({ secrets, log: console.log }))
 app.route("/api/sessions", sessionRoutes(store))
 
 const webDist = process.env.WEB_DIST
