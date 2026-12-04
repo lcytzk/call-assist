@@ -15,6 +15,7 @@ import { SettingsPage } from "@/components/settings-page"
 import { useCapture } from "@/hooks/use-capture"
 import { useDesktop } from "@/hooks/use-desktop"
 import { useDevices } from "@/hooks/use-devices"
+import { useLocalAsr } from "@/hooks/use-local-asr"
 import { usePathname } from "@/hooks/use-pathname"
 import { useProviders } from "@/hooks/use-providers"
 import { useSessions } from "@/hooks/use-sessions"
@@ -74,6 +75,7 @@ export function App() {
   const [micMode, setMicMode] = useState<"realtime" | "utterance">(() => (loadPreferences().micMode === "utterance" ? "utterance" : "realtime"))
   const providers = useProviders()
   const recognizer = recognizerById(recognizerChoice ?? defaultRecognizer(providers.configured))
+  const localAsr = useLocalAsr(recognize && recognizer.local === true)
   const providerTranslates = recognize && suppliesChinese(recognizer, translate)
   const usedMicMode = effectiveMicMode(micMode, recognizer)
   const micActive = micEnabled && recognize
@@ -167,7 +169,7 @@ export function App() {
   }
   const keyChecks = useKeyChecks()
 
-  const recognitionPart = recognize ? { label: recognizer.shortName, health: recognitionHealth(recognizer, providers.configured, keyChecks) } : undefined
+  const recognitionPart = recognize ? { label: recognizer.shortName, health: recognitionHealth(recognizer, providers.configured, keyChecks, localAsr.status) } : undefined
   const modelPart =
     currentModelUse === "none"
       ? undefined
@@ -232,6 +234,8 @@ export function App() {
           statusError={providers.error}
           replyHealth={replyHealth(replyProvider, providers.configured, snapshot, keyChecks)}
           keyChecks={keyChecks}
+          localAsr={localAsr.status}
+          onLocalRetry={localAsr.retry}
           onKeySaved={() => void providers.refresh()}
           onBack={() => back("/")}
         />

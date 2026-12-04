@@ -1,3 +1,4 @@
+import type { LocalAsrStatus } from "@api/local-asr/types"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import { Switch } from "@workspace/ui/components/switch"
@@ -63,6 +64,8 @@ export interface SettingsPageProps {
   statusError: string | undefined
   replyHealth: Health
   keyChecks: KeyChecks
+  localAsr: LocalAsrStatus
+  onLocalRetry: () => void
   onKeySaved: () => void
   onBack: () => void
 }
@@ -132,11 +135,11 @@ export function SettingsPage(props: SettingsPageProps) {
   const micMode = effectiveMicMode(props.micMode, recognizer)
   const replyIsDeepseek = props.replyProvider === "deepseek"
   const use = modelUse(props)
-  const recognizerKeys = [...new Set(RECOGNIZERS.map((option) => option.keyName))]
+  const recognizerKeys = [...new Set(RECOGNIZERS.flatMap((option) => option.keyName || []))]
   const configuredKeys = [...recognizerKeys, ...(use !== "none" && replyIsDeepseek ? [DEEPSEEK_KEY] : [])].filter((keyName) => props.configured?.[keyName]).join(",")
 
   const audioInputs = useAudioInputs()
-  const recognizerOptions = RECOGNIZERS.map((option) => ({ ...option, status: cardStatus(option.keyName, option.modelId, props) }))
+  const recognizerOptions = RECOGNIZERS.map((option) => ({ ...option, status: option.local ? localCardStatus(option.id === props.recognizer ? props.localAsr : undefined) : cardStatus(option.keyName, option.modelId, props) }))
   const recognizerCheck = checkOfModel(props.keyChecks[recognizer.keyName], recognizer.modelId)
 
   useEffect(() => {
@@ -163,7 +166,11 @@ export function SettingsPage(props: SettingsPageProps) {
             {props.recognizerInfo.region && ` · ${props.recognizerInfo.region}`}
           </p>
         )}
-        <KeyRow keyName={recognizer.keyName} configured={props.configured?.[recognizer.keyName]} check={recognizerCheck} onSaved={props.onKeySaved} />
+        {recognizer.local ? (
+          <LocalAsrPanel status={props.localAsr} onRetry={props.onLocalRetry} />
+        ) : (
+          <KeyRow keyName={recognizer.keyName} configured={props.configured?.[recognizer.keyName]} check={recognizerCheck} onSaved={props.onKeySaved} />
+        )}
         {recognizer.translateOption && (
           <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
             <span>
@@ -173,13 +180,15 @@ export function SettingsPage(props: SettingsPageProps) {
             <Switch checked={props.translate} disabled={props.recording} onCheckedChange={props.onTranslateChange} />
           </label>
         )}
-        <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
-          <span>
-            对方：没说话时不上传
-            <span className="ml-1.5 text-xs text-muted-foreground">省识别费用，默认关</span>
-          </span>
-          <Switch checked={props.otherGate} disabled={props.recording} onCheckedChange={props.onOtherGateChange} />
-        </label>
+        {!recognizer.local && (
+          <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
+            <span>
+              对方：没说话时不上传
+              <span className="ml-1.5 text-xs text-muted-foreground">省识别费用，默认关</span>
+            </span>
+            <Switch checked={props.otherGate} disabled={props.recording} onCheckedChange={props.onOtherGateChange} />
+          </label>
+        )}
       </section>
 
       <section className="flex flex-col gap-2 rounded-xl border bg-card p-3">
@@ -272,12 +281,12 @@ export function SettingsPage(props: SettingsPageProps) {
             <span>
               识别方式
               <span className="ml-1.5 text-xs text-muted-foreground">
-                {utteranceUnsupported ? UTTERANCE_UNSUPPORTED : micMode === "utterance" ? "说完一句再识别，结果晚一点出现，按说话先后排好" : "边说边出字"}
+                {utteranceUnsupported ? UTTERANCE_UNSUPPORTED : recognizer.local ? "本地识别只有逐句，声音不发给云端" : micMode === "utterance" ? "说完一句再识别，结果晚一点出现，按说话先后排好" : "边说边出字"}
               </span>
             </span>
             <select
               value={micMode}
-              disabled={props.recording}
+              disabled={props.recording || recognizer.local}
               onChange={(event) => props.onMicModeChange(event.target.value as "realtime" | "utterance")}
               className={cn(FIELD_CLASS, "w-auto")}
             >
@@ -346,6 +355,38 @@ function cardStatus(keyName: string, modelId: string | undefined, { configured, 
   }
   if (check?.status === "failed") return { text: check.short ?? check.reason, tone: "bad" }
   return undefined
+}
+
+function localCardStatus(status: LocalAsrStatus | undefined): Option<string>["status"] {
+  if (status?.state === "starting") return { text: "启动中…", tone: "muted" }
+  if (status?.state === "ready") return { text: "就绪", tone: "ok" }
+  return status?.state === "error" ? { text: "出错", tone: "bad" } : undefined
+}
+
+function LocalAsrPanel({ status, onRetry }: { status: LocalAsrStatus; onRetry: () => void }) {
+  return (
+    <div className="flex flex-col gap-1 text-xs" aria-live="polite">
+      <p>
+        本地识别：
+        {status.state === "off" && <span className="text-muted-foreground">未启动</span>}
+        {status.state === "starting" && <span className="text-muted-foreground">启动中…（载入模型并预热）</span>}
+        {status.state === "ready" && (
+          <span className="text-emerald-600 dark:text-emerald-400">
+            就绪
+            {status.loadMs !== undefined && ` · 启动用时 ${(status.loadMs / 1000).toFixed(1)} 秒`}
+            {status.peakMemoryGb !== undefined && ` · 内存峰值 ${status.peakMemoryGb.toFixed(1)} GB`}
+          </span>
+        )}
+        {status.state === "error" && <span className="break-words text-destructive">出错：{status.message}</span>}
+      </p>
+      {status.state === "error" && (
+        <Button variant="outline" size="sm" className="self-start" onClick={onRetry}>
+          重试
+        </Button>
+      )}
+      <p className="leading-snug text-muted-foreground">不用 key，不联网。只在选中它且「识别」开着时运行（常驻约 2.6 GB 内存，载入时峰值约 4 GB），换成别的识别服务、关掉识别或页面后退出。只出日语原文，中文由下面的模型翻译。</p>
+    </div>
+  )
 }
 
 function ReplyStatusLine({ health }: { health: Health }) {

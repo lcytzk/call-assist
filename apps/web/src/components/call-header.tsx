@@ -61,10 +61,11 @@ export interface StatusPart {
   use?: string
 }
 
-const HEALTH_DOT = { ok: "bg-emerald-500", missing: "bg-amber-500", error: "bg-destructive", unknown: "bg-muted-foreground/40" } as const
+const HEALTH_DOT = { ok: "bg-emerald-500", missing: "bg-amber-500", error: "bg-destructive", unknown: "bg-muted-foreground/40", starting: "bg-amber-500 animate-pulse" } as const
 
 function healthText(health: Health): string {
   if (health.kind === "ok") return "可用"
+  if (health.kind === "starting") return "启动中"
   if (health.kind === "missing") return `未配置 ${health.names.join("、")}`
   if (health.kind === "error") return `错误：${health.message}`
   return ""

@@ -1,5 +1,5 @@
 import type { Reading } from "./kana/types.ts"
-import type { ProviderId } from "./stt/types.ts"
+import type { RecognitionId } from "./stt/types.ts"
 
 export const SAMPLE_RATE = 48000
 
@@ -82,7 +82,7 @@ export interface TranscriptEntry {
   source: "stt" | "manual" | "typed"
   /** For `me`: an intent to turn into a reply (`note` only in recordings made before notes moved into the topic). */
   kind?: "intent" | "note"
-  provider?: ProviderId
+  provider?: RecognitionId
   /** Japanese for `other`, the user's Chinese for `me`. */
   text: string
   reading?: Reading
@@ -105,7 +105,7 @@ export interface TranscriptEntry {
 }
 
 export interface TranscriptMeta {
-  provider?: ProviderId
+  provider?: RecognitionId
   count: number
 }
 
@@ -128,7 +128,7 @@ export interface SessionRecord {
   /** 「本次通话主题」, the user's goal in Chinese. */
   topic?: string
   keyterms?: string[]
-  provider?: ProviderId
+  provider?: RecognitionId
   transcript?: TranscriptMeta
   /** The transcript was saved before the audio was trimmed; its times still count from the untrimmed start. */
   transcriptRaw?: boolean
@@ -167,7 +167,7 @@ export type ServerMessage =
   | {
       type: "stt_status"
       speaker?: "other" | "me"
-      provider?: ProviderId
+      provider?: RecognitionId
       state: "off" | "unconfigured" | "connecting" | "live" | "reconnecting" | "closed" | "error"
       message?: string
       reconnects?: number
@@ -176,7 +176,7 @@ export type ServerMessage =
   | { type: "partial"; speaker?: "other" | "me"; text: string }
   | { type: "final"; entry: TranscriptEntry }
   | { type: "entry_update"; id: string; patch: Partial<TranscriptEntry> }
-  /** Utterance mode only: the user started speaking; the line is a placeholder until its `final` (same id) arrives. */
-  | { type: "utterance_pending"; id: string; startMs: number }
+  /** Utterance mode only: someone started speaking (the user unless `speaker` says otherwise); the line is a placeholder until its `final` (same id) arrives. */
+  | { type: "utterance_pending"; id: string; startMs: number; speaker?: "other" }
   | { type: "utterance_discard"; id: string }
   | { type: "utterance_error"; id: string; message: string }

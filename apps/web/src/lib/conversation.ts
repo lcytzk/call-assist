@@ -1,6 +1,6 @@
 import type { ReplyInput, ReplyMode, ReplyTurn } from "@api/reply/types"
 import type { Reading } from "@api/kana/types"
-import type { ProviderId } from "@api/stt/types"
+import type { RecognitionId } from "@api/stt/types"
 import type { ServerMessage, TranscriptEntry } from "@api/types"
 import type { ReplyOutcome } from "./reply-client"
 import { ReplyFailure } from "./reply-client"
@@ -10,7 +10,7 @@ export type SttState = "off" | "unconfigured" | "connecting" | "live" | "reconne
 
 export interface SttStatus {
   state: SttState
-  provider?: ProviderId
+  provider?: RecognitionId
   message?: string
   reconnects?: number
   /** The latest non-fatal error from the recogniser, verbatim. */
@@ -172,6 +172,7 @@ export class Conversation {
         if (known >= 0 && this.recognizing[message.entry.id]) {
           this.entries[known] = message.entry
           delete this.recognizing[message.entry.id]
+          if (!mine) this.requestAutomatically(message.entry.id)
         } else if (known < 0) {
           this.place(message.entry)
           if (!mine) this.requestAutomatically(message.entry.id)
@@ -179,10 +180,13 @@ export class Conversation {
         break
       }
       case "utterance_pending": {
-        this.cancelPause()
+        const speaker = message.speaker ?? "me"
+        // the user speaking makes the awaited reply moot; the other party going on only means it has to wait longer
+        if (speaker === "me") this.cancelPause()
+        else this.stopPauseTimer()
         if (this.entries.some((entry) => entry.id === message.id)) break
         this.orderedByStart = true
-        this.place({ id: message.id, speaker: "me", source: "stt", text: "", startMs: message.startMs, endMs: message.startMs, timing: "estimated" })
+        this.place({ id: message.id, speaker, source: "stt", text: "", startMs: message.startMs, endMs: message.startMs, timing: "estimated" })
         this.recognizing[message.id] = {}
         break
       }
@@ -190,10 +194,12 @@ export class Conversation {
         if (!this.recognizing[message.id]) return
         delete this.recognizing[message.id]
         this.entries = this.entries.filter((entry) => entry.id !== message.id)
+        this.resumePause()
         break
       case "utterance_error":
         if (!this.recognizing[message.id]) return
         this.recognizing[message.id] = { error: message.message }
+        this.resumePause()
         break
       case "entry_update":
         this.entries = this.entries.map((entry) => (entry.id === message.id ? { ...entry, ...message.patch } : entry))
@@ -309,8 +315,18 @@ export class Conversation {
     this.startPauseTimer()
   }
 
+  private resumePause(): void {
+    if (this.awaiting.length) this.startPauseTimer()
+  }
+
+  /** A sentence of the other party's still being recognised means they have not been quiet yet. */
+  private hearingOther(): boolean {
+    return this.entries.some((entry) => entry.speaker === "other" && this.recognizing[entry.id] && !this.recognizing[entry.id].error)
+  }
+
   private startPauseTimer(): void {
     this.stopPauseTimer()
+    if (this.hearingOther()) return
     const set = this.deps.setTimer ?? ((run, ms) => setTimeout(run, ms))
     this.pauseTimer = set(() => this.firePause(), this.deps.context().replyPauseMs)
   }

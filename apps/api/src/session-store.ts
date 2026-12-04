@@ -1,7 +1,7 @@
 import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs"
 import { join } from "node:path"
 import { Decimator48to16 } from "./downsample.ts"
-import type { ProviderId } from "./stt/types.ts"
+import type { RecognitionId } from "./stt/types.ts"
 import type { SessionRecord, SessionSummary, SourceId, TranscriptEntry } from "./types.ts"
 import { planTrim } from "./voice-activity.ts"
 import { copyWavRange, patchWavSizes, WAV_HEADER_BYTES, wavFrameLevels, wavHeader } from "./wav.ts"
@@ -21,7 +21,7 @@ export interface RecordingStart {
   autoGain: boolean
   topic?: string
   keyterms?: string[]
-  provider?: ProviderId
+  provider?: RecognitionId
 }
 
 export interface RecordingEnd {

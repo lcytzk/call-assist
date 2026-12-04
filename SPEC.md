@@ -59,6 +59,13 @@
 
 选择记在浏览器本地（`recognizer`、`recognize`、`suggestReply`、`translateByModel`）。旧的 `scheme` 迁移：elevenlabs / qwen / soniox 变成对应的识别服务；「只要建议回复」变成识别关，识别服务取已配了阿里 key 时的阿里同传，否则 ElevenLabs。以后加识别服务要在 `lib/recognizers.ts` 加一项，并补上它的失败情形夹具。
 
+## 本地识别（这台 Mac，不用 key）
+
+- [x] 识别里可选「本地 Qwen3-ASR」：声音不出本机、不联网、不花钱；说完一句（停顿约 0.5 秒）约 1 秒出日语。中文和建议回复仍由设置里的模型出。
+- [x] 只在选中时运行（常驻约 2.6 GB 内存，载入时峰值约 4 GB），换掉、关页面、停 app 后退出；状态显示 启动中 / 就绪 / 出错。
+- [x] 用前在终端运行一次 `local-asr/setup.sh`（这台 Mac 已装好）。
+- 默认仍是原来的识别服务。细节见 DESIGN.md「本地识别」。
+
 ## 密钥放哪里
 
 在设置页里直接填 key（只写不读：页面看不到已存的值，只显示「已配置 / 未配置」，已配置的会自动检测是否可用，见下），后端写进应用目录（`data/apps/call-assist/`）下的 `.env.local`（已在 `.gitignore`，样板是 `.env.local.example`）；也可以手动编辑，格式 `名字=值`，改完不用重启：

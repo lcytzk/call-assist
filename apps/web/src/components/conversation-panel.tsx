@@ -120,10 +120,11 @@ function IntentEntry({ entry }: { entry: TranscriptEntry }) {
 }
 
 function RecognizingEntry({ entry, error }: { entry: TranscriptEntry; error?: string }) {
+  const mine = entry.speaker === "me"
   return (
-    <li className="flex justify-end py-1.5" aria-live="polite">
-      <div className={cn(BUBBLE, "rounded-tr-sm border-dashed border-sky-500/40 bg-sky-500/5")}>
-        <BubbleHeader entry={entry} name="我" tone={SPEAKER_STYLE.me.label} />
+    <li className={cn("flex py-1.5", mine ? "justify-end" : "justify-start")} aria-live="polite">
+      <div className={cn(BUBBLE, "border-dashed", mine ? "rounded-tr-sm border-sky-500/40 bg-sky-500/5" : "rounded-tl-sm border-foreground/25")}>
+        <BubbleHeader entry={entry} name={mine ? "我" : "对方"} tone={SPEAKER_STYLE[entry.speaker].label} />
         {error ? (
           <p className="text-xs break-words text-destructive">识别失败：{error}</p>
         ) : (

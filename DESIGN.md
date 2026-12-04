@@ -33,6 +33,29 @@
 - **批量接口**（`stt/batch/<provider>.ts`，统一 `transcribeUtterance(wav, opts) => {text, translation?}`，fetch 可注入）：ElevenLabs `POST https://api.elevenlabs.io/v1/speech-to-text`（`xi-api-key`，multipart `file`、`model_id=scribe_v2`、`language_code=ja`、`tag_audio_events=false`、重复的 `keyterms`，文档 <https://elevenlabs.io/docs/api-reference/speech-to-text/convert>）；阿里（`qwen` 与 `qwen-livetranslate` 共用）`qwen3-asr-flash` 走 OpenAI 兼容 `POST <base>/chat/completions`，`input_audio` 是 `data:audio/wav;base64,…`，`asr_options:{language:"ja"}`，主题与关键词放 system 消息（被 400 拒绝就去掉重发一次），base 取旧域名 `dashscope-intl.aliyuncs.com` / `dashscope.aliyuncs.com` 的 `/compatible-mode/v1`，地域沿用 `DASHSCOPE_REGION`（未知时国际站 401 改试大陆站并记下），文档现在推荐的工作空间域名用 `DASHSCOPE_HTTP_URL` 设置（<https://www.alibabacloud.com/help/en/model-studio/qwen-asr-api-reference>）；Soniox 异步接口 `https://api.soniox.com/v1`：`POST /files` → `POST /transcriptions`（`stt-async-v6`、`language_hints`、`context`，需要翻译时 `translation`）→ 每 400 ms 轮询到 `completed`（最多 60 s）→ `GET …/transcript` → 删转写和文件（<https://docs.soniox.com/stt/async/async-transcription>）。只有 Soniox 在开了翻译时顺带返回中文；其他不返回，也不额外调用模型。
 - **页面**（`lib/conversation.ts`）：`utterance_pending` 先取消等待中的建议回复（和自己的 partial 一样），并在 `entries` 里按 `startMs` 插一个无文字的占位（`snapshot.recognizing[id]`，右侧蓝色虚线气泡「识别中…」+ 动点，失败时换成「识别失败：…」），`final` 同 id 原位替换；一旦出现过逐句占位，之后的识别结果都按 `startMs` 插入（遇到手动输入的行停止回溯），所以结果晚到也排在开口先后的位置；没出现过逐句时仍按到达顺序，和以前一样。占位不进发给模型的历史。录音里的转写本来就按 `startMs` 排序。
 
+### 本地识别（Qwen3-ASR，`qwen-local`，默认不选）
+
+设置「识别」里的第五项，标「本地」，不需要 key；其他识别服务和默认选择不变。只出日语原文，中文由「翻译」开关下的模型出。
+
+- **安装一次**：`local-asr/setup.sh`（需要 `uv` 和网络）把 Python 环境和模型 `mlx-community/Qwen3-ASR-1.7B-8bit@a8379a2` 放进 `data/local-asr/`（git 忽略，约 2.6 GB；`bench-local/` 里已下过就直接克隆）。没装时设置页显示缺哪个文件和该运行的命令。运行时 `HF_HUB_OFFLINE=1`，通话中不下载任何东西。
+- **进程**（`local-asr/worker.py`，`apps/api/src/local-asr/engine.ts`）：后端的子进程，走 stdin / stdout（一行 JSON 头 + 16 kHz s16le），**不开任何端口**，所以没有端口冲突和跨源访问问题。没用 `mlx_audio.server`：它没有预热 / 健康状态 / 缓存上限，默认 CORS 放开，且只靠 CORS 挡不住跨站请求。载入后先跑 1 s 和 8 s 静音预热，再报就绪。GPU 不可用直接报错。MLX 缓存上限 256 MB（实测和 2 GB 一样快）。
+- **生命周期**：只在有人「持有」时运行。页面选中它且「识别」开着时保持一条 WebSocket `/api/local-asr/ws`（用 WebSocket 不用 SSE：OS 的代理在浏览器断开后不关 SSE 的上游连接）；换掉时发 `release`，立即退出；页面直接消失 20 秒后退出（刷新不重新载入）；录音本身也持有。后端退出或被 SIGKILL 时子进程随 stdin 关闭 / 父进程变化退出。意外崩溃自动重启一次，之后显示错误和「重试」。
+- **载入中按开始**：音频照常切句，请求在队列里等就绪，不丢。
+- **串行与优先级**：模型一次只跑一句，对方的句子排在我的前面。单次超过 60 s 杀掉进程。
+- **切句**：两路都复用 `UtteranceSession` / `UtteranceSegmenter`（对方一路 id `s-u<N>`）。停顿 0.5 s 一句，预滚 300 ms；停顿按「比最近 10 秒最响处低 25 dB」判断（`rangeDb`；只看噪声底的话，放大后的房间噪声一直算说话，实测大多数句子顶到上限才切）；最长 18 s，在后三分之一最安静处切开，余下接着算下一句；短于 0.2 s 的响动丢弃。麦克风只有逐句，永远不发云端。
+- **防幻觉**：模型对静音和噪声会答「はい。」或无限重复，所以音频先过 Silero VAD（归一化后，有声不足 0.15 s 直接返回空）；生成长度上限 16 + 12 token/秒；同一短语（4 字以上）连说 5 次以上折成一次。
+- **页面**：对方的占位「识别中…」在左侧，按 `startMs` 排；定稿后走和云端一样的流程（读音、翻译、等停顿再建议回复、转写保存）。对方下一句还在识别时，「停顿」不计时。
+
+**选型实测**（M2 Pro 16 GB，`bench-local/qwen_tune.py`，97 段）：
+
+| 运行库 / 量化 | p50 / p90 s | 进程峰值 GB | 结论 |
+|---|---|---|---|
+| mlx-audio 8bit | 0.33 / 0.76 | 4.33 | 采用 |
+| mlx-qwen3-asr 8bit | 0.31 / 0.79 | 3.39–3.72 | 自带的重复检测把 ペラペラ… 之后的半句真话截掉了 |
+| 两库 4bit | 0.23–0.26 / 0.58 | 2.9–3.5 | 39–41 段与 8bit 不同（型→形、素早さ→素顔 等），弃 |
+
+主题 / 关键词当提示词（两库都支持）：没有纠正已知错误（撮る→取る、すごさ→素早さ），个别处反而改错，所以不传。没有预热时第一句 0.90 s（预热后约 0.55 s）。bf16 没测。
+
 ## 来源
 
 用户只看到一个：「手机声音」。其余是后端能力，不进主界面。

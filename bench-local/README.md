@@ -34,3 +34,5 @@ data/venv/bin/python cloud_report.py data/results/<run>     # transcripts-cloud.
 ```
 
 Results are kept in `<run>/cloud/`; a file that exists is never uploaded again.
+
+`qwen_tune.py <mlxaudio|mlxq3> <8bit|4bit>` compares Qwen3-ASR configurations over the segments of the two podcast runs (see DESIGN.md, 本地识别).

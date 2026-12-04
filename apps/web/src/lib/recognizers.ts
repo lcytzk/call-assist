@@ -1,11 +1,13 @@
-export type RecognizerId = "qwen-livetranslate" | "elevenlabs" | "qwen" | "soniox"
+export type RecognizerId = "qwen-livetranslate" | "elevenlabs" | "qwen" | "soniox" | "qwen-local"
 
 export interface Recognizer {
   id: RecognizerId
   label: string
   summary: string
   tag?: string
+  /** Empty for the one that runs on this machine and needs none. */
   keyName: string
+  local?: boolean
   /** Short name for the one-line status. */
   shortName: string
   /** The provider can also return the Chinese itself, switched on in settings. */
@@ -60,12 +62,23 @@ export const RECOGNIZERS: Recognizer[] = [
     utterance: true,
     translateOption: true,
   },
+  {
+    id: "qwen-local",
+    label: "本地 Qwen3-ASR",
+    summary: "这台 Mac 上识别，说完一句出结果",
+    tag: "本地",
+    keyName: "",
+    local: true,
+    shortName: "本地 Qwen",
+    utterance: true,
+  },
 ]
 
 export const UTTERANCE_UNSUPPORTED = "该识别服务不支持逐句"
 
 /** The microphone mode that is actually used: utterance mode needs a provider that has a batch API, and falls back to realtime without one. */
 export function effectiveMicMode(wanted: "realtime" | "utterance" | undefined, recognizer: Recognizer): "realtime" | "utterance" {
+  if (recognizer.local) return "utterance"
   return wanted === "utterance" && recognizer.utterance ? "utterance" : "realtime"
 }
 

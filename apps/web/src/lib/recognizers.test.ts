@@ -38,11 +38,17 @@ describe("which recognisers supply the Chinese", () => {
 
 describe("effectiveMicMode", () => {
   it("is realtime unless utterance mode was chosen", () => {
-    for (const recognizer of RECOGNIZERS) {
+    for (const recognizer of RECOGNIZERS.filter((candidate) => !candidate.local)) {
       expect(effectiveMicMode(undefined, recognizer)).toBe("realtime")
       expect(effectiveMicMode("realtime", recognizer)).toBe("realtime")
       expect(effectiveMicMode("utterance", recognizer)).toBe("utterance")
     }
+  })
+
+  it("is always utterance mode for the local recogniser, which is never a default", () => {
+    expect(effectiveMicMode("realtime", recognizerById("qwen-local"))).toBe("utterance")
+    expect(effectiveMicMode(undefined, recognizerById("qwen-local"))).toBe("utterance")
+    for (const configured of [undefined, { DASHSCOPE_API_KEY: false }, { DASHSCOPE_API_KEY: true }]) expect(defaultRecognizer(configured)).not.toBe("qwen-local")
   })
 
   it("falls back to realtime for a recogniser without a batch API", () => {

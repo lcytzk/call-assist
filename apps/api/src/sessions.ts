@@ -3,13 +3,15 @@ import { type Capture, FRAME_SAMPLES } from "./capture.ts"
 import type { DeviceStates } from "./device-watcher.ts"
 import { AutoGain, FRAME_SECONDS, type GainResult, LevelAccumulator, passThrough } from "./gain.ts"
 import { int16ToBuffer } from "./pcm.ts"
+import { type LocalAsrEngine, LOCAL_PROVIDER } from "./local-asr/engine.ts"
+import { localUtteranceSession, reportEngine } from "./local-asr/session.ts"
 import { ResilientCapture } from "./resilient-capture.ts"
 import type { SecretReader } from "./secrets.ts"
 import { SCRCPY_AUDIO_SOURCES } from "./scrcpy.ts"
 import { MIC_GATE, OTHER_GATE } from "./speech-gate.ts"
 import { type GateSummary, SttSession, type SttSessionConfig } from "./stt-session.ts"
 import { supportsUtterance } from "./stt/batch/index.ts"
-import { isProviderId, type ProviderId } from "./stt/types.ts"
+import { isProviderId, type ProviderId, type RecognitionId } from "./stt/types.ts"
 import { UtteranceSession, type UtteranceSessionDependencies } from "./utterance-session.ts"
 import type { SessionRecorder, SessionStore } from "./session-store.ts"
 import { ToneCapture } from "./test-tone.ts"
@@ -44,11 +46,12 @@ export interface LinkDependencies {
   /** Replaces the real providers in tests. */
   startProvider?: SttSessionDependenciesStart
   utteranceCall?: UtteranceSessionDependencies["call"]
+  localAsr?: LocalAsrEngine
 }
 
-/** What the page's microphone recogniser must do, whether it streams or recognises one utterance at a time. */
-interface MicRecognizer {
-  readonly config: { provider?: ProviderId }
+/** What a channel's recogniser must do, whether it streams or recognises one utterance at a time. */
+interface ChannelRecognizer {
+  readonly config: { provider?: RecognitionId }
   readonly entries: TranscriptEntry[]
   readonly gateSummary?: GateSummary
   start(): void
@@ -108,8 +111,9 @@ export class CaptureLink {
   private readonly levels = new LevelAccumulator()
   private readonly speech = new SpeechTracker(FRAME_SECONDS * 1000)
   private recorder?: SessionRecorder
-  private stt?: SttSession
-  private micStt?: MicRecognizer
+  private stt?: ChannelRecognizer
+  private micStt?: ChannelRecognizer
+  private endLocal?: () => void
   private firstStreamingAt?: number
   private totalBytes = 0
   private bytesThisSecond = 0
@@ -193,7 +197,38 @@ export class CaptureLink {
   begin(config: BeginConfig = {}): void {
     if (this.recorder || this.ended) return
     const stt = sttConfigOf(config)
-    this.recorder = this.dependencies.store.start({ source: this.source, serial: this.serial, autoGain: this.autoGain, topic: stt.topic, keyterms: stt.keyterms, provider: stt.provider })
+    const local = config.provider === LOCAL_PROVIDER ? this.dependencies.localAsr : undefined
+    this.recorder = this.dependencies.store.start({ source: this.source, serial: this.serial, autoGain: this.autoGain, topic: stt.topic, keyterms: stt.keyterms, provider: local ? LOCAL_PROVIDER : stt.provider })
+    if (local) this.beginLocal(local, stt, Boolean(config.mic))
+    else this.beginCloud(config, stt)
+    this.totalBytes = this.bytesThisSecond = this.stalls = this.droppedFrames = this.reconnects = 0
+    this.lastFrameAt = 0
+    this.levels.take()
+    this.status()
+  }
+
+  /** Both channels go to the model on this machine; nothing of this call is sent to a cloud recogniser. */
+  private beginLocal(engine: LocalAsrEngine, { topic, keyterms }: SttSessionConfig, mic: boolean): void {
+    const send = (message: ServerMessage) => {
+      if (!this.ended) this.sink.sendJson(message)
+    }
+    const holder = `call:${this.recorder!.id}`
+    const deps = { secrets: this.dependencies.secrets, send }
+    engine.hold(holder)
+    this.stt = localUtteranceSession(engine, { speaker: "other", sampleRate: 48000, topic, keyterms }, deps)
+    this.stt.start()
+    if (mic) {
+      this.micStt = localUtteranceSession(engine, { speaker: "me", sampleRate: 16000, topic, keyterms }, deps)
+      this.micStt.start()
+    }
+    const unsubscribe = reportEngine(engine, mic ? ["other", "me"] : ["other"], send)
+    this.endLocal = () => {
+      unsubscribe()
+      engine.release(holder)
+    }
+  }
+
+  private beginCloud(config: BeginConfig, stt: SttSessionConfig): void {
     this.stt = new SttSession(stt, {
       secrets: this.dependencies.secrets,
       send: (message) => {
@@ -229,10 +264,6 @@ export class CaptureLink {
       )
       this.micStt.start()
     }
-    this.totalBytes = this.bytesThisSecond = this.stalls = this.droppedFrames = this.reconnects = 0
-    this.lastFrameAt = 0
-    this.levels.take()
-    this.status()
   }
 
   /** Stops saving but keeps the capture warm for the next `begin()`. */
@@ -252,11 +283,16 @@ export class CaptureLink {
     const micStt = this.micStt
     this.stt = undefined
     this.micStt = undefined
+    const endLocal = this.endLocal
+    this.endLocal = undefined
     const [otherEntries, meEntries] = await Promise.all([stt ? stt.stop() : Promise.resolve([]), micStt ? micStt.stop() : Promise.resolve([])])
+    endLocal?.()
     if (stt) this.sink.sendJson({ type: "stt_status", provider: stt.config.provider, state: "off" })
     if (micStt) this.sink.sendJson({ type: "stt_status", speaker: "me", provider: micStt.config.provider, state: "off" })
-    this.logGateSummary("对方", stt?.gateSummary)
-    this.logGateSummary("我", micStt?.gateSummary)
+    if (!endLocal) {
+      this.logGateSummary("对方", stt?.gateSummary)
+      this.logGateSummary("我", micStt?.gateSummary)
+    }
     return [...otherEntries, ...meEntries].sort((a, b) => a.startMs - b.startMs)
   }
 
@@ -372,6 +408,8 @@ export class CaptureLink {
     const transcript = [...(this.stt?.entries ?? []), ...(this.micStt?.entries ?? [])].sort((a, b) => a.startMs - b.startMs)
     this.stt?.abort()
     this.micStt?.abort()
+    this.endLocal?.()
+    this.endLocal = undefined
     this.stt = undefined
     this.micStt = undefined
     this.recorder?.finishNow({ reconnects: this.reconnects, error: this.lastError, transcript })

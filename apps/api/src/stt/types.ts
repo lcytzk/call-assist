@@ -3,6 +3,9 @@ export const STT_SAMPLE_RATE = 16000
 export const PROVIDER_IDS = ["qwen-livetranslate", "elevenlabs", "qwen", "soniox"] as const
 export type ProviderId = (typeof PROVIDER_IDS)[number]
 
+/** A cloud provider, or the model running on this machine. */
+export type RecognitionId = ProviderId | "qwen-local"
+
 export function isProviderId(id: string): id is ProviderId {
   return (PROVIDER_IDS as readonly string[]).includes(id)
 }

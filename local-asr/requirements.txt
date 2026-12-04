@@ -1,0 +1,6 @@
+mlx==0.32.5
+mlx-audio==0.6.9
+transformers==5.26.0
+silero-vad-lite==0.4.0
+numpy
+huggingface_hub

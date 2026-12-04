@@ -1,5 +1,5 @@
 import { measureFrame } from "./gain.ts"
-import { DEFAULT_VOICE_ACTIVITY, VoiceActivityDetector } from "./voice-activity.ts"
+import { DEFAULT_VOICE_ACTIVITY, type VoiceActivityConfig, VoiceActivityDetector } from "./voice-activity.ts"
 
 const SAMPLE_RATE = 16000
 const FRAME_SAMPLES = SAMPLE_RATE / 50
@@ -12,6 +12,7 @@ export interface SpeechGateOptions {
   preRollMs: number
   /** How long sending goes on after the last speech-like frame; must outlast the recogniser's own end-of-sentence silence. */
   hangoverMs: number
+  detector?: Partial<VoiceActivityConfig>
 }
 
 export const MIC_GATE: SpeechGateOptions = { preRollMs: 500, hangoverMs: 1200 }
@@ -43,7 +44,7 @@ export class SpeechGate {
 
   constructor(options: SpeechGateOptions = MIC_GATE) {
     this.preRollFrames = Math.ceil(options.preRollMs / 1000 / FRAME_SECONDS) + ONSET_FRAMES
-    this.detector = new VoiceActivityDetector(FRAME_SECONDS, { ...DEFAULT_VOICE_ACTIVITY, onsetSeconds: ONSET_SECONDS, hangoverSeconds: options.hangoverMs / 1000 })
+    this.detector = new VoiceActivityDetector(FRAME_SECONDS, { ...DEFAULT_VOICE_ACTIVITY, onsetSeconds: ONSET_SECONDS, hangoverSeconds: options.hangoverMs / 1000, ...options.detector })
   }
 
   get sending(): boolean {

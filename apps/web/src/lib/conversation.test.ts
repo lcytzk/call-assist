@@ -874,3 +874,30 @@ describe("Conversation starting over", () => {
     expect(inputs.at(-1)).toMatchObject({ opening: "お世話になっております。", turns: [] })
   })
 })
+
+describe("Conversation with the other party recognised one utterance at a time", () => {
+  const pending = (id: string, startMs: number): ServerMessage => ({ type: "utterance_pending", id, startMs, speaker: "other" })
+
+  it("shows the placeholder as theirs and asks for the reply once the final has replaced it and they stay quiet", async () => {
+    const requestReply = vi.fn(async () => new Promise<ReplyOutcome>(() => {}))
+    const { conversation, final, timers, fireTimer } = setup(requestReply, { replyPauseMs: 1500 })
+    conversation.handleServer(pending("s-u1", 100))
+    expect(conversation.getSnapshot().entries).toMatchObject([{ id: "s-u1", speaker: "other", text: "" }])
+    conversation.handleServer(final("s-u1", "ご予約ですか"))
+    expect(conversation.getSnapshot().recognizing).toEqual({})
+    expect(conversation.getSnapshot().awaitingPauseFor).toBe("s-u1")
+    fireTimer()
+    expect(requestReply).toHaveBeenCalledTimes(1)
+    expect(timers.size).toBe(0)
+  })
+
+  it("does not count the pause while their next sentence is being recognised, and resumes when it turns out empty", () => {
+    const { conversation, final, timers } = setup(vi.fn(), { replyPauseMs: 1500 })
+    conversation.handleServer(pending("s-u1", 100))
+    conversation.handleServer(pending("s-u2", 2000))
+    conversation.handleServer(final("s-u1", "ご予約ですか"))
+    expect(timers.size).toBe(0)
+    conversation.handleServer({ type: "utterance_discard", id: "s-u2" })
+    expect(timers.size).toBe(1)
+  })
+})

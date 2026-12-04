@@ -6,6 +6,8 @@ export interface VoiceActivityConfig {
   /** Anything this loud is speech even when the floor has caught up with it (a recording that starts mid-sound). */
   loudDb: number
   minFloorDb: number
+  /** When set, a frame this far below the loudest of the window is a pause, however far above the floor it is. */
+  rangeDb?: number
   /** The noise floor is the quietest frame of this long a stretch. */
   floorWindowSeconds: number
   /** Speech-like frames spanning this long, with only short gaps, count as speech. */
@@ -43,6 +45,7 @@ export interface VoiceActivityState {
  */
 export class VoiceActivityDetector {
   private readonly recentMinima: { index: number; db: number }[] = []
+  private readonly recentMaxima: { index: number; db: number }[] = []
   private index = -1
   private lastActive = -Infinity
   private episodeStart?: number
@@ -57,7 +60,8 @@ export class VoiceActivityDetector {
     const { config, frameSeconds } = this
     this.index++
     const floorDb = this.trackFloor(rmsDb)
-    const active = rmsDb > config.loudDb || rmsDb > Math.max(config.absoluteMinDb, floorDb + config.marginDb)
+    const belowPeak = config.rangeDb === undefined ? -Infinity : this.trackPeak(rmsDb) - config.rangeDb
+    const active = rmsDb > config.loudDb || rmsDb > Math.max(config.absoluteMinDb, floorDb + config.marginDb, belowPeak)
 
     let segmentStartIndex: number | undefined
     if (active) {
@@ -71,6 +75,15 @@ export class VoiceActivityDetector {
       this.speaking = false
     }
     return { active, speaking: this.speaking, lastActiveIndex: this.lastActive, segmentStartIndex }
+  }
+
+  private trackPeak(rmsDb: number): number {
+    const queue = this.recentMaxima
+    while (queue.length && queue[queue.length - 1].db <= rmsDb) queue.pop()
+    queue.push({ index: this.index, db: rmsDb })
+    const windowFrames = this.config.floorWindowSeconds / this.frameSeconds
+    while (queue[0].index <= this.index - windowFrames) queue.shift()
+    return queue[0].db
   }
 
   /** A monotonic queue keeps the window minimum without rescanning the window. */

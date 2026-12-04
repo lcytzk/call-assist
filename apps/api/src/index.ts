@@ -13,6 +13,8 @@ import { initAnalyzer } from "./kana/index.ts"
 import { SessionManager, parseBeginConfig, refusesTakeover } from "./sessions.ts"
 import { checkKey, probeRealtime } from "./key-check.ts"
 import { DASHSCOPE_REGION_NAME, EnvFileSecrets, SecretInputError, WRITABLE_SECRET_NAMES, saveSecret } from "./secrets.ts"
+import { localAsrCommand, LocalAsrEngine } from "./local-asr/engine.ts"
+import { localAsrPages } from "./local-asr/routes.ts"
 import { replyRoutes } from "./reply/service.ts"
 import { providerStatuses } from "./stt/registry.ts"
 import { readingOf } from "./stt-session.ts"
@@ -42,7 +44,8 @@ const appRoot = join(import.meta.dirname, "..", "..", "..")
 const envFilePath = process.env.CALL_ASSIST_ENV_FILE ?? join(appRoot, ".env.local")
 const secrets = new EnvFileSecrets(envFilePath)
 initAnalyzer()
-const sessions = new SessionManager({ store, devices: deviceStates, secrets })
+const localAsr = new LocalAsrEngine(localAsrCommand(appRoot))
+const sessions = new SessionManager({ store, devices: deviceStates, secrets, localAsr })
 const app = new Hono()
 
 app.use("/api/*", async (c, next) => {
@@ -127,6 +130,8 @@ app.post("/api/kana", async (c) => {
 
 app.route("/api/reply", replyRoutes({ secrets, log: console.log }))
 app.route("/api/sessions", sessionRoutes(store))
+app.get("/api/local-asr", (c) => c.json(localAsr.status))
+const localAsrPage = localAsrPages(localAsr)
 
 const webDist = process.env.WEB_DIST
 if (webDist) {
@@ -140,12 +145,13 @@ const wss = new WebSocketServer({ noServer: true })
 
 server.on("upgrade", (request: IncomingMessage, socket, head) => {
   const url = new URL(request.url ?? "/", "http://localhost")
-  if (url.pathname !== "/api/stream" || !isAllowedOrigin(request.headers.origin, request.headers.host, request.headers["x-forwarded-host"])) {
+  const handle = url.pathname === "/api/stream" ? handleStream : url.pathname === "/api/local-asr/ws" ? (ws: import("ws").WebSocket) => localAsrPage(ws, url.searchParams.get("client") ?? "") : undefined
+  if (!handle || !isAllowedOrigin(request.headers.origin, request.headers.host, request.headers["x-forwarded-host"])) {
     socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n")
     socket.destroy()
     return
   }
-  wss.handleUpgrade(request, socket, head, (ws) => handleStream(ws, url))
+  wss.handleUpgrade(request, socket, head, (ws) => handle(ws, url))
 })
 
 /**
@@ -223,6 +229,7 @@ function shutdown(): void {
   if (shuttingDown) return
   shuttingDown = true
   sessions.endAllNow()
+  localAsr.killNow()
   watcher?.stop()
 }
 
