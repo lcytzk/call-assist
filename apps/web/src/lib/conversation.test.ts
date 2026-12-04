@@ -901,3 +901,68 @@ describe("Conversation with the other party recognised one utterance at a time",
     expect(timers.size).toBe(1)
   })
 })
+
+describe("translation on this machine", () => {
+  const heard = (id: string): ServerMessage => ({ type: "final", entry: { id, speaker: "other", source: "stt", text: `文${id}`, startMs: 0, endMs: 1, timing: "estimated" } })
+  const setupLocal = (translateLocal: (text: string, onText: (zh: string) => void) => Promise<string>, switches: Partial<ConversationContext> = {}) => {
+    const requests = vi.fn(async (_input: ReplyInput, _mode: ReplyMode) => outcome("はい", "好的", { their_zh: "云端译文" }))
+    const sent: unknown[] = []
+    const reset = vi.fn()
+    const conversation = new Conversation({
+      requestReply: requests,
+      readKana: async () => undefined,
+      sendEntry: (patch) => void sent.push(patch),
+      context: () => ({ topic: "予約", keyterms: [], suggestReply: false, translateByModel: true, providerTranslates: false, replyPauseMs: 0, localTranslation: true, ...switches }),
+      translateLocal: (sentence, onText) => translateLocal(sentence.text, onText),
+      resetLocal: reset,
+    })
+    return { conversation, requests, sent, reset }
+  }
+
+  it("shows the Chinese as it grows, without asking any cloud model", async () => {
+    let grow!: (zh: string) => void
+    let finish!: (zh: string) => void
+    const { conversation, requests, sent } = setupLocal((_text, onText) => {
+      grow = onText
+      return new Promise((resolve) => (finish = resolve))
+    })
+    conversation.handleServer(heard("1"))
+    grow("本地")
+    expect(conversation.getSnapshot().entries[0].zh).toBe("本地")
+    expect(conversation.getSnapshot().localPending["1"]).toBe(true)
+    finish("本地译文")
+    await vi.waitFor(() => expect(sent).toContainEqual(expect.objectContaining({ id: "1", zh: "本地译文" })))
+    expect(requests).not.toHaveBeenCalled()
+  })
+
+  it("keeps the Japanese and shows the error when it fails, still asking no cloud model", async () => {
+    const { conversation, requests } = setupLocal(async () => {
+      throw new Error("本地翻译进程退出")
+    })
+    conversation.handleServer(heard("1"))
+    await vi.waitFor(() => expect(conversation.getSnapshot().entries[0].zhError).toBe("本地翻译进程退出"))
+    expect(conversation.getSnapshot().entries[0]).toMatchObject({ text: "文1" })
+    expect(conversation.getSnapshot().entries[0].zh).toBeUndefined()
+    expect(requests).not.toHaveBeenCalled()
+  })
+
+  it("asks the reply model for a reply only, and ignores any Chinese it sends", async () => {
+    const { conversation, requests } = setupLocal(async () => "本地译文", { suggestReply: true })
+    conversation.handleServer(heard("1"))
+    await vi.waitFor(() => expect(conversation.getSnapshot().entries[0].reply).toBeDefined())
+    expect(requests.mock.calls[0][0].target).toMatchObject({ skipZh: true })
+    expect(conversation.getSnapshot().entries[0].zh).toBe("本地译文")
+  })
+
+  it("starting over drops what is still being translated", async () => {
+    let finish!: (zh: string) => void
+    const { conversation, sent, reset } = setupLocal(() => new Promise((resolve) => (finish = resolve)))
+    conversation.handleServer(heard("1"))
+    conversation.reset()
+    finish("迟到")
+    await Promise.resolve()
+    expect(reset).toHaveBeenCalled()
+    expect(conversation.getSnapshot().entries).toEqual([])
+    expect(sent).toEqual([])
+  })
+})

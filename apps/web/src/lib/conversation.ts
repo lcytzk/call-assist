@@ -34,6 +34,8 @@ export interface ConversationSnapshot {
   pendingMode: Readonly<Record<string, ReplyMode>>
   /** Entry id -> the model is also producing the Chinese of that line. */
   translating: Readonly<Record<string, boolean>>
+  /** Entry id -> the model on this machine is translating that line. */
+  localPending: Readonly<Record<string, boolean>>
   /** The other party's newest line, whose suggested reply waits until they have been quiet for a while. */
   awaitingPauseFor?: string
   /** A reason replies cannot be had at all (model off, no key): shown once in the reply panel. */
@@ -50,9 +52,21 @@ export interface ConversationContext extends ModelSwitches {
   difficulty?: ReplyInput["difficulty"]
   /** How long the other party must be quiet before a suggested reply is asked for; 0 asks at once. */
   replyPauseMs: number
+  /** Chinese comes only from the model on this machine; no cloud model is ever asked to translate. */
+  localTranslation?: boolean
+}
+
+export interface LocalSentence {
+  text: string
+  context?: string
+  /** Changes when the conversation starts over. */
+  conversation: number
 }
 
 export interface ConversationDeps {
+  /** Resolves with the whole translation; `onText` gets what there is so far. */
+  translateLocal?(sentence: LocalSentence, onText: (zh: string) => void): Promise<string>
+  resetLocal?(): void
   requestReply(input: ReplyInput, mode: ReplyMode): Promise<ReplyOutcome>
   readKana(text: string): Promise<Reading | undefined>
   /** Tells the backend about an entry, so it is saved with the recording. */
@@ -82,6 +96,7 @@ export class Conversation {
   private modes: Record<string, ReplyMode> = {}
   private translating: Record<string, boolean> = {}
   private blocked?: { code: string; message: string }
+  private localPending: Record<string, boolean> = {}
   /** Other-party lines heard since the last reply was asked for, oldest first; the last one gets the reply once the pause has passed. */
   private awaiting: string[] = []
   private pauseTimer: unknown
@@ -123,6 +138,7 @@ export class Conversation {
       pending: { ...this.pending },
       pendingMode: { ...this.modes },
       translating: { ...this.translating },
+      localPending: { ...this.localPending },
       awaitingPauseFor: this.awaiting.at(-1),
       blocked: this.blocked,
       epoch: this.epoch,
@@ -146,6 +162,8 @@ export class Conversation {
     this.translating = {}
     this.waiting.length = 0
     this.manualCounter = 0
+    this.localPending = {}
+    this.deps.resetLocal?.()
     this.publish()
   }
 
@@ -298,9 +316,45 @@ export class Conversation {
     this.enqueue(id, "reply")
   }
 
-  private requestAutomatically(id: string, immediate = false): void {
-    if (this.blocked) return
+  /** The switches as far as the cloud model is concerned. */
+  private modelContext(): ConversationContext {
     const context = this.deps.context()
+    return context.localTranslation ? { ...context, translateByModel: false } : context
+  }
+
+  private translateLocally(id: string): void {
+    const context = this.deps.context()
+    const entry = this.entries.find((candidate) => candidate.id === id)
+    if (!context.localTranslation || !entry || entry.translation || !modelTranslates(context, this.fromRecogniser(id))) return
+    const epoch = this.epoch
+    const startedAt = this.now()
+    const current = () => epoch === this.epoch
+    this.localPending[id] = true
+    this.publish()
+    const sentence = { text: entry.text, context: context.topic.trim() || undefined, conversation: epoch }
+    const translated = this.deps.translateLocal?.(sentence, (zh) => {
+      if (current()) this.patchLocal(id, { zh })
+    }) ?? Promise.reject(new Error("本地翻译没有启动"))
+    void translated.then(
+      (zh) => {
+        if (!current()) return
+        const zhMs = this.now() - startedAt
+        delete this.localPending[id]
+        this.patchLocal(id, { zh, zhMs })
+        this.deps.sendEntry({ id, zh, zhMs })
+      },
+      (error: Error) => {
+        if (!current()) return
+        delete this.localPending[id]
+        this.patchLocal(id, { zh: undefined, zhError: error.message })
+      },
+    )
+  }
+
+  private requestAutomatically(id: string, immediate = false): void {
+    this.translateLocally(id)
+    if (this.blocked) return
+    const context = this.modelContext()
     const mode = automaticMode(context, this.fromRecogniser(id))
     if (!mode) return
     if (mode === "reply" && !immediate && context.replyPauseMs > 0) this.awaitPause(id)
@@ -344,7 +398,7 @@ export class Conversation {
     this.awaiting = []
     const id = lines.at(-1)
     if (id === undefined || this.blocked) return this.publish()
-    const mode = automaticMode(this.deps.context(), this.fromRecogniser(id))
+    const mode = automaticMode(this.modelContext(), this.fromRecogniser(id))
     if (!mode) return this.publish()
     this.enqueue(id, mode, lines.slice(0, -1))
   }
@@ -363,7 +417,7 @@ export class Conversation {
   private translateOnly(id: string): void {
     const entry = this.entries.find((candidate) => candidate.id === id)
     if (!entry || entry.translation || entry.zh) return
-    if (modelTranslates(this.deps.context(), this.fromRecogniser(id))) this.enqueue(id, "translate")
+    if (modelTranslates(this.modelContext(), this.fromRecogniser(id))) this.enqueue(id, "translate")
   }
 
   private fromRecogniser(id: string): boolean {
@@ -375,7 +429,7 @@ export class Conversation {
     if (earlier?.length) this.earlierIds[id] = earlier
     this.pending[id] = this.now()
     this.modes[id] = mode
-    this.translating[id] = mode === "translate" || modelTranslates(this.deps.context(), this.fromRecogniser(id))
+    this.translating[id] = mode === "translate" || modelTranslates(this.modelContext(), this.fromRecogniser(id))
     this.waiting.push(id)
     this.publish()
     this.drain()
@@ -434,9 +488,9 @@ export class Conversation {
       if (epoch !== this.epoch) return
       const elapsedMs = this.now() - startedAt
       const entry = this.entries.find((candidate) => candidate.id === id)
-      const zh = entry?.speaker === "me" || entry?.translation ? undefined : result.their_zh || undefined
+      const zh = entry?.speaker === "me" || entry?.translation || this.deps.context().localTranslation ? undefined : result.their_zh || undefined
       const patch: Partial<TranscriptEntry> =
-        mode === "translate" ? { zh, zhMs: elapsedMs, replyError: undefined } : { reply: result.reply, replyMs: elapsedMs, zh, heard: result.heard, replyError: undefined }
+        mode === "translate" ? { zh, zhMs: elapsedMs, replyError: undefined } : { reply: result.reply, replyMs: elapsedMs, ...(zh ? { zh } : {}), heard: result.heard, replyError: undefined }
       this.patchLocal(id, patch)
       this.deps.sendEntry({
         id,

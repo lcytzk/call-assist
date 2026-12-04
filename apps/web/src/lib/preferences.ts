@@ -14,6 +14,8 @@ export interface Preferences {
   recognize?: boolean
   suggestReply?: boolean
   translateByModel?: boolean
+  /** Who translates: the chosen model unless this says the one on this machine. */
+  translator?: "model" | "plamo"
   /** Written before recognition and replies were chosen apart; only read to migrate. */
   scheme?: string
   sttProvider?: string

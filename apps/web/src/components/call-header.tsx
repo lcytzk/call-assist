@@ -92,10 +92,11 @@ function StatusChip({ name, part, emptyText }: { name: string; part?: StatusPart
 }
 
 /** Recognizer and model as one-line chips; a failing one shows why. */
-export function StatusLine({ recognition, model, onOpenSettings, className }: { recognition?: StatusPart; model?: StatusPart; onOpenSettings?: () => void; className?: string }) {
+export function StatusLine({ recognition, translation, model, onOpenSettings, className }: { recognition?: StatusPart; translation?: StatusPart; model?: StatusPart; onOpenSettings?: () => void; className?: string }) {
   return (
     <p className={cn("flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground", className)}>
       <StatusChip name="识别" part={recognition} emptyText="已关" />
+      {translation && <StatusChip name="翻译" part={translation} emptyText="已关" />}
       <StatusChip name="模型" part={model} emptyText="未使用" />
       {onOpenSettings && (
         <button type="button" onClick={onOpenSettings} className="py-1 text-primary underline-offset-4 hover:underline">

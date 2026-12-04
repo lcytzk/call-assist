@@ -16,6 +16,7 @@ import { useCapture } from "@/hooks/use-capture"
 import { useDesktop } from "@/hooks/use-desktop"
 import { useDevices } from "@/hooks/use-devices"
 import { useLocalAsr } from "@/hooks/use-local-asr"
+import { useLocalMt } from "@/hooks/use-local-mt"
 import { usePathname } from "@/hooks/use-pathname"
 import { useProviders } from "@/hooks/use-providers"
 import { useSessions } from "@/hooks/use-sessions"
@@ -25,7 +26,7 @@ import { savedOpening, savedPrep } from "@/lib/prep"
 import { loadPreferences, parseKeyterms, savedDockLayout, savedPinned, savedReplyPauseMs, savedSource, savedTidyOriginal, savePreferences } from "@/lib/preferences"
 import type { ReplyProvider } from "@/lib/reply-client"
 import { useKeyChecks } from "@/lib/key-check-store"
-import { recognitionHealth, replyHealth } from "@/lib/health"
+import { localHealth, recognitionHealth, replyHealth } from "@/lib/health"
 import { MODEL_USE_LABEL, modelUse } from "@/lib/model-use"
 import { defaultRecognizer, effectiveMicMode, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer, suppliesChinese } from "@/lib/recognizers"
 import { replyProviderLabel } from "@/lib/reply-providers"
@@ -54,6 +55,8 @@ export function App() {
   const [recognize, setRecognize] = useState(() => resolveRecognize(loadPreferences()))
   const [suggestReply, setSuggestReply] = useState(() => loadPreferences().suggestReply ?? true)
   const [translateByModel, setTranslateByModel] = useState(() => loadPreferences().translateByModel ?? true)
+  const [translator, setTranslator] = useState<"model" | "plamo">(() => (loadPreferences().translator === "plamo" ? "plamo" : "model"))
+  const localTranslation = translator === "plamo"
   const [translate, setTranslate] = useState(() => loadPreferences().translate ?? false)
   const [topic, setTopic] = useState(() => loadPreferences().topic ?? "")
   const [keytermsText, setKeytermsText] = useState(() => loadPreferences().keyterms ?? "")
@@ -80,17 +83,19 @@ export function App() {
   const usedMicMode = effectiveMicMode(micMode, recognizer)
   const micActive = micEnabled && recognize
   const micSettings = useMemo(() => ({ enabled: micActive, deviceId: micDeviceId }), [micActive, micDeviceId])
-  const currentModelUse = modelUse({ suggestReply, translateByModel, providerTranslates })
+  const currentModelUse = modelUse({ suggestReply, translateByModel: translateByModel && !localTranslation, providerTranslates })
 
   const [host] = useState(() => new ConversationHost({ prep: savedPrep(loadPreferences().prep), opening: savedOpening(loadPreferences().opening), original: savedTidyOriginal(loadPreferences()) }))
   const { prep, opening, original: tidyOriginal } = useSyncExternalStore(host.topicTidy.subscribe, host.topicTidy.getSnapshot)
   const { conversation } = host
+  const localMtWanted = localTranslation && translateByModel && !providerTranslates
+  const localMt = useLocalMt(host.translator, localMtWanted)
   const keyterms = useMemo(() => parseKeyterms(keytermsText), [keytermsText])
   const topicRef = useRef(topic)
   useEffect(() => {
     topicRef.current = topic
-    host.configure({ topic, keyterms, opening: opening?.sentences.map((sentence) => sentence.ja).join(""), difficulty, replyPauseMs, suggestReply, translateByModel, providerTranslates }, { provider: replyProvider, deepseekModel, deepseekThinking })
-  }, [host, topic, keyterms, opening, difficulty, replyPauseMs, suggestReply, translateByModel, providerTranslates, replyProvider, deepseekModel, deepseekThinking])
+    host.configure({ topic, keyterms, opening: opening?.sentences.map((sentence) => sentence.ja).join(""), difficulty, replyPauseMs, suggestReply, translateByModel, providerTranslates, localTranslation }, { provider: replyProvider, deepseekModel, deepseekThinking })
+  }, [host, topic, keyterms, opening, difficulty, replyPauseMs, suggestReply, translateByModel, providerTranslates, localTranslation, replyProvider, deepseekModel, deepseekThinking])
 
   const snapshot = useSyncExternalStore(conversation.subscribe, conversation.getSnapshot)
 
@@ -128,6 +133,7 @@ export function App() {
       recognize,
       suggestReply,
       translateByModel,
+      translator,
       translate,
       topic,
       prep,
@@ -148,7 +154,7 @@ export function App() {
       conversationPinned: pinned,
       dockLayout,
     })
-  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode, pinned, dockLayout])
+  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode, pinned, dockLayout])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -174,6 +180,7 @@ export function App() {
     currentModelUse === "none"
       ? undefined
       : { label: replyProviderLabel(replyProvider), use: MODEL_USE_LABEL[currentModelUse], health: replyHealth(replyProvider, providers.configured, snapshot, keyChecks) }
+  const translationPart = localMtWanted ? { label: "本地 PLaMo", health: localHealth(localMt.status) } : undefined
   const openSettings = () => navigate("/settings")
 
   const reply = <ReplyPanel snapshot={snapshot} conversation={conversation} suggestReply={suggestReply} />
@@ -205,6 +212,10 @@ export function App() {
           suggestReply={suggestReply}
           onSuggestReplyChange={setSuggestReply}
           providerTranslates={providerTranslates}
+          translator={translator}
+          onTranslatorChange={setTranslator}
+          localMt={localMt.status}
+          onLocalMtRetry={localMt.retry}
           replyProvider={replyProvider}
           onReplyProviderChange={setReplyProvider}
           deepseekModel={deepseekModel}
@@ -270,7 +281,7 @@ export function App() {
               onAutoGainChange={setAutoGain}
               monitoring={capture.monitoring}
               onMonitoringChange={(checked) => void capture.setMonitoring(checked)}
-              status={<StatusLine recognition={recognitionPart} model={modelPart} onOpenSettings={openSettings} />}
+              status={<StatusLine recognition={recognitionPart} translation={translationPart} model={modelPart} onOpenSettings={openSettings} />}
               onOpenDetails={() => setDetailsOpen(true)}
               onOpenRecordings={() => navigate("/recordings")}
               onResetLayout={desktop ? () => setDockResetCount((count) => count + 1) : undefined}
@@ -318,7 +329,7 @@ export function App() {
           phase={capture.phase}
           phoneConnected={phoneReady}
           autoGain={autoGain}
-          status={<StatusLine recognition={recognitionPart} model={modelPart} />}
+          status={<StatusLine recognition={recognitionPart} translation={translationPart} model={modelPart} />}
         />
       </div>
     </>

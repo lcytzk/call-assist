@@ -1,4 +1,5 @@
 import type { LocalAsrStatus } from "@api/local-asr/types"
+import type { LocalMtStatus } from "@api/local-mt/types"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import { Switch } from "@workspace/ui/components/switch"
@@ -35,6 +36,10 @@ export interface SettingsPageProps {
   suggestReply: boolean
   onSuggestReplyChange: (suggestReply: boolean) => void
   providerTranslates: boolean
+  translator: "model" | "plamo"
+  onTranslatorChange: (translator: "model" | "plamo") => void
+  localMt: LocalMtStatus
+  onLocalMtRetry: () => void
   replyProvider: ReplyProvider
   onReplyProviderChange: (provider: ReplyProvider) => void
   deepseekModel: string
@@ -134,7 +139,13 @@ export function SettingsPage(props: SettingsPageProps) {
   const utteranceUnsupported = !recognizer.utterance
   const micMode = effectiveMicMode(props.micMode, recognizer)
   const replyIsDeepseek = props.replyProvider === "deepseek"
-  const use = modelUse(props)
+  const localTranslation = props.translator === "plamo"
+  const use = modelUse({ ...props, translateByModel: props.translateByModel && !localTranslation })
+  const translates = props.translateByModel && !props.providerTranslates
+  const translatorOptions: Option<"model" | "plamo">[] = [
+    { id: "model", label: "云端模型", summary: "默认，用下面选的模型" },
+    { id: "plamo", label: "PLaMo 3 2B", tag: "本地", summary: "这台 Mac 上翻译", status: localTranslation ? localCardStatus(props.localMt) : undefined },
+  ]
   const recognizerKeys = [...new Set(RECOGNIZERS.flatMap((option) => option.keyName || []))]
   const configuredKeys = [...recognizerKeys, ...(use !== "none" && replyIsDeepseek ? [DEEPSEEK_KEY] : [])].filter((keyName) => props.configured?.[keyName]).join(",")
 
@@ -198,8 +209,15 @@ export function SettingsPage(props: SettingsPageProps) {
             翻译
             {props.providerTranslates && <span className="ml-1.5 text-xs text-muted-foreground">{recognizer.alwaysTranslates ? "由识别服务翻译（同传）" : `由 ${recognizer.shortName} 翻译`}</span>}
           </span>
-          <Switch checked={props.translateByModel && !props.providerTranslates} disabled={props.providerTranslates} onCheckedChange={props.onTranslateByModelChange} />
+          <Switch checked={translates} disabled={props.providerTranslates} onCheckedChange={props.onTranslateByModelChange} />
         </label>
+        {translates && (
+          <>
+            <OptionCards name="翻译方式" options={translatorOptions} value={props.translator} onChange={props.onTranslatorChange} />
+            {localTranslation && <LocalMtPanel status={props.localMt} onRetry={props.onLocalMtRetry} suggestReply={props.suggestReply} />}
+            <p className="text-xs text-muted-foreground">Built with PLaMo</p>
+          </>
+        )}
         <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
           <span>建议回复</span>
           <Switch checked={props.suggestReply} onCheckedChange={props.onSuggestReplyChange} />
@@ -363,11 +381,11 @@ function localCardStatus(status: LocalAsrStatus | undefined): Option<string>["st
   return status?.state === "error" ? { text: "出错", tone: "bad" } : undefined
 }
 
-function LocalAsrPanel({ status, onRetry }: { status: LocalAsrStatus; onRetry: () => void }) {
+function LocalStatusLine({ name, status, onRetry }: { name: string; status: LocalAsrStatus; onRetry: () => void }) {
   return (
-    <div className="flex flex-col gap-1 text-xs" aria-live="polite">
+    <>
       <p>
-        本地识别：
+        {name}：
         {status.state === "off" && <span className="text-muted-foreground">未启动</span>}
         {status.state === "starting" && <span className="text-muted-foreground">启动中…（载入模型并预热）</span>}
         {status.state === "ready" && (
@@ -384,7 +402,27 @@ function LocalAsrPanel({ status, onRetry }: { status: LocalAsrStatus; onRetry: (
           重试
         </Button>
       )}
+    </>
+  )
+}
+
+function LocalAsrPanel({ status, onRetry }: { status: LocalAsrStatus; onRetry: () => void }) {
+  return (
+    <div className="flex flex-col gap-1 text-xs" aria-live="polite">
+      <LocalStatusLine name="本地识别" status={status} onRetry={onRetry} />
       <p className="leading-snug text-muted-foreground">不用 key，不联网。只在选中它且「识别」开着时运行（常驻约 2.6 GB 内存，载入时峰值约 4 GB），换成别的识别服务、关掉识别或页面后退出。只出日语原文，中文由下面的模型翻译。</p>
+    </div>
+  )
+}
+
+function LocalMtPanel({ status, onRetry, suggestReply }: { status: LocalMtStatus; onRetry: () => void; suggestReply: boolean }) {
+  return (
+    <div className="flex flex-col gap-1 text-xs" aria-live="polite">
+      <LocalStatusLine name="本地翻译" status={status} onRetry={onRetry} />
+      <p className="leading-snug text-muted-foreground">
+        不用 key，不联网，只在选中时运行（内存峰值约 4.3 GB）。翻译出错时只显示日语和错误，不会改用云端。
+        {suggestReply && "建议回复仍由下面的模型生成，对话文字会发给它。"}
+      </p>
     </div>
   )
 }

@@ -99,6 +99,8 @@ export interface TranscriptEntry {
   translation?: string
   /** The model's Chinese for what the other party said. */
   zh?: string
+  /** Why the local translation of this line failed. */
+  zhError?: string
   heard?: HeardCorrection
   reply?: ReplyBody
   replyError?: string

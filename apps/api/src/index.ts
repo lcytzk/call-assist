@@ -15,6 +15,8 @@ import { checkKey, probeRealtime } from "./key-check.ts"
 import { DASHSCOPE_REGION_NAME, EnvFileSecrets, SecretInputError, WRITABLE_SECRET_NAMES, saveSecret } from "./secrets.ts"
 import { localAsrCommand, LocalAsrEngine } from "./local-asr/engine.ts"
 import { localAsrPages } from "./local-asr/routes.ts"
+import { localMtCommand, LocalMtEngine } from "./local-mt/engine.ts"
+import { localMtPages } from "./local-mt/routes.ts"
 import { replyRoutes } from "./reply/service.ts"
 import { providerStatuses } from "./stt/registry.ts"
 import { readingOf } from "./stt-session.ts"
@@ -45,6 +47,7 @@ const envFilePath = process.env.CALL_ASSIST_ENV_FILE ?? join(appRoot, ".env.loca
 const secrets = new EnvFileSecrets(envFilePath)
 initAnalyzer()
 const localAsr = new LocalAsrEngine(localAsrCommand(appRoot))
+const localMt = new LocalMtEngine(localMtCommand(appRoot))
 const sessions = new SessionManager({ store, devices: deviceStates, secrets, localAsr })
 const app = new Hono()
 
@@ -132,6 +135,9 @@ app.route("/api/reply", replyRoutes({ secrets, log: console.log }))
 app.route("/api/sessions", sessionRoutes(store))
 app.get("/api/local-asr", (c) => c.json(localAsr.status))
 const localAsrPage = localAsrPages(localAsr)
+app.get("/api/local-mt", (c) => c.json(localMt.status))
+const localMtPage = localMtPages(localMt)
+const localPages: Record<string, typeof localAsrPage> = { "/api/local-asr/ws": localAsrPage, "/api/local-mt/ws": localMtPage }
 
 const webDist = process.env.WEB_DIST
 if (webDist) {
@@ -145,7 +151,7 @@ const wss = new WebSocketServer({ noServer: true })
 
 server.on("upgrade", (request: IncomingMessage, socket, head) => {
   const url = new URL(request.url ?? "/", "http://localhost")
-  const handle = url.pathname === "/api/stream" ? handleStream : url.pathname === "/api/local-asr/ws" ? (ws: import("ws").WebSocket) => localAsrPage(ws, url.searchParams.get("client") ?? "") : undefined
+  const handle = url.pathname === "/api/stream" ? handleStream : localPages[url.pathname] ? (ws: import("ws").WebSocket) => localPages[url.pathname](ws, url.searchParams.get("client") ?? "") : undefined
   if (!handle || !isAllowedOrigin(request.headers.origin, request.headers.host, request.headers["x-forwarded-host"])) {
     socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n")
     socket.destroy()
@@ -230,6 +236,7 @@ function shutdown(): void {
   shuttingDown = true
   sessions.endAllNow()
   localAsr.killNow()
+  localMt.killNow()
   watcher?.stop()
 }
 

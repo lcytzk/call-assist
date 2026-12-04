@@ -52,6 +52,8 @@ function ChineseSlot({ entry, pending, featured }: { entry: TranscriptEntry; pen
         </span>
       ) : pending ? (
         <span className="text-muted-foreground">翻译中…</span>
+      ) : entry.zhError ? (
+        <span className="text-xs break-words text-destructive">翻译失败：{entry.zhError}</span>
       ) : (
         <span className="text-muted-foreground/60">中文</span>
       )}
@@ -341,7 +343,7 @@ export function ConversationPanel({ snapshot, conversation, manualInput, mic, re
                   key={entry.id}
                   entry={entry}
                   featured={entry.id === latestOtherId}
-                  pending={snapshot.pending[entry.id] !== undefined && snapshot.translating[entry.id]}
+                  pending={snapshot.localPending[entry.id] || (snapshot.pending[entry.id] !== undefined && snapshot.translating[entry.id])}
                 />
               ),
             )

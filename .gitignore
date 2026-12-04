@@ -33,3 +33,6 @@ dist-ssr
 *.tsbuildinfo
 data/
 !.env.local.example
+
+# e2e build output
+dist-e2e/
