@@ -21,3 +21,16 @@ log per model, the 16 kHz `audio.wav` and `segments.json`.
 - There is no reference transcript, so no error rate is computed.
 
 Model repos and pinned revisions are in `models.py`.
+
+## Cloud comparison (uploads audio, paid)
+
+For a finished local run, using the keys in the app's `.env.local`:
+
+```sh
+T=../apps/api/node_modules/.bin/tsx
+$T cloud.mts --skip qwen-livetranslate data/results/<run>   # the app's adapters
+$T cloud_audio31.mts data/results/<run>                     # qwen-audio-3.1-asr-flash-streaming
+data/venv/bin/python cloud_report.py data/results/<run>     # transcripts-cloud.md
+```
+
+Results are kept in `<run>/cloud/`; a file that exists is never uploaded again.
