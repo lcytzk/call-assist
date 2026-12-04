@@ -36,3 +36,13 @@ data/venv/bin/python cloud_report.py data/results/<run>     # transcripts-cloud.
 Results are kept in `<run>/cloud/`; a file that exists is never uploaded again.
 
 `qwen_tune.py <mlxaudio|mlxq3> <8bit|4bit>` compares Qwen3-ASR configurations over the segments of the two podcast runs (see DESIGN.md, 本地识别).
+
+## Cleanup (2026-12-04)
+
+Local Qwen3-ASR-1.7B 8bit was chosen and is part of the app, with its own model and environment in
+`data/local-asr/` (`local-asr/setup.sh`); nothing in the app depends on this directory.
+
+Removed from `data/`: the models for Whisper large-v3-turbo, Voxtral Mini 4B Realtime 4bit,
+SenseVoiceSmall, Qwen3-ASR 4bit and the benchmark's copy of Qwen3-ASR 8bit; `dropped/` and
+`results/kyoko-partial/`. Kept: the audio, the other results, logs and `venv`.
+To rerun a comparison, `./run.sh setup` downloads the models again.
