@@ -7,11 +7,11 @@ import time
 import psutil
 
 
-def peak_footprint_bytes():
+def peak_footprint_bytes(pid=None):
     """macOS lifetime peak phys_footprint: includes Metal allocations, unlike RSS."""
     buf = (ctypes.c_uint64 * 64)()
     libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
-    if libproc.proc_pid_rusage(os.getpid(), 4, ctypes.byref(buf)) != 0:
+    if libproc.proc_pid_rusage(pid or os.getpid(), 4, ctypes.byref(buf)) != 0:
         return None
     uuid_words, index_of_lifetime_max = 2, 28
     return buf[uuid_words + index_of_lifetime_max]
