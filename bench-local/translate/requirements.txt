@@ -1,0 +1,6 @@
+mlx==0.32.5
+mlx-lm>=0.31
+numba
+transformers
+huggingface_hub
+psutil
