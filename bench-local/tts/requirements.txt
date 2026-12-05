@@ -1,0 +1,5 @@
+mlx-audio
+psutil
+soundfile
+numpy
+mlx-whisper
