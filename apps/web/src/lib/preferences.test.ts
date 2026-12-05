@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { savedPinned, savedTidyOriginal } from "./preferences"
+import { savedPinned, savedSwitchPanelOpen, savedTidyOriginal } from "./preferences"
 
 describe("savedPinned", () => {
   it("is off unless it was saved as on", () => {
@@ -15,5 +15,13 @@ describe("savedTidyOriginal", () => {
     expect(savedTidyOriginal({ tidyOriginal: "  " })).toBeUndefined()
     expect(savedTidyOriginal({})).toBeUndefined()
     expect(savedTidyOriginal({ tidyOriginal: 3 as unknown as string })).toBeUndefined()
+  })
+})
+
+describe("savedSwitchPanelOpen", () => {
+  it("is open unless it was folded", () => {
+    expect(savedSwitchPanelOpen({})).toBe(true)
+    expect(savedSwitchPanelOpen({ switchPanelOpen: true })).toBe(true)
+    expect(savedSwitchPanelOpen({ switchPanelOpen: false })).toBe(false)
   })
 })

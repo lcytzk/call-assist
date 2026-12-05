@@ -2,7 +2,6 @@ import type { LocalAsrStatus } from "@api/local-asr/types"
 import type { LocalMtStatus } from "@api/local-mt/types"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
-import { Switch } from "@workspace/ui/components/switch"
 import { ArrowLeft, Mic } from "lucide-react"
 import { useEffect } from "react"
 import { KeyRow } from "@/components/key-row"
@@ -16,7 +15,7 @@ import type { Health } from "@/lib/health"
 import { cn } from "@workspace/ui/lib/utils"
 import { modelUse } from "@/lib/model-use"
 import { REPLY_PAUSE_OPTIONS_MS } from "@/lib/preferences"
-import { effectiveMicMode, RECOGNIZERS, type RecognizerId, recognizerById, UTTERANCE_UNSUPPORTED } from "@/lib/recognizers"
+import { RECOGNIZERS, type RecognizerId, recognizerById } from "@/lib/recognizers"
 import { DEEPSEEK_KEY, REPLY_PROVIDERS } from "@/lib/reply-providers"
 
 const THINKING_OPTIONS = [
@@ -29,12 +28,8 @@ const THINKING_OPTIONS = [
 export interface SettingsPageProps {
   recognizer: RecognizerId
   onRecognizerChange: (recognizer: RecognizerId) => void
-  translate: boolean
-  onTranslateChange: (translate: boolean) => void
   translateByModel: boolean
-  onTranslateByModelChange: (translateByModel: boolean) => void
   suggestReply: boolean
-  onSuggestReplyChange: (suggestReply: boolean) => void
   providerTranslates: boolean
   translator: "model" | "plamo"
   onTranslatorChange: (translator: "model" | "plamo") => void
@@ -51,17 +46,8 @@ export interface SettingsPageProps {
   replyPauseMs: number
   onReplyPauseMsChange: (ms: number) => void
   micEnabled: boolean
-  onMicEnabledChange: (enabled: boolean) => void
-  micGate: boolean
-  onMicGateChange: (enabled: boolean) => void
-  micMode: "realtime" | "utterance"
-  onMicModeChange: (mode: "realtime" | "utterance") => void
-  otherGate: boolean
-  onOtherGateChange: (enabled: boolean) => void
   micDeviceId: string | undefined
   onMicDeviceIdChange: (deviceId: string | undefined) => void
-  ordinaryCall: boolean
-  onOrdinaryCallChange: (enabled: boolean) => void
   recording: boolean
   configured: Record<string, boolean> | undefined
   recognizerInfo: ProviderStatus | undefined
@@ -136,8 +122,6 @@ function OptionCards<Id extends string>({
 
 export function SettingsPage(props: SettingsPageProps) {
   const recognizer = recognizerById(props.recognizer)
-  const utteranceUnsupported = !recognizer.utterance
-  const micMode = effectiveMicMode(props.micMode, recognizer)
   const replyIsDeepseek = props.replyProvider === "deepseek"
   const localTranslation = props.translator === "plamo"
   const use = modelUse({ ...props, translateByModel: props.translateByModel && !localTranslation })
@@ -166,7 +150,7 @@ export function SettingsPage(props: SettingsPageProps) {
         <h1 className="text-base font-semibold tracking-tight">设置</h1>
       </header>
 
-      <p className="px-1 text-xs text-muted-foreground">「代我说日语」的开关和调试项在主界面顶栏下面的一条里。</p>
+      <p className="px-1 text-xs text-muted-foreground">所有开关（识别、翻译、建议回复、麦克风、代我说日语等）都在主界面的「开关」面板里，这里只选识别服务、模型和密钥。</p>
 
       <section className="flex flex-col gap-2 rounded-xl border bg-card p-3">
         <h2 className="text-sm font-medium">识别</h2>
@@ -184,35 +168,10 @@ export function SettingsPage(props: SettingsPageProps) {
         ) : (
           <KeyRow keyName={recognizer.keyName} configured={props.configured?.[recognizer.keyName]} check={recognizerCheck} onSaved={props.onKeySaved} />
         )}
-        {recognizer.translateOption && (
-          <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
-            <span>
-              同时翻译成中文
-              <span className="ml-1.5 text-xs text-muted-foreground">默认关</span>
-            </span>
-            <Switch checked={props.translate} disabled={props.recording} onCheckedChange={props.onTranslateChange} />
-          </label>
-        )}
-        {!recognizer.local && (
-          <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
-            <span>
-              对方：没说话时不上传
-              <span className="ml-1.5 text-xs text-muted-foreground">省识别费用，默认关</span>
-            </span>
-            <Switch checked={props.otherGate} disabled={props.recording} onCheckedChange={props.onOtherGateChange} />
-          </label>
-        )}
       </section>
 
       <section className="flex flex-col gap-2 rounded-xl border bg-card p-3">
         <h2 className="text-sm font-medium">翻译与建议回复（模型）</h2>
-        <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
-          <span>
-            翻译
-            {props.providerTranslates && <span className="ml-1.5 text-xs text-muted-foreground">{recognizer.alwaysTranslates ? "由识别服务翻译（同传）" : `由 ${recognizer.shortName} 翻译`}</span>}
-          </span>
-          <Switch checked={translates} disabled={props.providerTranslates} onCheckedChange={props.onTranslateByModelChange} />
-        </label>
         {translates && (
           <>
             <OptionCards name="翻译方式" options={translatorOptions} value={props.translator} onChange={props.onTranslatorChange} />
@@ -220,11 +179,6 @@ export function SettingsPage(props: SettingsPageProps) {
             <p className="text-xs text-muted-foreground">Built with PLaMo</p>
           </>
         )}
-        <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
-          <span>建议回复</span>
-          <Switch checked={props.suggestReply} onCheckedChange={props.onSuggestReplyChange} />
-        </label>
-
         {use === "none" ? (
           <p className="text-xs text-muted-foreground">模型未使用</p>
         ) : (
@@ -289,43 +243,7 @@ export function SettingsPage(props: SettingsPageProps) {
           <Mic className="size-4" aria-hidden />
           我的麦克风
         </h2>
-        <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
-          <span>
-            识别我说的话
-            <span className="ml-1.5 text-xs text-muted-foreground">识别你说的日语，让建议回复知道你实际说了什么</span>
-          </span>
-          <Switch checked={props.micEnabled} disabled={props.recording} onCheckedChange={props.onMicEnabledChange} />
-        </label>
-        {props.micEnabled && (
-          <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
-            <span>
-              识别方式
-              <span className="ml-1.5 text-xs text-muted-foreground">
-                {utteranceUnsupported ? UTTERANCE_UNSUPPORTED : recognizer.local ? "本地识别只有逐句，声音不发给云端" : micMode === "utterance" ? "说完一句再识别，结果晚一点出现，按说话先后排好" : "边说边出字"}
-              </span>
-            </span>
-            <select
-              value={micMode}
-              disabled={props.recording || recognizer.local}
-              onChange={(event) => props.onMicModeChange(event.target.value as "realtime" | "utterance")}
-              className={cn(FIELD_CLASS, "w-auto")}
-            >
-              <option value="realtime">实时</option>
-              <option value="utterance" disabled={utteranceUnsupported}>
-                逐句（非实时）
-              </option>
-            </select>
-          </label>
-        )}
-        {props.micEnabled && micMode === "realtime" && (
-          <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
-            <span>
-              没说话时不上传
-              <span className="ml-1.5 text-xs text-muted-foreground">省识别费用，默认关</span>
-            </span>
-            <Switch checked={props.micGate} disabled={props.recording} onCheckedChange={props.onMicGateChange} />
-          </label>
-        )}
+        {!props.micEnabled && <p className="text-xs text-muted-foreground">「我的麦克风」没有打开，在主界面的开关面板里打开。</p>}
         {props.micEnabled && (
           <label className="flex flex-col gap-0.5 text-sm">
             <span className="text-xs text-muted-foreground">麦克风</span>
@@ -346,20 +264,6 @@ export function SettingsPage(props: SettingsPageProps) {
           </label>
         )}
         {props.recording && <p className="text-xs text-muted-foreground">正在录音，停止后才能更改。</p>}
-      </section>
-
-      <section className="flex flex-col gap-1 rounded-xl border bg-card p-3">
-        <h2 className="text-sm font-medium">实验</h2>
-        <label className="flex min-h-8 items-center justify-between gap-3 text-sm">
-          <span>
-            普通电话
-            <span className="ml-1.5 text-xs text-muted-foreground">未验证</span>
-          </span>
-          <Switch checked={props.ordinaryCall} disabled={props.recording} onCheckedChange={props.onOrdinaryCallChange} />
-        </label>
-        <p className="text-xs leading-snug text-muted-foreground">
-          只录手机自带拨号打的电话，这台手机还没验证过；默认关闭时录的是「手机声音」（楽天 Link 等网络电话、手机里的视频，手机照常出声）。
-        </p>
       </section>
     </div>
   )

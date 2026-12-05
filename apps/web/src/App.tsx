@@ -9,7 +9,7 @@ import { CaptureErrorAlert } from "@/components/meters-card"
 import { PhoneAlerts } from "@/components/phone-status"
 import { OpeningCard } from "@/components/opening-card"
 import { PhrasesCard, WordsCard } from "@/components/prep-card"
-import { SpeakPanel } from "@/components/speak-panel"
+import { SwitchDock, SwitchPanelBody, SwitchSheet } from "@/components/switch-panel"
 import { RecordingsPage } from "@/components/recordings-page"
 import { ReplyPanel } from "@/components/reply-panel"
 import { SettingsPage } from "@/components/settings-page"
@@ -25,12 +25,12 @@ import { useSpeak } from "@/hooks/use-speak"
 import { ConversationHost } from "@/lib/conversation-host"
 import { applyLatencyDefaults } from "@/lib/os-model"
 import { savedOpening, savedPrep } from "@/lib/prep"
-import { loadPreferences, parseKeyterms, savedDockLayout, savedPinned, savedReplyPauseMs, savedSource, savedTidyOriginal, savePreferences } from "@/lib/preferences"
+import { loadPreferences, parseKeyterms, savedDockLayout, savedPinned, savedReplyPauseMs, savedSource, savedSwitchPanelOpen, savedTidyOriginal, savePreferences } from "@/lib/preferences"
 import type { ReplyProvider } from "@/lib/reply-client"
 import { useKeyChecks } from "@/lib/key-check-store"
 import { localHealth, recognitionHealth, replyHealth } from "@/lib/health"
 import { MODEL_USE_LABEL, modelUse } from "@/lib/model-use"
-import { defaultRecognizer, effectiveMicMode, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer, suppliesChinese } from "@/lib/recognizers"
+import { defaultRecognizer, effectiveMicMode, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer, suppliesChinese, UTTERANCE_UNSUPPORTED } from "@/lib/recognizers"
 import { replyProviderLabel } from "@/lib/reply-providers"
 import { savedSpeakSettings } from "@/lib/speak-settings"
 import { ORDINARY_CALL, PHONE_SOUND } from "@/lib/sources"
@@ -81,7 +81,8 @@ export function App() {
   const [micMode, setMicMode] = useState<"realtime" | "utterance">(() => (loadPreferences().micMode === "utterance" ? "utterance" : "realtime"))
   const [speakForMe, setSpeakForMe] = useState(() => loadPreferences().speakForMe === true)
   const [speakSettings, setSpeakSettings] = useState(() => savedSpeakSettings(loadPreferences()))
-  const [speakPanelOpen, setSpeakPanelOpen] = useState(() => loadPreferences().speakPanelOpen === true)
+  const [switchPanelOpen, setSwitchPanelOpen] = useState(() => savedSwitchPanelOpen(loadPreferences()))
+  const [switchSheetOpen, setSwitchSheetOpen] = useState(false)
   const speakBackend = useSpeak(speakForMe, speakSettings, activeSerial)
   const providers = useProviders()
   const recognizer = recognizerById(recognizerChoice ?? defaultRecognizer(providers.configured))
@@ -162,9 +163,9 @@ export function App() {
       dockLayout,
       speakForMe,
       speak: speakSettings,
-      speakPanelOpen,
+      switchPanelOpen,
     })
-  }, [speakForMe, speakSettings, speakPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode, pinned, dockLayout])
+  }, [speakForMe, speakSettings, switchPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode, pinned, dockLayout])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -209,18 +210,47 @@ export function App() {
     />
   )
 
+  const switchBody = (
+    <SwitchPanelBody
+      recording={recording}
+      call={{ recognize, onRecognizeChange: setRecognize, autoGain, onAutoGainChange: setAutoGain, monitoring: capture.monitoring, onMonitoringChange: (on) => void capture.setMonitoring(on) }}
+      recognition={{
+        localRecognizer: recognizer.local === true,
+        translateOption: recognizer.translateOption === true,
+        translate,
+        onTranslateChange: setTranslate,
+        otherGate,
+        onOtherGateChange: setOtherGate,
+        micEnabled,
+        onMicEnabledChange: setMicEnabled,
+        micMode: usedMicMode,
+        onMicModeChange: setMicMode,
+        utteranceUnsupported: !recognizer.utterance,
+        utteranceUnsupportedHint: UTTERANCE_UNSUPPORTED,
+        micGate,
+        onMicGateChange: setMicGate,
+      }}
+      replies={{
+        translates: translateByModel && !providerTranslates,
+        providerTranslates,
+        providerTranslatesNote: recognizer.alwaysTranslates ? "由识别服务翻译（同传）" : `由 ${recognizer.shortName} 翻译`,
+        onTranslatesChange: setTranslateByModel,
+        suggestReply,
+        onSuggestReplyChange: setSuggestReply,
+      }}
+      speak={{ enabled: speakForMe, onEnabledChange: setSpeakForMe, settings: speakSettings, onSettingsChange: setSpeakSettings, status: speakBackend.status, error: speakBackend.error, onStatus: speakBackend.setStatus }}
+      experiments={{ ordinaryCall: source === ORDINARY_CALL, onOrdinaryCallChange: (on) => setSource(on ? ORDINARY_CALL : PHONE_SOUND) }}
+    />
+  )
+
   return (
     <>
       {onSettings && (
         <SettingsPage
           recognizer={recognizer.id}
           onRecognizerChange={setRecognizerChoice}
-          translate={translate}
-          onTranslateChange={setTranslate}
           translateByModel={translateByModel}
-          onTranslateByModelChange={setTranslateByModel}
           suggestReply={suggestReply}
-          onSuggestReplyChange={setSuggestReply}
           providerTranslates={providerTranslates}
           translator={translator}
           onTranslatorChange={setTranslator}
@@ -237,17 +267,8 @@ export function App() {
           replyPauseMs={replyPauseMs}
           onReplyPauseMsChange={setReplyPauseMs}
           micEnabled={micEnabled}
-          onMicEnabledChange={setMicEnabled}
-          micGate={micGate}
-          onMicGateChange={setMicGate}
-          micMode={micMode}
-          onMicModeChange={setMicMode}
-          otherGate={otherGate}
-          onOtherGateChange={setOtherGate}
           micDeviceId={micDeviceId}
           onMicDeviceIdChange={setMicDeviceId}
-          ordinaryCall={source === ORDINARY_CALL}
-          onOrdinaryCallChange={(enabled) => setSource(enabled ? ORDINARY_CALL : PHONE_SOUND)}
           recording={recording}
           configured={providers.configured}
           recognizerInfo={providers.stt.find((provider) => provider.id === recognizer.id)}
@@ -283,14 +304,8 @@ export function App() {
               speaking={capture.speaking}
               elapsedMs={capture.stats.elapsedMs}
               meter={capture.meter}
-              recognize={recognize}
-              onRecognizeChange={setRecognize}
-              suggestReply={suggestReply}
-              onSuggestReplyChange={setSuggestReply}
-              autoGain={autoGain}
-              onAutoGainChange={setAutoGain}
-              monitoring={capture.monitoring}
-              onMonitoringChange={(checked) => void capture.setMonitoring(checked)}
+              switchesOpen={desktop ? switchPanelOpen : switchSheetOpen}
+              onToggleSwitches={() => (desktop ? setSwitchPanelOpen((open) => !open) : setSwitchSheetOpen(true))}
               status={<StatusLine recognition={recognitionPart} translation={translationPart} model={modelPart} onOpenSettings={openSettings} />}
               onOpenDetails={() => setDetailsOpen(true)}
               onOpenRecordings={() => navigate("/recordings")}
@@ -301,17 +316,6 @@ export function App() {
           pinnedBar={<PinnedBar recording={recording} phase={capture.phase} speaking={capture.speaking} elapsedMs={capture.stats.elapsedMs} onStop={capture.stop} onUnpin={() => setPinned(false)} />}
           alerts={
             <>
-              <SpeakPanel
-                enabled={speakForMe}
-                onEnabledChange={setSpeakForMe}
-                settings={speakSettings}
-                onSettingsChange={setSpeakSettings}
-                open={speakPanelOpen}
-                onOpenChange={setSpeakPanelOpen}
-                status={speakBackend.status}
-                error={speakBackend.error}
-                onStatus={speakBackend.setStatus}
-              />
               <PhoneAlerts devices={devices} fetchError={fetchError} serial={activeSerial} />
               <CaptureErrorAlert error={capture.error} />
               {capture.monitorError && (
@@ -321,6 +325,7 @@ export function App() {
               )}
             </>
           }
+          switches={<SwitchDock open={switchPanelOpen} onOpenChange={setSwitchPanelOpen}>{switchBody}</SwitchDock>}
           conversation={
             <ConversationPanel
               snapshot={snapshot}
@@ -343,6 +348,11 @@ export function App() {
           onDockLayoutChange={setDockLayout}
           dockResetCount={dockResetCount}
         />
+        {!desktop && (
+          <SwitchSheet open={switchSheetOpen} onOpenChange={setSwitchSheetOpen}>
+            {switchBody}
+          </SwitchSheet>
+        )}
         <DetailsDialog
           open={detailsOpen}
           onOpenChange={setDetailsOpen}

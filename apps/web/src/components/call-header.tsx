@@ -1,8 +1,7 @@
 import type { DevicesResponse } from "@api/types"
 import { Button } from "@workspace/ui/components/button"
-import { Switch } from "@workspace/ui/components/switch"
 import { cn } from "@workspace/ui/lib/utils"
-import { Activity, History, LayoutDashboard, PinOff, Play, Settings, Square } from "lucide-react"
+import { Activity, History, LayoutDashboard, PinOff, Play, Settings, SlidersHorizontal, Square } from "lucide-react"
 import type { ReactNode } from "react"
 import { MiniMeter } from "@/components/live-view"
 import { PhoneBadge } from "@/components/phone-status"
@@ -43,15 +42,6 @@ function StopButton({ onStop }: { onStop: () => void }) {
       <Square data-icon="inline-start" aria-hidden />
       停止
     </Button>
-  )
-}
-
-function ToggleItem({ label, title, checked, disabled, onChange }: { label: string; title?: string; checked: boolean; disabled?: boolean; onChange: (checked: boolean) => void }) {
-  return (
-    <label className="flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap" title={title}>
-      <span>{label}</span>
-      <Switch size="sm" checked={checked} disabled={disabled} onCheckedChange={onChange} />
-    </label>
   )
 }
 
@@ -120,14 +110,8 @@ interface HeaderProps extends CallStateProps {
   onStart: () => void
   onStop: () => void
   meter: LevelMeter
-  recognize: boolean
-  onRecognizeChange: (on: boolean) => void
-  suggestReply: boolean
-  onSuggestReplyChange: (on: boolean) => void
-  autoGain: boolean
-  onAutoGainChange: (on: boolean) => void
-  monitoring: boolean
-  onMonitoringChange: (on: boolean) => void
+  switchesOpen: boolean
+  onToggleSwitches: () => void
   status: ReactNode
   onOpenDetails: () => void
   onOpenRecordings: () => void
@@ -169,13 +153,6 @@ export function CallHeader(props: HeaderProps) {
         </div>
       )}
 
-      <div className="order-last flex w-full items-center gap-x-4 overflow-x-auto py-0.5 lg:order-none lg:w-auto lg:overflow-visible">
-        <ToggleItem label="识别" checked={props.recognize} disabled={recording} onChange={props.onRecognizeChange} />
-        <ToggleItem label="建议回复" checked={props.suggestReply} onChange={props.onSuggestReplyChange} />
-        <ToggleItem label="自动放大" checked={props.autoGain} onChange={props.onAutoGainChange} />
-        <ToggleItem label="监听" title="在这台电脑上播放对方的声音" checked={props.monitoring} onChange={props.onMonitoringChange} />
-      </div>
-
       <div className="hidden min-w-0 flex-1 xl:block">{props.status}</div>
 
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
@@ -184,6 +161,9 @@ export function CallHeader(props: HeaderProps) {
             <LayoutDashboard aria-hidden />
           </Button>
         )}
+        <Button variant="ghost" size="icon" aria-label="开关" aria-pressed={props.switchesOpen} title="开关" className={cn(props.switchesOpen && "bg-muted")} onClick={props.onToggleSwitches}>
+          <SlidersHorizontal aria-hidden />
+        </Button>
         <HeaderIconButton label="详情" onClick={props.onOpenDetails}>
           <Activity aria-hidden />
         </HeaderIconButton>

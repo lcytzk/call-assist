@@ -10,6 +10,7 @@ interface Props {
   header: ReactNode
   pinnedBar: ReactNode
   alerts: ReactNode
+  switches: ReactNode
   conversation: ReactNode
   reply: ReactNode
   opening: ReactNode
@@ -29,7 +30,7 @@ function ContextCard({ children }: { children: ReactNode }) {
  * One viewport tall; only the regions inside scroll. On a desktop the panels sit in a dock the user
  * arranges; pinned or on a phone the layout is fixed.
  */
-export function CallLayout({ desktop, pinned, header, pinnedBar, alerts, conversation, reply, opening, phrases, topic, words, dockLayout, onDockLayoutChange, dockResetCount }: Props) {
+export function CallLayout({ desktop, pinned, header, pinnedBar, alerts, switches, conversation, reply, opening, phrases, topic, words, dockLayout, onDockLayoutChange, dockResetCount }: Props) {
   const wide = useWide()
   const docked = desktop && !pinned
   return (
@@ -44,13 +45,18 @@ export function CallLayout({ desktop, pinned, header, pinnedBar, alerts, convers
         )}
       >
         {docked ? (
-          <DockArea
-            nodes={{ conversation, reply, phrases, topic, opening, words }}
-            wide={wide}
-            saved={dockLayout}
-            onChange={onDockLayoutChange}
-            resetCount={dockResetCount}
-          />
+          <div className="flex h-full min-h-0 gap-2">
+            <div className="min-w-0 flex-1">
+              <DockArea
+                nodes={{ conversation, reply, phrases, topic, opening, words }}
+                wide={wide}
+                saved={dockLayout}
+                onChange={onDockLayoutChange}
+                resetCount={dockResetCount}
+              />
+            </div>
+            {switches}
+          </div>
         ) : (
           <>
             {!desktop && !pinned && (

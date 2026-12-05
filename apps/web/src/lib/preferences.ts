@@ -45,10 +45,11 @@ export interface Preferences {
   micMode?: "realtime" | "utterance"
   /** How long the other party must be quiet before a reply is suggested. */
   replyPauseMs?: number
-  /** Having Japanese spoken into the call: the master switch, the debug switches, and whether their panel is open. */
+  /** Having Japanese spoken into the call: the master switch, and the debug switches. */
   speakForMe?: boolean
   speak?: Partial<SpeakSettings>
-  speakPanelOpen?: boolean
+  /** The switch panel on the desktop is open (default) or folded to its rail. */
+  switchPanelOpen?: boolean
   /** The conversation fills the whole screen; everything else is hidden. */
   conversationPinned?: boolean
   /** How the user arranged the desktop panels; absent means the default arrangement. */
@@ -80,6 +81,10 @@ export function savePreferences(preferences: Preferences): void {
 
 export function savedTidyOriginal(preferences: Preferences): string | undefined {
   return typeof preferences.tidyOriginal === "string" && preferences.tidyOriginal.trim() ? preferences.tidyOriginal : undefined
+}
+
+export function savedSwitchPanelOpen(preferences: Preferences): boolean {
+  return preferences.switchPanelOpen !== false
 }
 
 export function savedPinned(preferences: Preferences): boolean {
