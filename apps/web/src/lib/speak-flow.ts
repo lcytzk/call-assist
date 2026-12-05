@@ -18,7 +18,7 @@ export interface SpeakLine {
   note?: string
   audioId?: string
   durationMs?: number
-  output?: "phone" | "mac"
+  output?: SpeakOutput
   message?: string
   failedStep?: FailedStep
   /** The Japanese was changed by hand, so the back-translation no longer describes it. */
@@ -29,8 +29,9 @@ export interface SpeakLine {
   synthMs?: number
 }
 
-export interface SpeakFlowSettings extends Pick<SpeakSettings, "output" | "synthesize" | "synthTiming" | "playTiming" | "autoTranslate" | "backTranslate"> {
+export interface SpeakFlowSettings extends Pick<SpeakSettings, "synthesize" | "synthTiming" | "playTiming" | "autoTranslate" | "backTranslate"> {
   enabled: boolean
+  output: SpeakOutput
 }
 
 export interface SpeakFlowDeps {

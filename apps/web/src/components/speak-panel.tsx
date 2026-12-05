@@ -1,9 +1,10 @@
 import type { LocalTtsState } from "@api/local-tts/types"
-import type { InjectionState, PlayResult, SpeakStatus } from "@api/speak/types"
+import type { InjectionState, PlayResult, SpeakOutput, SpeakStatus } from "@api/speak/types"
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
 import { type ReactNode, useState } from "react"
 import { SegmentedRow, SwitchGroup, SwitchRow } from "@/components/switch-rows"
+import { type CallMode, MAC_OUTPUT_OPTIONS } from "@/lib/call-mode"
 import { speakClient } from "@/lib/speak-client"
 import type { SpeakSettings } from "@/lib/speak-settings"
 
@@ -45,7 +46,7 @@ function StatusRow({ name, state, message, children }: { name: string; state: [s
   )
 }
 
-function TryRow({ settings, disabled, onStatus }: { settings: SpeakSettings; disabled: boolean; onStatus: (status: SpeakStatus) => void }) {
+function TryRow({ settings, output, disabled, onStatus }: { settings: SpeakSettings; output: SpeakOutput; disabled: boolean; onStatus: (status: SpeakStatus) => void }) {
   const [text, setText] = useState(TRY_SENTENCE)
   const [busy, setBusy] = useState(false)
   const [made, setMade] = useState<{ id: string; durationMs: number; synthMs: number }>()
@@ -53,7 +54,7 @@ function TryRow({ settings, disabled, onStatus }: { settings: SpeakSettings; dis
   const [error, setError] = useState<string>()
 
   const play = async (id: string) => {
-    setPlayed(await speakClient.play(id, settings.output))
+    setPlayed(await speakClient.play(id, output))
     void speakClient.status().then(onStatus)
   }
   const generate = async () => {
@@ -114,29 +115,35 @@ interface Props {
   error: string | undefined
   onStatus: (status: SpeakStatus) => void
   modelLabel: string
+  mode: CallMode
 }
 
 const OFF_HINT = "先打开「代我说日语」"
 
-export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsChange, status, error, onStatus, modelLabel }: Props) {
+export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsChange, status, error, onStatus, modelLabel, mode }: Props) {
   const set = <K extends keyof SpeakSettings>(key: K, value: SpeakSettings[K]) => onSettingsChange({ ...settings, [key]: value })
   const off = !enabled
   const rowHint = off ? OFF_HINT : undefined
+  const onMac = mode === "mac"
 
   return (
     <SwitchGroup title="代我说日语">
       <SwitchRow label="启用" checked={enabled} onChange={onEnabledChange} />
-      <SegmentedRow
-        label="输出到"
-        hint={rowHint}
-        disabled={off}
-        value={settings.output}
-        options={[
-          { value: "phone", label: "手机", title: "发给手机（注入通话）" },
-          { value: "mac", label: "Mac", title: "Mac 本机播放" },
-        ]}
-        onChange={(value) => set("output", value)}
-      />
+      {onMac ? (
+        <SegmentedRow label="输出到" hint={rowHint} disabled={off} value={settings.macOutput} options={MAC_OUTPUT_OPTIONS} onChange={(value) => set("macOutput", value)} />
+      ) : (
+        <SegmentedRow
+          label="输出到"
+          hint={rowHint}
+          disabled={off}
+          value={settings.output}
+          options={[
+            { value: "phone", label: "手机", title: "发给手机（注入通话）" },
+            { value: "mac", label: "Mac", title: "Mac 本机播放" },
+          ]}
+          onChange={(value) => set("output", value)}
+        />
+      )}
       <SwitchRow label="生成语音" hint={rowHint} disabled={off} checked={settings.synthesize} onChange={(value) => set("synthesize", value)} />
       <SwitchRow label="说完自动翻译" hint={off ? OFF_HINT : "用中文说完一句马上翻成日语；关了就先放成草稿，点「翻译」才翻"} disabled={off} checked={settings.autoTranslate} onChange={(value) => set("autoTranslate", value)} />
       <SwitchRow label="回译中文" hint={off ? OFF_HINT : "在日语下面显示它的中文意思，用来核对"} disabled={off} checked={settings.backTranslate} onChange={(value) => set("backTranslate", value)} />
@@ -167,37 +174,47 @@ export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsCha
         ]}
         onChange={(value) => set("playTiming", value)}
       />
-      <SegmentedRow
-        label="注入方式"
-        hint={rowHint}
-        disabled={off}
-        value={settings.strategy}
-        options={[
-          { value: "keep-open", label: "整通", title: "整通电话保持" },
-          { value: "per-utterance", label: "按句", title: "只在念的时候打开" },
-        ]}
-        onChange={(value) => set("strategy", value)}
-      />
-      <SwitchRow label="检测到通话自动开始" hint={rowHint} disabled={off} checked={settings.autoInject} onChange={(value) => set("autoInject", value)} />
+      {onMac ? (
+        <p className="py-1 text-xs text-muted-foreground">在 Mac 上通话不经手机，语音直接进虚拟麦克风。</p>
+      ) : (
+        <>
+          <SegmentedRow
+            label="注入方式"
+            hint={rowHint}
+            disabled={off}
+            value={settings.strategy}
+            options={[
+              { value: "keep-open", label: "整通", title: "整通电话保持" },
+              { value: "per-utterance", label: "按句", title: "只在念的时候打开" },
+            ]}
+            onChange={(value) => set("strategy", value)}
+          />
+          <SwitchRow label="检测到通话自动开始" hint={rowHint} disabled={off} checked={settings.autoInject} onChange={(value) => set("autoInject", value)} />
+        </>
+      )}
 
       <div className={cn("mt-1 flex flex-col border-t pt-1", off && "opacity-50")} title={rowHint}>
         {enabled && status ? (
           <>
             <StatusRow name="引擎" state={ENGINE[status.engine.state]} message={status.engine.message} />
-            <StatusRow name="通话" state={CALL[status.call.state]} message={status.call.message} />
-            <StatusRow name="注入" state={INJECTION[status.injection.state]} message={status.injection.message}>
-              {!settings.autoInject && (
-                <Button size="xs" variant="outline" onClick={() => void speakClient.setInjection(status.injection.state === "off").then(onStatus)}>
-                  {status.injection.state === "off" ? "开始注入" : "停止注入"}
-                </Button>
-              )}
-            </StatusRow>
+            {!onMac && (
+              <>
+                <StatusRow name="通话" state={CALL[status.call.state]} message={status.call.message} />
+                <StatusRow name="注入" state={INJECTION[status.injection.state]} message={status.injection.message}>
+                  {!settings.autoInject && (
+                    <Button size="xs" variant="outline" onClick={() => void speakClient.setInjection(status.injection.state === "off").then(onStatus)}>
+                      {status.injection.state === "off" ? "开始注入" : "停止注入"}
+                    </Button>
+                  )}
+                </StatusRow>
+              </>
+            )}
           </>
         ) : (
           <p className={cn(ROW, enabled && error ? "text-destructive" : "text-muted-foreground")}>{enabled ? (error ?? "连接中…") : "未开启"}</p>
         )}
       </div>
-      <TryRow settings={settings} disabled={off} onStatus={onStatus} />
+      <TryRow settings={settings} output={onMac ? settings.macOutput : settings.output} disabled={off} onStatus={onStatus} />
     </SwitchGroup>
   )
 }

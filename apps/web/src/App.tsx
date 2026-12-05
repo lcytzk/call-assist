@@ -6,7 +6,8 @@ import { CallLayout } from "@/components/call-layout"
 import { ConversationPanel } from "@/components/conversation-panel"
 import { DetailsDialog } from "@/components/details-dialog"
 import { CaptureErrorAlert } from "@/components/meters-card"
-import { PhoneAlerts } from "@/components/phone-status"
+import { MacAppAlert, MacAppBadge } from "@/components/mac-status"
+import { PhoneAlerts, PhoneBadge } from "@/components/phone-status"
 import { OpeningCard } from "@/components/opening-card"
 import { PhrasesCard, WordsCard } from "@/components/prep-card"
 import { SwitchDock, SwitchPanelBody, SwitchSheet } from "@/components/switch-panel"
@@ -19,6 +20,7 @@ import { useDesktop } from "@/hooks/use-desktop"
 import { useDevices } from "@/hooks/use-devices"
 import { useLocalAsr } from "@/hooks/use-local-asr"
 import { useLocalMt } from "@/hooks/use-local-mt"
+import { useMacApps, useVirtualMic } from "@/hooks/use-mac"
 import { usePathname } from "@/hooks/use-pathname"
 import { useProviders } from "@/hooks/use-providers"
 import { useSessions } from "@/hooks/use-sessions"
@@ -34,6 +36,9 @@ import { MODEL_USE_LABEL, modelUse } from "@/lib/model-use"
 import { choiceKey, DEFAULT_RECOGNIZER, effectiveMicMode, parseChoice, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer, suppliesChinese, CHINESE_UNSUPPORTED, UTTERANCE_UNSUPPORTED } from "@/lib/recognizers"
 import { replyProviderLabel } from "@/lib/reply-providers"
 import { savedSpeakSettings } from "@/lib/speak-settings"
+import { captureTarget, savedCallMode, speakOutputFor } from "@/lib/call-mode"
+import { macAppStatus } from "@/lib/mac-app-status"
+import { macAppName, resolveMacApp } from "@/lib/mac-apps"
 import { ORDINARY_CALL, PHONE_SOUND } from "@/lib/sources"
 
 const TOPIC_SYNC_DELAY_MS = 600
@@ -53,7 +58,15 @@ export function App() {
   const readyPhones = useMemo(() => devices?.devices.filter((device) => device.state === "device") ?? [], [devices])
   const activeSerial = readyPhones.find((device) => device.serial === serial)?.serial ?? (readyPhones.length === 1 ? readyPhones[0].serial : undefined)
   const phoneReady = Boolean(activeSerial) && Boolean(devices?.scrcpy.available)
-  const target = useMemo(() => (phoneReady && activeSerial ? { source, serial: activeSerial } : undefined), [phoneReady, activeSerial, source])
+  const [callMode, setCallMode] = useState(() => savedCallMode(loadPreferences()))
+  const [macAppChoice, setMacAppChoice] = useState(() => loadPreferences().macApp)
+  const [virtualMicChoice, setVirtualMicChoice] = useState(() => loadPreferences().virtualMic)
+  const onMac = callMode === "mac"
+  const recordingRef = useRef(false)
+  const macApps = useMacApps(onMac, useCallback(() => recordingRef.current, []))
+  const macApp = resolveMacApp(macAppChoice, macApps.apps, macApps.defaultPrefix)
+  const phoneSerial = phoneReady ? activeSerial : undefined
+  const target = useMemo(() => captureTarget({ mode: callMode, phoneSerial, phoneSource: source, macApp }), [callMode, phoneSerial, source, macApp])
 
   const [recognizerChoice, setRecognizerChoice] = useState<RecognizerId | undefined>(() => resolveRecognizer(loadPreferences()))
   const [recognize, setRecognize] = useState(() => resolveRecognize(loadPreferences()))
@@ -87,7 +100,8 @@ export function App() {
   const [micLanguageChoice, setMicLanguageChoice] = useState<"ja" | "zh">(() => (loadPreferences().micLanguage === "zh" ? "zh" : "ja"))
   const [switchPanelOpen, setSwitchPanelOpen] = useState(() => savedSwitchPanelOpen(loadPreferences()))
   const [switchSheetOpen, setSwitchSheetOpen] = useState(false)
-  const speakBackend = useSpeak(speakForMe, speakSettings, activeSerial)
+  const speakBackend = useSpeak(speakForMe, speakSettings, onMac ? undefined : activeSerial)
+  const virtualMic = useVirtualMic(onMac, virtualMicChoice, setVirtualMicChoice)
   const providers = useProviders()
   const recognizer = recognizerById(recognizerChoice ?? DEFAULT_RECOGNIZER)
   const localAsr = useLocalAsr(recognize && recognizer.local === true)
@@ -112,7 +126,8 @@ export function App() {
 
   const snapshot = useSyncExternalStore(conversation.subscribe, conversation.getSnapshot)
   const speakSnapshot = useSyncExternalStore(host.speakFlow.subscribe, host.speakFlow.getSnapshot)
-  const { output, synthesize, synthTiming, playTiming, autoTranslate, backTranslate } = speakSettings
+  const { synthesize, synthTiming, playTiming, autoTranslate, backTranslate } = speakSettings
+  const output = speakOutputFor(callMode, speakSettings)
   useEffect(() => {
     host.configureSpeak({ enabled: speakForMe, output, synthesize, synthTiming, playTiming, autoTranslate, backTranslate })
   }, [host, speakForMe, output, synthesize, synthTiming, playTiming, autoTranslate, backTranslate])
@@ -149,6 +164,9 @@ export function App() {
     savePreferences({
       source,
       serial: activeSerial,
+      callMode,
+      macApp: macAppChoice,
+      virtualMic: virtualMicChoice,
       autoGain,
       recognizer: recognizerChoice,
       recognize,
@@ -181,9 +199,12 @@ export function App() {
       speak: speakSettings,
       switchPanelOpen,
     })
-  }, [speakForMe, speakSettings, switchPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, muteMicWhileOther, dropEchoLines, micMode, micLanguageChoice, pinned, dockLayout])
+  }, [callMode, macAppChoice, virtualMicChoice, speakForMe, speakSettings, switchPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, muteMicWhileOther, dropEchoLines, micMode, micLanguageChoice, pinned, dockLayout])
 
   const { recording, sendTopic } = capture
+  useEffect(() => {
+    recordingRef.current = recording
+  }, [recording])
   useEffect(() => {
     if (!recording) return
     const timer = setTimeout(() => sendTopic(topic), TOPIC_SYNC_DELAY_MS)
@@ -192,7 +213,14 @@ export function App() {
   useEffect(() => {
     void refreshSessions()
   }, [recording, refreshSessions])
-  const canStart = phoneReady
+  const canStart = onMac ? Boolean(macApp) : phoneReady
+  const macStatus = macAppStatus({
+    app: macApp,
+    name: macAppName(macApps.apps, macApp),
+    phase: capture.phase,
+    error: capture.error?.message,
+    awaitingPermission: capture.logLines.some((line) => line.includes("系统音频录制")),
+  })
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [topicEditing, setTopicEditing] = useState(false)
   const desktop = useDesktop()
@@ -235,6 +263,23 @@ export function App() {
   const switchBody = (
     <SwitchPanelBody
       recording={recording}
+      callMode={{
+        mode: callMode,
+        onModeChange: setCallMode,
+        mac: { apps: macApps.apps, selected: macApp, onSelect: setMacAppChoice, onRefresh: () => void macApps.refresh(), loading: macApps.loading, error: macApps.error, status: macStatus },
+      }}
+      virtualMic={{
+        devices: virtualMic.devices,
+        error: virtualMic.devicesError,
+        status: virtualMic.status,
+        micUid: virtualMic.micUid,
+        outUid: virtualMic.outUid,
+        active: virtualMic.active,
+        onMicChange: virtualMic.chooseMic,
+        onOutChange: virtualMic.chooseOut,
+        onActiveChange: (on) => void virtualMic.setActive(on),
+        onRefresh: () => void virtualMic.refresh(),
+      }}
       capture={{ autoGain, onAutoGainChange: setAutoGain, monitoring: capture.monitoring, onMonitoringChange: (on) => void capture.setMonitoring(on) }}
       other={{
         recognize,
@@ -325,11 +370,7 @@ export function App() {
           pinned={pinned}
           header={
             <CallHeader
-              devices={devices}
-              loading={loading}
-              serial={activeSerial}
-              onSerialChange={setSerial}
-              onRefresh={refresh}
+              device={onMac ? <MacAppBadge status={macStatus} /> : <PhoneBadge devices={devices} loading={loading} serial={activeSerial} onSerialChange={setSerial} onRefresh={refresh} />}
               recording={recording}
               warming={capture.phase === "warming"}
               ready={capture.phase === "ready"}
@@ -352,7 +393,7 @@ export function App() {
           pinnedBar={<PinnedBar recording={recording} phase={capture.phase} speaking={capture.speaking} elapsedMs={capture.stats.elapsedMs} onStop={capture.stop} onUnpin={() => setPinned(false)} />}
           alerts={
             <>
-              <PhoneAlerts devices={devices} fetchError={fetchError} serial={activeSerial} />
+              {onMac ? <MacAppAlert status={macStatus} /> : <PhoneAlerts devices={devices} fetchError={fetchError} serial={activeSerial} />}
               <CaptureErrorAlert error={capture.error} />
               {capture.monitorError && (
                 <p role="alert" className="text-xs text-destructive">
@@ -396,6 +437,7 @@ export function App() {
           capture={capture}
           phase={capture.phase}
           phoneConnected={phoneReady}
+          onMac={onMac}
           autoGain={autoGain}
           status={<StatusLine recognition={recognitionPart} translation={translationPart} model={modelPart} />}
         />

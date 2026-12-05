@@ -24,10 +24,12 @@ const TONE: Partial<Record<SpeakLineState, string>> = {
   error: "text-destructive",
 }
 
+const PLAYED_TEXT = { phone: "已发给手机", mac: "已在 Mac 上念", "mac-virtual-mic": "已送进虚拟麦克风" } as const
+
 const BUSY: SpeakLineState[] = ["translating", "synthesizing", "playing"]
 
 function StateLabel({ line }: { line: SpeakLine }) {
-  const sent = line.state === "played" ? (line.output === "mac" ? "已在 Mac 上念" : "已发给手机") : STATE_TEXT[line.state]
+  const sent = line.state === "played" ? PLAYED_TEXT[line.output ?? "phone"] : STATE_TEXT[line.state]
   return (
     <span role="status" className={cn("flex min-w-0 items-center gap-1 text-xs", TONE[line.state] ?? "text-muted-foreground")}>
       {BUSY.includes(line.state) && <Loader2 className="size-3.5 animate-spin" aria-hidden />}

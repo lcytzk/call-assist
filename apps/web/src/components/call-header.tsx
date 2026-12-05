@@ -1,10 +1,8 @@
-import type { DevicesResponse } from "@api/types"
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
 import { Activity, History, LayoutDashboard, PinOff, Play, Settings, SlidersHorizontal, Square } from "lucide-react"
 import type { ReactNode } from "react"
 import { MiniMeter } from "@/components/live-view"
-import { PhoneBadge } from "@/components/phone-status"
 import type { CapturePhase } from "@/hooks/use-capture"
 import { formatClock } from "@/lib/format"
 import type { Health } from "@/lib/health"
@@ -98,11 +96,8 @@ export function StatusLine({ recognition, translation, model, onOpenSettings, cl
 }
 
 interface HeaderProps extends CallStateProps {
-  devices?: DevicesResponse
-  loading: boolean
-  serial?: string
-  onSerialChange: (serial: string) => void
-  onRefresh: () => void
+  /** The phone, or the Mac app, whichever the call is on. */
+  device: ReactNode
   recording: boolean
   warming: boolean
   ready: boolean
@@ -134,7 +129,7 @@ export function CallHeader(props: HeaderProps) {
   return (
     <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border bg-card px-3 py-1.5">
       <h1 className="text-base font-semibold tracking-tight whitespace-nowrap">电话助手</h1>
-      <PhoneBadge devices={props.devices} loading={props.loading} serial={props.serial} onSerialChange={props.onSerialChange} onRefresh={props.onRefresh} />
+      {props.device}
 
       {recording ? (
         <>

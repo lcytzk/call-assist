@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogTitle } from "@workspace/ui/components/dia
 import { cn } from "@workspace/ui/lib/utils"
 import { PanelRightClose, SlidersHorizontal } from "lucide-react"
 import type { ReactNode } from "react"
+import { CallModeGroup, type CallModeProps, VirtualMicGroup, type VirtualMicProps } from "@/components/mac-panel"
 import { SpeakSection } from "@/components/speak-panel"
 import { SegmentedRow, SelectRow, StatusDot, SwitchGroup, SwitchRow } from "@/components/switch-rows"
 import type { HealthStatus } from "@/lib/health"
@@ -17,6 +18,8 @@ type TranslationSource = "sim" | "model" | "plamo"
 
 export interface SwitchPanelProps {
   recording: boolean
+  callMode: CallModeProps
+  virtualMic: VirtualMicProps
   capture: { autoGain: boolean; onAutoGainChange: (on: boolean) => void; monitoring: boolean; onMonitoringChange: (on: boolean) => void }
   other: {
     recognize: boolean
@@ -253,13 +256,14 @@ export function SwitchPanelBody(props: SwitchPanelProps) {
   return (
     <div className="flex flex-col">
       {recording && <p className="pb-1 text-xs text-muted-foreground">录音中，灰色的开关停止后才能改。</p>}
+      <CallModeGroup recording={recording} value={props.callMode} />
       <CaptureGroup recording={recording} value={props.capture} />
       <OtherGroup recording={recording} value={props.other} />
       <MineGroup recording={recording} value={props.mine} />
       <TranslationGroup recording={recording} value={props.translation} />
       <RepliesGroup recording={recording} value={props.replies} />
-      <SpeakSection {...props.speak} />
-      <ExperimentGroup recording={recording} value={props.experiments} />
+      <SpeakSection {...props.speak} mode={props.callMode.mode} />
+      {props.callMode.mode === "mac" ? <VirtualMicGroup value={props.virtualMic} /> : <ExperimentGroup recording={recording} value={props.experiments} />}
     </div>
   )
 }

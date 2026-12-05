@@ -2,6 +2,8 @@ import type { Preferences } from "./preferences"
 
 export interface SpeakSettings {
   output: "phone" | "mac"
+  /** Where the speech goes when calling on the Mac: into the virtual microphone, or out of this Mac's speaker. */
+  macOutput: "mac-virtual-mic" | "mac"
   synthesize: boolean
   synthTiming: "auto" | "manual"
   playTiming: "auto" | "manual"
@@ -17,6 +19,7 @@ export interface SpeakSettings {
 
 export const DEFAULT_SPEAK_SETTINGS: SpeakSettings = {
   output: "phone",
+  macOutput: "mac-virtual-mic",
   synthesize: true,
   synthTiming: "auto",
   playTiming: "manual",
@@ -34,6 +37,7 @@ export function savedSpeakSettings(preferences: Preferences): SpeakSettings {
     allowed.includes(saved[key] as SpeakSettings[K]) ? (saved[key] as SpeakSettings[K]) : DEFAULT_SPEAK_SETTINGS[key]
   return {
     output: pick("output", ["phone", "mac"]),
+    macOutput: pick("macOutput", ["mac-virtual-mic", "mac"]),
     synthesize: pick("synthesize", [true, false]),
     synthTiming: pick("synthTiming", ["auto", "manual"]),
     playTiming: pick("playTiming", ["auto", "manual"]),

@@ -94,8 +94,9 @@
   - 识别语言按路配置：`BeginConfig.micLanguage`（`ja` | `zh`，缺省 `ja`），各识别服务的语言码在 `stt/types.ts`（Soniox `zh`，ElevenLabs `zho`；ElevenLabs 实时接口对中文的支持文档没写明，没有真 key 验证）；对方那一路永远是日语。
 - [ ] 需要真机通话验证（第 2 批卡片也要在真通话里用一遍）：对方能否听到、注入时手机真实麦克风有没有被静音（决定注入方式用哪个）、多句任意间隔。
 
-## 在 Mac 上通话（楽天 Link 桌面版，后端已做，页面未接）
+## 在 Mac 上通话（楽天 Link 桌面版）
 
+- 页面已接（开关面板，见 DESIGN.md「开关面板」）：新的第一组「通话方式」，分段选「手机（USB）」（默认，行为和以前完全一样）/「Mac 上的 app」，记在偏好 `callMode`，录音中不能改。选 Mac 后：「对方声音来自」下拉（`/api/mac-apps`，刷新按钮，默认是 bundle id 以 `defaultBundlePrefix` 开头的楽天 Link，正在出声的标出；选择记在 `macApp`），采集连 `source=mac-app&app=…`；顶栏不再显示手机和「没有检测到手机」，改显示「楽天 Link · 就绪」或采集错误（没授权时提示到「屏幕与系统音频录制」里允许）；「代我说日语」的输出变成「Mac 虚拟麦克风」/「Mac 本机播放」（`speak.macOutput`，默认虚拟麦克风），注入方式和自动开始注入隐藏；新增「虚拟麦克风」组（状态与安装命令可复制、输出设备默认 BlackHole、我的麦克风设备、没有麦克风时明确写出、混音开关）和一句「楽天 Link 的麦克风选 BlackHole 2ch，扬声器选耳机」；「实验（普通电话）」在 Mac 模式隐藏。「我」这一路仍是页面的浏览器麦克风。
 - 做了：Swift 助手 `mac-tap/`（`setup.sh` 编译进 `data/mac-tap/`）；采集来源 `mac-app`；`GET /api/mac-apps`、`GET /api/audio-devices`、`/api/virtual-mic`；`/api/speak` 的输出 `mac-virtual-mic`（把合成语音和真实麦克风混进 BlackHole）。设计见 DESIGN.md「在 Mac 上通话」。单元测试：`pnpm --filter api test`、`swift test`（在 `mac-tap/`）。
 - 需要用户做：
   1. 安装楽天 Link 桌面版（装好后核对 bundle id，见 DESIGN.md）。

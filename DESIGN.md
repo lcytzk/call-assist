@@ -189,7 +189,7 @@
 
 ### 开关面板（所有运行时开关的唯一位置）
 
-`components/switch-panel`、`switch-rows`：主界面所有运行时开关和日常的选择都在这一个面板里，分组按管线顺序：采集（自动放大、监听）、对方识别（识别开关、识别服务下拉按「同传（识别同时出中文）」「非同传（只识别，中文由翻译环节出）」分组，Soniox 开着同时翻译算同传，选项旁有 key / 本地引擎的状态点，没就绪时下面写原因；对方「没说话时不上传」）、我的识别（我的麦克风、识别方式、「没说话时不上传」）、对方翻译（翻译开关；来源：同传自带 / 云端模型 / 本地 PLaMo，同传时只剩前者；本地 PLaMo 的状态）、建议回复（开关、回复模型 DeepSeek / Claude、回复难度 N5 / N4）、代我说日语、实验（普通电话）。没做成开关的：保存录音（录音文件、转写与统计是同一条存储链，关掉要改录音列表和回放）、假名注音（假名只是模型回复、开场白和预习单词的显示，没有独立的一步）。行高 32px，标签在左、控件靠右，组标题小而灰；录音中不能改的行灰着，提示写在 tooltip，面板顶上多一句总说明。桌面（≥1024px、没固定对话）是 dockview 右边宽 20rem 的卡片，内部滚动，默认折叠成窄条（可用面板标题上的按钮或顶栏「开关」按钮展开，状态记在偏好 `switchPanelOpen`，展开过就记住）；手机是顶栏「开关」按钮打开的全屏对话框。顶栏和设置页不再放任何开关或日常选择（设置只留 key、模型名、思考强度、停顿时间、麦克风设备），值仍是 App 里同一份状态和偏好。
+`components/switch-panel`、`switch-rows`：主界面所有运行时开关和日常的选择都在这一个面板里，分组按管线顺序：通话方式（手机 / Mac 上的 app，选 Mac 后多出「对方声音来自」）、采集（自动放大、监听）、对方识别（识别开关、识别服务下拉按「同传（识别同时出中文）」「非同传（只识别，中文由翻译环节出）」分组，Soniox 开着同时翻译算同传，选项旁有 key / 本地引擎的状态点，没就绪时下面写原因；对方「没说话时不上传」）、我的识别（我的麦克风、识别方式、「没说话时不上传」）、对方翻译（翻译开关；来源：同传自带 / 云端模型 / 本地 PLaMo，同传时只剩前者；本地 PLaMo 的状态）、建议回复（开关、回复模型 DeepSeek / Claude、回复难度 N5 / N4）、代我说日语、实验（普通电话；Mac 模式下换成「虚拟麦克风」组）。没做成开关的：保存录音（录音文件、转写与统计是同一条存储链，关掉要改录音列表和回放）、假名注音（假名只是模型回复、开场白和预习单词的显示，没有独立的一步）。行高 32px，标签在左、控件靠右，组标题小而灰；录音中不能改的行灰着，提示写在 tooltip，面板顶上多一句总说明。桌面（≥1024px、没固定对话）是 dockview 右边宽 20rem 的卡片，内部滚动，默认折叠成窄条（可用面板标题上的按钮或顶栏「开关」按钮展开，状态记在偏好 `switchPanelOpen`，展开过就记住）；手机是顶栏「开关」按钮打开的全屏对话框。顶栏和设置页不再放任何开关或日常选择（设置只留 key、模型名、思考强度、停顿时间、麦克风设备），值仍是 App 里同一份状态和偏好。
 
 ### 布局
 
@@ -285,7 +285,7 @@ CA-15 的发现：注入要在通话 App 已开始录音**之后**注册才进�
 
 ## 在 Mac 上通话（楽天 Link 桌面版）
 
-不用手机，在这台 Mac 上用楽天 Link 桌面版（或任何 Mac 通话 app）打电话。后端部分已做，页面开关还没接。
+不用手机，在这台 Mac 上用楽天 Link 桌面版（或任何 Mac 通话 app）打电话。后端和开关面板都已做。
 
 ```
 对方的声音：  通话 app ──Core Audio process tap──► mac-tap tap ──stdout PCM──► MacAppCapture（source=mac-app）──► 原来的整条管线（增益 / 说话检测 / 录音 / 识别）
@@ -339,3 +339,11 @@ Mac 模式不需要：虚拟麦克风始终是通话 app 的麦克风，说话�
 - **流程**（`web/src/lib/speak-flow.ts`，`SpeakFlow`）：每句是一条 `SpeakLine`，状态 `draft → translating → translated → synthesizing → ready → playing → played`，另有 `not-in-call`、`error`（带 `failedStep`，重试只重做那一步）。开关由 `ConversationHost.configureSpeak` 交给它：翻完是否自动生成（生成时机）、生成完是否自动念（播放时机）、生成语音关则只有文字、输出 phone/mac。翻译成功时 `Conversation.recordSpeakLine` 把它记成 `kind: "speak"` 的「我」的回合（`text` 是日语，`zh` 回译，`fromZh` 是中文原话，`said` 念出去后为真），同时存进录音；`said` 为真才会作为「我说了」出现在之后建议回复的对话里，也让之前的建议回复变淡。编辑日语会丢掉旧语音和回译。
 - **Mac 外放时屏蔽「我」**：`speak/mac-playback.ts` 的时钟由 `AfplayPlayer` 在 afplay 开始到结束时标记，`CaptureLink.pushMicPcm` 在播放中和播完后 300 ms 内把麦克风样本换成静音（时间线长度不变）。不依赖防串音开关。
 - **界面**：`components/speak-card.tsx`，对话区输入框上方（桌面和手机都在对话那一栏里），只有「代我说日语」打开时出现；输入框旁的「生成回复 / 代我说」切换在 `conversation-panel.tsx`。
+
+### 页面（开关面板里的 Mac 模式）
+
+- **模式**：偏好 `callMode`（`phone` 默认 | `mac`）。`lib/call-mode.ts` 决定采集目标（`captureTarget`：Mac 模式是 `{source: "mac-app", serial: 所选 bundle id}`，手机模式和以前一样）和代说输出（`speakOutputFor`：Mac 模式用 `speak.macOutput`，手机模式用 `speak.output`）；`capture-client.streamQuery` 对 `mac-app` 用 `app=` 而不是 `serial=`。切换模式会换采集目标，页面自动重连；录音中不能切。
+- **通话 app**：`hooks/use-mac.ts` 的 `useMacApps` 取 `/api/mac-apps`（8 秒轮询，录音中暂停，手动刷新随时可用）；`lib/mac-apps.resolveMacApp`：用户选过的优先（即使它已退出，下拉里标「未运行」），否则取 bundle id 以 `defaultBundlePrefix` 开头的那个，没有就没有目标、开始按钮灰着。采集预热和手机一样：选好 app 就先连，第一次会触发系统授权。
+- **状态**：`lib/mac-app-status.macAppStatus` 把采集阶段、错误和「后端日志里出现了系统音频录制授权提示」合成顶栏一行（`MacAppBadge`）和一条琥珀色提示（`MacAppAlert`，写怎么授权）；`PhoneBadge` / `PhoneAlerts` 在 Mac 模式不渲染。详情里的状态说明也按模式换文字。
+- **虚拟麦克风组**（`components/mac-panel`、`useVirtualMic`）：`/api/audio-devices` 每 10 秒、`/api/virtual-mic` 每 3 秒；偏好 `virtualMic {micUid, outUid}`，后端重启会忘记选择，所以设备列表出来后页面把选择再发一次（麦克风缺省取第一个输入，输出缺省 BlackHole）；混音开关是 `PUT /api/virtual-mic {active}`，改设备时若混音开着会带着 `active: true` 重启。没装 BlackHole 时显示 `brew install --cask blackhole-2ch`（可复制，局域网 http 页面没有 clipboard API 时退回 `execCommand`）；没有麦克风输入时下拉写「没有麦克风」并说明这台 Mac mini 没有内置麦克风。
+- 手机模式的界面和请求和以前完全一样（`capture-url.test.ts`、`call-mode.test.ts` 守着）；测试在 `lib/*.test.ts`、`components/mac-panel.test.tsx`（`renderToStaticMarkup`，没有 DOM）。

@@ -6,6 +6,7 @@ interface Props {
   phase: CapturePhase
   speaking: boolean
   phoneConnected: boolean
+  onMac?: boolean
 }
 
 type Tone = "idle" | "ok" | "warn"
@@ -14,6 +15,23 @@ interface View {
   title: string
   detail: string
   tone: Tone
+}
+
+function describeMac(phase: CapturePhase): View {
+  switch (phase) {
+    case "listening":
+      return { title: "已启动，正在听", detail: "现在可以在 Mac 上打电话，对方的声音会被录下来。", tone: "ok" }
+    case "starting":
+      return { title: "正在启动…", detail: "马上就好。", tone: "idle" }
+    case "reconnecting":
+      return { title: "重连中…", detail: "连上后会自动继续。", tone: "warn" }
+    case "ready":
+      return { title: "已就绪", detail: "按「开始」，再在 Mac 上打电话。", tone: "idle" }
+    case "warming":
+      return { title: "正在准备…", detail: "连接通话 app 的声音；第一次要在系统窗口里允许「屏幕与系统音频录制」。", tone: "idle" }
+    case "off":
+      return { title: "未就绪", detail: "选好通话 app 后按「开始」连接。", tone: "idle" }
+  }
 }
 
 function describe(phase: CapturePhase, phoneConnected: boolean): View {
@@ -41,8 +59,8 @@ const DOT: Record<Tone, string> = {
   warn: "bg-amber-500",
 }
 
-export function StatusPanel({ phase, speaking, phoneConnected }: Props) {
-  const view = describe(phase, phoneConnected)
+export function StatusPanel({ phase, speaking, phoneConnected, onMac }: Props) {
+  const view = onMac ? describeMac(phase) : describe(phase, phoneConnected)
   const live = phase === "listening"
   return (
     <div className="flex flex-col gap-1.5" role="status" aria-live="polite">

@@ -53,6 +53,12 @@ export interface Preferences {
   /** Having Japanese spoken into the call: the master switch, and the debug switches. */
   speakForMe?: boolean
   speak?: Partial<SpeakSettings>
+  /** Where the call happens: on the phone over USB (default) or in an app on this Mac. */
+  callMode?: "phone" | "mac"
+  /** The Mac app (bundle id) whose sound is the other party; unset means the call app named by the backend. */
+  macApp?: string
+  /** The real microphone and the output device chosen for the virtual microphone; unset output means BlackHole. */
+  virtualMic?: { micUid?: string; outUid?: string }
   /** The switch panel on the desktop is open, or folded to its rail (default). */
   switchPanelOpen?: boolean
   /** The conversation fills the whole screen; everything else is hidden. */

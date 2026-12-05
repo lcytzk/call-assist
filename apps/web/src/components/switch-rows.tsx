@@ -24,7 +24,7 @@ function RowShell({ label, hint, disabled, note, children, as: Tag }: RowProps &
   return (
     <div title={hint}>
       <Tag className="flex min-h-8 items-center justify-between gap-3 text-sm">
-        <span className={cn("min-w-0", disabled && "text-muted-foreground")}>{label}</span>
+        <span className={cn("min-w-0 whitespace-nowrap", disabled && "text-muted-foreground")}>{label}</span>
         {children}
       </Tag>
       {note && <p className="-mt-1 pb-1 text-xs text-muted-foreground">{note}</p>}
@@ -80,30 +80,37 @@ export function StatusDot({ tone, title }: { tone: StatusTone; title?: string })
 }
 
 export interface SelectGroup<T extends string> {
-  label: string
-  options: { value: T; label: string }[]
+  /** A group without a label is a plain list of options. */
+  label?: string
+  options: { value: T; label: string; disabled?: boolean }[]
 }
 
 const SELECT_CLASS = "h-7 max-w-44 min-w-0 rounded-md border bg-background px-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
 
 /** A compact select with a status dot; the reason a choice is not usable yet is the line below it. */
-export function SelectRow<T extends string>({ value, groups, status, onChange, ...row }: RowProps & { value: T; groups: SelectGroup<T>[]; status?: HealthStatus; onChange: (value: T) => void }) {
+export function SelectRow<T extends string>({ value, groups, status, action, onChange, ...row }: RowProps & { value: T; groups: SelectGroup<T>[]; status?: HealthStatus; action?: ReactNode; onChange: (value: T) => void }) {
   const notFine = status && status.tone !== "ok" && status.tone !== "idle"
   return (
     <RowShell {...row} note={row.note ?? (notFine ? status.text : undefined)} as="label">
       <span className="flex min-w-0 items-center gap-2">
         {status && <StatusDot tone={status.tone} title={status.text} />}
         <select value={value} disabled={row.disabled} onChange={(event) => onChange(event.target.value as T)} className={SELECT_CLASS}>
-          {groups.map((group) => (
-            <optgroup key={group.label} label={group.label}>
-              {group.options.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </optgroup>
-          ))}
+          {groups.map((group) => {
+            const options = group.options.map((option) => (
+              <option key={option.value} value={option.value} disabled={option.disabled}>
+                {option.label}
+              </option>
+            ))
+            return group.label ? (
+              <optgroup key={group.label} label={group.label}>
+                {options}
+              </optgroup>
+            ) : (
+              options
+            )
+          })}
         </select>
+        {action}
       </span>
     </RowShell>
   )

@@ -62,17 +62,23 @@ export interface LinkHandle {
 
 const WORKLET_URL = `${import.meta.env.BASE_URL}pcm-worklet.js`
 
-export function openLink(options: LinkOptions, callbacks: LinkCallbacks): LinkHandle {
-  const scheme = location.protocol === "https:" ? "wss" : "ws"
+/** A Mac app is named by `app`, a phone by `serial`; the backend reads them as the source's device. */
+export function streamQuery(options: LinkOptions): URLSearchParams {
   const query = new URLSearchParams({
     source: options.source,
     agc: options.autoGain ? "1" : "0",
   })
-  if (options.serial) query.set("serial", options.serial)
+  if (options.serial) query.set(options.source === "mac-app" ? "app" : "serial", options.serial)
   if (options.record) {
     query.set("record", "1")
     if (options.config) query.set("config", JSON.stringify(options.config))
   }
+  return query
+}
+
+export function openLink(options: LinkOptions, callbacks: LinkCallbacks): LinkHandle {
+  const scheme = location.protocol === "https:" ? "wss" : "ws"
+  const query = streamQuery(options)
   const socket = new WebSocket(`${scheme}://${location.host}/api/stream?${query}`)
   socket.binaryType = "arraybuffer"
 
