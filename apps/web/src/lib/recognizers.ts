@@ -1,4 +1,4 @@
-export type RecognizerId = "qwen-livetranslate" | "elevenlabs" | "qwen" | "soniox" | "qwen-local"
+export type RecognizerId = "elevenlabs" | "soniox" | "qwen-local"
 
 export interface Recognizer {
   id: RecognizerId
@@ -12,29 +12,15 @@ export interface Recognizer {
   shortName: string
   /** The provider can also return the Chinese itself, switched on in settings. */
   translateOption?: boolean
-  /** The provider always returns the Chinese itself. */
-  alwaysTranslates?: boolean
   /** The provider has a non-realtime API for the one-utterance-at-a-time microphone mode. */
   utterance: boolean
-  /** Which model of a shared key this is, as the key check names it. */
-  modelId?: string
 }
 
 export function suppliesChinese(recognizer: Recognizer, translateSwitch: boolean): boolean {
-  return Boolean(recognizer.alwaysTranslates || (recognizer.translateOption && translateSwitch))
+  return Boolean(recognizer.translateOption && translateSwitch)
 }
 
 export const RECOGNIZERS: Recognizer[] = [
-  {
-    id: "qwen-livetranslate",
-    label: "阿里同传",
-    summary: "日语原文 + 中文同传，免费额度内",
-    keyName: "DASHSCOPE_API_KEY",
-    shortName: "阿里同传",
-    alwaysTranslates: true,
-    utterance: true,
-    modelId: "qwen-livetranslate",
-  },
   {
     id: "elevenlabs",
     label: "ElevenLabs",
@@ -43,15 +29,6 @@ export const RECOGNIZERS: Recognizer[] = [
     keyName: "ELEVENLABS_API_KEY",
     shortName: "ElevenLabs",
     utterance: true,
-  },
-  {
-    id: "qwen",
-    label: "阿里 Qwen",
-    summary: "Qwen3-ASR，国内外都能用",
-    keyName: "DASHSCOPE_API_KEY",
-    shortName: "阿里 Qwen",
-    utterance: true,
-    modelId: "qwen",
   },
   {
     id: "soniox",
@@ -90,6 +67,9 @@ function isRecognizerId(value: string | undefined): value is RecognizerId {
   return RECOGNIZERS.some((recognizer) => recognizer.id === value)
 }
 
+/** The two Alibaba cloud recognizers were removed; whoever had chosen one gets the one on this machine. */
+const REMOVED_RECOGNIZERS = ["qwen", "qwen-livetranslate"]
+
 /** What the page remembers about recognition; `recognizer` is undefined until one is chosen, and `scheme` and `sttProvider` are from before the two were separated. */
 export interface SavedRecognition {
   recognizer?: string
@@ -99,9 +79,11 @@ export interface SavedRecognition {
 }
 
 export function resolveRecognizer(saved: SavedRecognition): RecognizerId | undefined {
-  if (isRecognizerId(saved.recognizer)) return saved.recognizer
-  if (isRecognizerId(saved.scheme)) return saved.scheme
-  return isRecognizerId(saved.sttProvider) ? saved.sttProvider : undefined
+  for (const value of [saved.recognizer, saved.scheme, saved.sttProvider]) {
+    if (isRecognizerId(value)) return value
+    if (value !== undefined && REMOVED_RECOGNIZERS.includes(value)) return "qwen-local"
+  }
+  return undefined
 }
 
 /** The old 「只要建议回复」 scheme (or an empty provider from before schemes) is recognition off; a fresh start is on. */
@@ -110,8 +92,40 @@ export function resolveRecognize(saved: SavedRecognition): boolean {
   return saved.scheme !== "manual" && saved.sttProvider !== ""
 }
 
-/** Used when nothing was chosen: the one that already has a key, otherwise the one with a free start. */
-export function defaultRecognizer(configured: Record<string, boolean> | undefined): RecognizerId {
-  if (configured?.[recognizerById("qwen-livetranslate").keyName]) return "qwen-livetranslate"
-  return "elevenlabs"
+/** Used when nothing was chosen: the one with a free start. */
+export const DEFAULT_RECOGNIZER: RecognizerId = "elevenlabs"
+
+/** The choice the user makes: Soniox with its Chinese switched on is a different kind of recognizer from Soniox without it. */
+export interface RecognizerChoice {
+  recognizer: RecognizerId
+  translate: boolean
+}
+
+export type ChoiceKey = "elevenlabs" | "soniox" | "soniox+zh" | "qwen-local"
+
+export interface ChoiceGroup {
+  label: string
+  options: { key: ChoiceKey; label: string }[]
+}
+
+export const CHOICE_GROUPS: ChoiceGroup[] = [
+  { label: "同传（识别同时出中文）", options: [{ key: "soniox+zh", label: "Soniox（同时翻译）" }] },
+  {
+    label: "非同传（只识别，中文由翻译环节出）",
+    options: [
+      { key: "elevenlabs", label: "ElevenLabs" },
+      { key: "soniox", label: "Soniox" },
+      { key: "qwen-local", label: "本地 Qwen3-ASR" },
+    ],
+  },
+]
+
+export function choiceKey({ recognizer, translate }: RecognizerChoice): ChoiceKey {
+  return recognizer === "soniox" && translate ? "soniox+zh" : recognizer
+}
+
+/** `previousTranslate` is kept for the recognizers that have no Chinese switch, so coming back to Soniox does not lose it. */
+export function parseChoice(key: ChoiceKey, previousTranslate: boolean): RecognizerChoice {
+  if (key === "soniox+zh") return { recognizer: "soniox", translate: true }
+  return { recognizer: key, translate: key === "soniox" ? false : previousTranslate }
 }

@@ -18,20 +18,6 @@ export const KEY_GUIDES: Record<string, KeyGuide> = {
       { label: "价格", href: "https://elevenlabs.io/pricing/api" },
     ],
   },
-  DASHSCOPE_API_KEY: {
-    label: "阿里云 API key（百炼 / Model Studio）",
-    steps: [
-      "国内用户：在 bailian.console.aliyun.com（阿里云百炼）开通并创建 API Key",
-      "国际站：在 modelstudio.console.alibabacloud.com（新加坡）开通，有新用户免费额度，可开「仅使用免费额度」，用完自动停",
-      "同传模型（qwen3.8-livetranslate）和纯识别模型（qwen3-asr）可以分别有额度、分别欠费，检测会按模型分开显示",
-      "两个地域的 key 都能用，保存后自动识别是国内还是国际",
-    ],
-    links: [
-      { label: "百炼控制台（国内）", href: "https://bailian.console.aliyun.com/" },
-      { label: "Model Studio（国际）", href: "https://modelstudio.console.alibabacloud.com/" },
-      { label: "免费额度说明", href: "https://www.alibabacloud.com/help/en/model-studio/new-free-quota" },
-    ],
-  },
   SONIOX_API_KEY: {
     label: "Soniox API key",
     steps: ["在 console.soniox.com 注册", "新账号已不送免费额度，按量计费，实时识别约 $0.12/小时", "在 API Keys 里新建 key，粘贴到上面保存"],

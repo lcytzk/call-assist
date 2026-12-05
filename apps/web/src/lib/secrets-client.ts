@@ -11,10 +11,9 @@ export async function saveSecret(name: string, value: string): Promise<void> {
   throw new Error(body?.error ?? `保存失败（HTTP ${response.status}）`)
 }
 
-export type ModelCheckResponse = { ok: true; detail: string; latencyMs?: number } | { ok: false; reason: string; short: string }
 export type KeyCheckResponse =
-  | { ok: true; detail: string; latencyMs?: number; models?: Record<string, ModelCheckResponse> }
-  | { status?: never; ok: false; reason: string; configured: boolean; models?: Record<string, ModelCheckResponse> }
+  | { ok: true; detail: string; latencyMs?: number }
+  | { status?: never; ok: false; reason: string; configured: boolean }
 
 export async function checkSecret(name: string): Promise<KeyCheckResponse> {
   const response = await fetch("/api/secrets/check", {

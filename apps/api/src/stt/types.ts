@@ -1,6 +1,6 @@
 export const STT_SAMPLE_RATE = 16000
 
-export const PROVIDER_IDS = ["qwen-livetranslate", "elevenlabs", "qwen", "soniox"] as const
+export const PROVIDER_IDS = ["elevenlabs", "soniox"] as const
 export type ProviderId = (typeof PROVIDER_IDS)[number]
 
 /** A cloud provider, or the model running on this machine. */
@@ -47,8 +47,6 @@ export interface ProviderSettings {
   model?: string
   /** Extra provider-specific values from the key file. */
   extra?: Record<string, string | undefined>
-  /** Called when the adapter found out which region the key belongs to. */
-  rememberRegion?: (region: string) => void
   /** Waits between reconnect attempts; tests shorten it. */
   backoffMs?: number[]
   /** How long stop() waits for the provider's last results; tests shorten it. */

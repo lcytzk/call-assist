@@ -1,5 +1,5 @@
 // Uploads a run's audio.wav to the app's cloud recognisers (paid). A result that is already on disk is never uploaded again.
-//   ../apps/api/node_modules/.bin/tsx cloud.mts [--batch-only] [--skip qwen,...] data/results/<run> [...]
+//   ../apps/api/node_modules/.bin/tsx cloud.mts [--batch-only] [--skip elevenlabs,...] data/results/<run> [...]
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { runBench } from "../apps/api/src/bench.ts"
@@ -9,15 +9,14 @@ import { startProvider } from "../apps/api/src/stt/registry.ts"
 import type { ProviderId, SttEvent } from "../apps/api/src/stt/types.ts"
 import { readWavAt16k } from "../apps/api/src/wav-read.ts"
 
-const REALTIME: ProviderId[] = ["elevenlabs", "qwen", "qwen-livetranslate"]
-const BATCH: ProviderId[] = ["elevenlabs", "qwen"]
+const REALTIME: ProviderId[] = ["elevenlabs"]
+const BATCH: ProviderId[] = ["elevenlabs"]
 const TAIL_SECONDS = 2.5
 
 const file = new EnvFileSecrets(resolve(import.meta.dirname, "..", ".env.local"))
-// no `remember`: the benchmark must not write to the app's key file
 const secrets = { get: (name: string) => file.get(name) }
 const scrub = (json: string) =>
-  ["ELEVENLABS_API_KEY", "DASHSCOPE_API_KEY"].reduce((out, name) => {
+  ["ELEVENLABS_API_KEY"].reduce((out, name) => {
     const key = secrets.get(name)
     return key ? out.replaceAll(key, "<key>") : out
   }, json)

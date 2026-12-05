@@ -1,6 +1,7 @@
 import { Switch } from "@workspace/ui/components/switch"
 import { cn } from "@workspace/ui/lib/utils"
 import type { ReactNode } from "react"
+import type { HealthStatus, StatusTone } from "@/lib/health"
 
 export function SwitchGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -68,6 +69,42 @@ export function SegmentedRow<T extends string>({ value, options, onChange, ...ro
           </button>
         ))}
       </div>
+    </RowShell>
+  )
+}
+
+const DOT: Record<StatusTone, string> = { ok: "bg-emerald-500", busy: "bg-amber-500 animate-pulse", bad: "bg-destructive", idle: "bg-muted-foreground/40" }
+
+export function StatusDot({ tone, title }: { tone: StatusTone; title?: string }) {
+  return <span className={cn("size-2 shrink-0 rounded-full", DOT[tone])} title={title} aria-hidden />
+}
+
+export interface SelectGroup<T extends string> {
+  label: string
+  options: { value: T; label: string }[]
+}
+
+const SELECT_CLASS = "h-7 max-w-44 min-w-0 rounded-md border bg-background px-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+
+/** A compact select with a status dot; the reason a choice is not usable yet is the line below it. */
+export function SelectRow<T extends string>({ value, groups, status, onChange, ...row }: RowProps & { value: T; groups: SelectGroup<T>[]; status?: HealthStatus; onChange: (value: T) => void }) {
+  const notFine = status && status.tone !== "ok" && status.tone !== "idle"
+  return (
+    <RowShell {...row} note={row.note ?? (notFine ? status.text : undefined)} as="label">
+      <span className="flex min-w-0 items-center gap-2">
+        {status && <StatusDot tone={status.tone} title={status.text} />}
+        <select value={value} disabled={row.disabled} onChange={(event) => onChange(event.target.value as T)} className={SELECT_CLASS}>
+          {groups.map((group) => (
+            <optgroup key={group.label} label={group.label}>
+              {group.options.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </span>
     </RowShell>
   )
 }

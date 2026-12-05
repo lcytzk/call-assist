@@ -1,37 +1,22 @@
 import { describe, expect, it } from "vitest"
 import type { ConversationSnapshot } from "./conversation"
-import { recognitionHealth, replyHealth } from "./health"
+import { healthStatus, recognitionHealth, replyHealth } from "./health"
 import { recognizerById } from "./recognizers"
 
 const snapshot = { entries: [], blocked: undefined } as unknown as ConversationSnapshot
-const configured = { DASHSCOPE_API_KEY: true, DEEPSEEK_API_KEY: true }
-const qwen = recognizerById("qwen")
+const configured = { SONIOX_API_KEY: true, DEEPSEEK_API_KEY: true }
+const soniox = recognizerById("soniox")
 
 describe("recognitionHealth", () => {
   it("is ok without any check result, and unknown until the keys are known", () => {
-    expect(recognitionHealth(qwen, configured, {})).toEqual({ kind: "ok" })
-    expect(recognitionHealth(qwen, undefined, {})).toEqual({ kind: "unknown" })
+    expect(recognitionHealth(soniox, configured, {})).toEqual({ kind: "ok" })
+    expect(recognitionHealth(soniox, undefined, {})).toEqual({ kind: "unknown" })
   })
 
   it("reports a key that failed its check, but a missing key wins over an old failed check", () => {
-    const checks = { DASHSCOPE_API_KEY: { status: "failed", reason: "两个地域都不认这个 key" } } as const
-    expect(recognitionHealth(qwen, configured, checks)).toEqual({ kind: "error", message: "阿里 Qwen key：两个地域都不认这个 key" })
-    expect(recognitionHealth(qwen, { ...configured, DASHSCOPE_API_KEY: false }, checks)).toEqual({ kind: "missing", names: ["DASHSCOPE_API_KEY"] })
-  })
-})
-
-describe("recognitionHealth with a key that serves two models", () => {
-  const checks = {
-    DASHSCOPE_API_KEY: {
-      status: "ok",
-      detail: "同传 可用 · 纯识别 欠费（Arrearage）",
-      models: { "qwen-livetranslate": { ok: true, detail: "可用" }, qwen: { ok: false, reason: "阿里云账户欠费（Arrearage）", short: "欠费（Arrearage）" } },
-    },
-  } as const
-
-  it("judges each recogniser by its own model", () => {
-    expect(recognitionHealth(recognizerById("qwen-livetranslate"), configured, checks)).toEqual({ kind: "ok" })
-    expect(recognitionHealth(qwen, configured, checks)).toEqual({ kind: "error", message: "阿里 Qwen key：阿里云账户欠费（Arrearage）" })
+    const checks = { SONIOX_API_KEY: { status: "failed", reason: "key 无效" } } as const
+    expect(recognitionHealth(soniox, configured, checks)).toEqual({ kind: "error", message: "Soniox key：key 无效" })
+    expect(recognitionHealth(soniox, { ...configured, SONIOX_API_KEY: false }, checks)).toEqual({ kind: "missing", names: ["SONIOX_API_KEY"] })
   })
 })
 
@@ -51,5 +36,15 @@ describe("replyHealth", () => {
     const failed = { replyError: "DeepSeek 超时没有回答（20 秒）" }
     expect(replyHealth("deepseek", configured, entries([{}, failed, {}]), {})).toEqual({ kind: "error", message: failed.replyError })
     expect(replyHealth("deepseek", configured, entries([failed, { reply: {} }]), {})).toEqual({ kind: "ok" })
+  })
+})
+
+describe("healthStatus", () => {
+  it("gives each state a tone and the reason when it is not fine", () => {
+    expect(healthStatus({ kind: "ok" })).toEqual({ tone: "ok", text: "可用" })
+    expect(healthStatus({ kind: "starting" })).toEqual({ tone: "busy", text: "启动中" })
+    expect(healthStatus({ kind: "missing", names: ["A", "B"] })).toEqual({ tone: "bad", text: "未配置 A、B" })
+    expect(healthStatus({ kind: "error", message: "坏了" })).toEqual({ tone: "bad", text: "坏了" })
+    expect(healthStatus({ kind: "unknown" }).tone).toBe("idle")
   })
 })

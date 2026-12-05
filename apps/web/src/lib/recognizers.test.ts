@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { defaultRecognizer, effectiveMicMode, recognizerById, RECOGNIZERS, resolveRecognize, resolveRecognizer, suppliesChinese } from "./recognizers"
+import { CHOICE_GROUPS, choiceKey, DEFAULT_RECOGNIZER, effectiveMicMode, parseChoice, recognizerById, RECOGNIZERS, resolveRecognize, resolveRecognizer, suppliesChinese } from "./recognizers"
 
 describe("migrating the saved scheme", () => {
   it("keeps the recogniser of an old scheme and recognition on", () => {
@@ -14,25 +14,44 @@ describe("migrating the saved scheme", () => {
   })
 
   it("prefers what was saved after the split, and starts a fresh page with recognition on", () => {
-    expect(resolveRecognizer({ recognizer: "qwen", scheme: "soniox" })).toBe("qwen")
+    expect(resolveRecognizer({ recognizer: "elevenlabs", scheme: "soniox" })).toBe("elevenlabs")
     expect(resolveRecognize({ recognize: false, scheme: "soniox" })).toBe(false)
     expect(resolveRecognize({})).toBe(true)
   })
 
-  it("defaults to the recogniser whose key is set, else ElevenLabs", () => {
-    expect(defaultRecognizer({ DASHSCOPE_API_KEY: true })).toBe("qwen-livetranslate")
-    expect(defaultRecognizer({ DASHSCOPE_API_KEY: false })).toBe("elevenlabs")
-    expect(defaultRecognizer(undefined)).toBe("elevenlabs")
+  it("moves a saved Alibaba recogniser, from any generation of the saved shape, to the local one", () => {
+    expect(resolveRecognizer({ recognizer: "qwen" })).toBe("qwen-local")
+    expect(resolveRecognizer({ recognizer: "qwen-livetranslate", scheme: "soniox" })).toBe("qwen-local")
+    expect(resolveRecognizer({ scheme: "qwen" })).toBe("qwen-local")
+    expect(resolveRecognizer({ sttProvider: "qwen-livetranslate" })).toBe("qwen-local")
+  })
+
+  it("starts with ElevenLabs and never with the local one", () => {
+    expect(DEFAULT_RECOGNIZER).toBe("elevenlabs")
   })
 })
 
 describe("which recognisers supply the Chinese", () => {
-  it("lists 阿里同传 first and has it always translate, while Soniox follows its switch", () => {
-    expect(RECOGNIZERS[0].id).toBe("qwen-livetranslate")
-    expect(suppliesChinese(recognizerById("qwen-livetranslate"), false)).toBe(true)
+  it("only Soniox does, and only when its switch is on", () => {
+    expect(RECOGNIZERS.map((recognizer) => recognizer.id)).toEqual(["elevenlabs", "soniox", "qwen-local"])
     expect(suppliesChinese(recognizerById("soniox"), false)).toBe(false)
     expect(suppliesChinese(recognizerById("soniox"), true)).toBe(true)
-    expect(suppliesChinese(recognizerById("qwen"), true)).toBe(false)
+    expect(suppliesChinese(recognizerById("elevenlabs"), true)).toBe(false)
+  })
+})
+
+describe("the 同传 / 非同传 choice", () => {
+  it("counts Soniox with its Chinese as 同传 and every other one as 非同传", () => {
+    expect(choiceKey({ recognizer: "soniox", translate: true })).toBe("soniox+zh")
+    expect(choiceKey({ recognizer: "soniox", translate: false })).toBe("soniox")
+    expect(choiceKey({ recognizer: "elevenlabs", translate: true })).toBe("elevenlabs")
+    expect(CHOICE_GROUPS.map((group) => group.options.map((option) => option.key))).toEqual([["soniox+zh"], ["elevenlabs", "soniox", "qwen-local"]])
+  })
+
+  it("switches the Chinese of Soniox with the choice and leaves it alone elsewhere", () => {
+    expect(parseChoice("soniox+zh", false)).toEqual({ recognizer: "soniox", translate: true })
+    expect(parseChoice("soniox", true)).toEqual({ recognizer: "soniox", translate: false })
+    expect(parseChoice("elevenlabs", true)).toEqual({ recognizer: "elevenlabs", translate: true })
   })
 })
 
@@ -48,7 +67,7 @@ describe("effectiveMicMode", () => {
   it("is always utterance mode for the local recogniser, which is never a default", () => {
     expect(effectiveMicMode("realtime", recognizerById("qwen-local"))).toBe("utterance")
     expect(effectiveMicMode(undefined, recognizerById("qwen-local"))).toBe("utterance")
-    for (const configured of [undefined, { DASHSCOPE_API_KEY: false }, { DASHSCOPE_API_KEY: true }]) expect(defaultRecognizer(configured)).not.toBe("qwen-local")
+    expect(DEFAULT_RECOGNIZER).not.toBe("qwen-local")
   })
 
   it("falls back to realtime for a recogniser without a batch API", () => {

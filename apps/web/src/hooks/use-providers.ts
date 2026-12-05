@@ -7,7 +7,6 @@ export interface ProviderStatus {
   configured: boolean
   keyName: string
   model: string
-  region?: string
 }
 
 export interface ReplyBackendStatus {

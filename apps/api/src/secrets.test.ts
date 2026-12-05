@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
-import { EnvFileSecrets, SecretInputError, parseEnvFile, saveSecret, saveSetting, setEnvValue, validateSecretInput } from "./secrets.ts"
+import { EnvFileSecrets, SecretInputError, parseEnvFile, saveSecret, setEnvValue, validateSecretInput } from "./secrets.ts"
 
 function tempEnvPath(): string {
   return join(mkdtempSync(join(tmpdir(), "call-assist-env-")), ".env.local")
@@ -67,16 +67,5 @@ describe("saveSecret", () => {
     writeFileSync(path, "DEEPSEEK_API_KEY=old\n")
     expect(() => saveSecret(path, "DEEPSEEK_API_KEY", "bad value")).toThrow(SecretInputError)
     expect(readFileSync(path, "utf8")).toBe("DEEPSEEK_API_KEY=old\n")
-  })
-})
-
-describe("saveSetting", () => {
-  it("writes the detected region but is not reachable as a key input", () => {
-    const path = tempEnvPath()
-    writeFileSync(path, "DASHSCOPE_API_KEY=k\n")
-    saveSetting(path, "DASHSCOPE_REGION", "cn")
-    expect(readFileSync(path, "utf8")).toBe("DASHSCOPE_API_KEY=k\nDASHSCOPE_REGION=cn\n")
-    expect(() => validateSecretInput("DASHSCOPE_REGION", "cn")).toThrow(SecretInputError)
-    expect(() => saveSetting(path, "PATH", "x")).toThrow(SecretInputError)
   })
 })

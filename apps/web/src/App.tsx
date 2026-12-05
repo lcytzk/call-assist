@@ -28,9 +28,9 @@ import { savedOpening, savedPrep } from "@/lib/prep"
 import { loadPreferences, parseKeyterms, savedDockLayout, savedPinned, savedReplyPauseMs, savedSource, savedSwitchPanelOpen, savedTidyOriginal, savePreferences } from "@/lib/preferences"
 import type { ReplyProvider } from "@/lib/reply-client"
 import { useKeyChecks } from "@/lib/key-check-store"
-import { localHealth, recognitionHealth, replyHealth } from "@/lib/health"
+import { healthStatus, localHealth, recognitionHealth, replyHealth } from "@/lib/health"
 import { MODEL_USE_LABEL, modelUse } from "@/lib/model-use"
-import { defaultRecognizer, effectiveMicMode, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer, suppliesChinese, UTTERANCE_UNSUPPORTED } from "@/lib/recognizers"
+import { choiceKey, DEFAULT_RECOGNIZER, effectiveMicMode, parseChoice, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer, suppliesChinese, UTTERANCE_UNSUPPORTED } from "@/lib/recognizers"
 import { replyProviderLabel } from "@/lib/reply-providers"
 import { savedSpeakSettings } from "@/lib/speak-settings"
 import { ORDINARY_CALL, PHONE_SOUND } from "@/lib/sources"
@@ -85,7 +85,7 @@ export function App() {
   const [switchSheetOpen, setSwitchSheetOpen] = useState(false)
   const speakBackend = useSpeak(speakForMe, speakSettings, activeSerial)
   const providers = useProviders()
-  const recognizer = recognizerById(recognizerChoice ?? defaultRecognizer(providers.configured))
+  const recognizer = recognizerById(recognizerChoice ?? DEFAULT_RECOGNIZER)
   const localAsr = useLocalAsr(recognize && recognizer.local === true)
   const providerTranslates = recognize && suppliesChinese(recognizer, translate)
   const usedMicMode = effectiveMicMode(micMode, recognizer)
@@ -210,33 +210,53 @@ export function App() {
     />
   )
 
+  const recognitionState = healthStatus(recognitionHealth(recognizer, providers.configured, keyChecks, localAsr.status))
+  const replyState = replyHealth(replyProvider, providers.configured, snapshot, keyChecks)
   const switchBody = (
     <SwitchPanelBody
       recording={recording}
-      call={{ recognize, onRecognizeChange: setRecognize, autoGain, onAutoGainChange: setAutoGain, monitoring: capture.monitoring, onMonitoringChange: (on) => void capture.setMonitoring(on) }}
-      recognition={{
+      capture={{ autoGain, onAutoGainChange: setAutoGain, monitoring: capture.monitoring, onMonitoringChange: (on) => void capture.setMonitoring(on) }}
+      other={{
+        recognize,
+        onRecognizeChange: setRecognize,
+        choice: choiceKey({ recognizer: recognizer.id, translate }),
+        onChoiceChange: (key) => {
+          const next = parseChoice(key, translate)
+          setRecognizerChoice(next.recognizer)
+          setTranslate(next.translate)
+        },
+        status: recognitionState,
         localRecognizer: recognizer.local === true,
-        translateOption: recognizer.translateOption === true,
-        translate,
-        onTranslateChange: setTranslate,
-        otherGate,
-        onOtherGateChange: setOtherGate,
-        micEnabled,
-        onMicEnabledChange: setMicEnabled,
-        micMode: usedMicMode,
-        onMicModeChange: setMicMode,
+        gate: otherGate,
+        onGateChange: setOtherGate,
+      }}
+      mine={{
+        enabled: micEnabled,
+        onEnabledChange: setMicEnabled,
+        mode: usedMicMode,
+        onModeChange: setMicMode,
+        localRecognizer: recognizer.local === true,
         utteranceUnsupported: !recognizer.utterance,
         utteranceUnsupportedHint: UTTERANCE_UNSUPPORTED,
-        micGate,
-        onMicGateChange: setMicGate,
+        gate: micGate,
+        onGateChange: setMicGate,
+      }}
+      translation={{
+        translates: translateByModel && !providerTranslates,
+        onTranslatesChange: setTranslateByModel,
+        providerTranslates,
+        source: translator,
+        onSourceChange: setTranslator,
+        localStatus: healthStatus(localHealth(localMt.status)),
       }}
       replies={{
-        translates: translateByModel && !providerTranslates,
-        providerTranslates,
-        providerTranslatesNote: recognizer.alwaysTranslates ? "由识别服务翻译（同传）" : `由 ${recognizer.shortName} 翻译`,
-        onTranslatesChange: setTranslateByModel,
         suggestReply,
         onSuggestReplyChange: setSuggestReply,
+        provider: replyProvider,
+        onProviderChange: setReplyProvider,
+        providerStatus: healthStatus(replyState),
+        difficulty,
+        onDifficultyChange: setDifficulty,
       }}
       speak={{ enabled: speakForMe, onEnabledChange: setSpeakForMe, settings: speakSettings, onSettingsChange: setSpeakSettings, status: speakBackend.status, error: speakBackend.error, onStatus: speakBackend.setStatus }}
       experiments={{ ordinaryCall: source === ORDINARY_CALL, onOrdinaryCallChange: (on) => setSource(on ? ORDINARY_CALL : PHONE_SOUND) }}
@@ -247,23 +267,14 @@ export function App() {
     <>
       {onSettings && (
         <SettingsPage
-          recognizer={recognizer.id}
-          onRecognizerChange={setRecognizerChoice}
-          translateByModel={translateByModel}
-          suggestReply={suggestReply}
-          providerTranslates={providerTranslates}
           translator={translator}
-          onTranslatorChange={setTranslator}
           localMt={localMt.status}
           onLocalMtRetry={localMt.retry}
           replyProvider={replyProvider}
-          onReplyProviderChange={setReplyProvider}
           deepseekModel={deepseekModel}
           onDeepseekModelChange={setDeepseekModel}
           deepseekThinking={deepseekThinking}
           onDeepseekThinkingChange={setDeepseekThinking}
-          difficulty={difficulty}
-          onDifficultyChange={setDifficulty}
           replyPauseMs={replyPauseMs}
           onReplyPauseMsChange={setReplyPauseMs}
           micEnabled={micEnabled}
@@ -271,10 +282,10 @@ export function App() {
           onMicDeviceIdChange={setMicDeviceId}
           recording={recording}
           configured={providers.configured}
-          recognizerInfo={providers.stt.find((provider) => provider.id === recognizer.id)}
+          recognizers={providers.stt}
           reply={providers.reply}
           statusError={providers.error}
-          replyHealth={replyHealth(replyProvider, providers.configured, snapshot, keyChecks)}
+          replyHealth={replyState}
           keyChecks={keyChecks}
           localAsr={localAsr.status}
           onLocalRetry={localAsr.retry}

@@ -1,5 +1,3 @@
-import type { DashscopeRegion } from "../dashscope.ts"
-
 export interface UtteranceOptions {
   apiKey: string
   language: "ja"
@@ -7,11 +5,8 @@ export interface UtteranceOptions {
   topic?: string
   /** Ask for the Chinese too, where the service returns it with the text (Soniox). */
   translate?: boolean
-  /** Replaces the service's endpoint (a fake server, or a workspace domain). */
+  /** Replaces the service's endpoint (a fake server). */
   url?: string
-  /** Alibaba only: which site the key belongs to, when known. */
-  region?: DashscopeRegion
-  rememberRegion?: (region: DashscopeRegion) => void
   fetch?: typeof fetch
   sleep?: (ms: number) => Promise<void>
   timeoutMs?: number

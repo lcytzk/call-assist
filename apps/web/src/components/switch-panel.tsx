@@ -5,37 +5,56 @@ import { cn } from "@workspace/ui/lib/utils"
 import { PanelRightClose, SlidersHorizontal } from "lucide-react"
 import type { ReactNode } from "react"
 import { SpeakSection } from "@/components/speak-panel"
-import { SegmentedRow, SwitchGroup, SwitchRow } from "@/components/switch-rows"
+import { SegmentedRow, SelectRow, StatusDot, SwitchGroup, SwitchRow } from "@/components/switch-rows"
+import type { HealthStatus } from "@/lib/health"
+import { CHOICE_GROUPS, type ChoiceKey } from "@/lib/recognizers"
 import type { SpeakSettings } from "@/lib/speak-settings"
 
 const RECORDING_HINT = "录音中不能更改，停止后再改"
 
+type Provider = "deepseek" | "claude-os"
+type TranslationSource = "sim" | "model" | "plamo"
+
 export interface SwitchPanelProps {
   recording: boolean
-  call: { recognize: boolean; onRecognizeChange: (on: boolean) => void; autoGain: boolean; onAutoGainChange: (on: boolean) => void; monitoring: boolean; onMonitoringChange: (on: boolean) => void }
-  recognition: {
+  capture: { autoGain: boolean; onAutoGainChange: (on: boolean) => void; monitoring: boolean; onMonitoringChange: (on: boolean) => void }
+  other: {
+    recognize: boolean
+    onRecognizeChange: (on: boolean) => void
+    choice: ChoiceKey
+    onChoiceChange: (choice: ChoiceKey) => void
+    status: HealthStatus
     localRecognizer: boolean
-    translateOption: boolean
-    translate: boolean
-    onTranslateChange: (on: boolean) => void
-    otherGate: boolean
-    onOtherGateChange: (on: boolean) => void
-    micEnabled: boolean
-    onMicEnabledChange: (on: boolean) => void
-    micMode: "realtime" | "utterance"
-    onMicModeChange: (mode: "realtime" | "utterance") => void
+    gate: boolean
+    onGateChange: (on: boolean) => void
+  }
+  mine: {
+    enabled: boolean
+    onEnabledChange: (on: boolean) => void
+    mode: "realtime" | "utterance"
+    onModeChange: (mode: "realtime" | "utterance") => void
+    localRecognizer: boolean
     utteranceUnsupported: boolean
     utteranceUnsupportedHint: string
-    micGate: boolean
-    onMicGateChange: (on: boolean) => void
+    gate: boolean
+    onGateChange: (on: boolean) => void
+  }
+  translation: {
+    translates: boolean
+    onTranslatesChange: (on: boolean) => void
+    providerTranslates: boolean
+    source: "model" | "plamo"
+    onSourceChange: (source: "model" | "plamo") => void
+    localStatus: HealthStatus
   }
   replies: {
-    translates: boolean
-    providerTranslates: boolean
-    providerTranslatesNote: string
-    onTranslatesChange: (on: boolean) => void
     suggestReply: boolean
     onSuggestReplyChange: (on: boolean) => void
+    provider: Provider
+    onProviderChange: (provider: Provider) => void
+    providerStatus: HealthStatus
+    difficulty: "n5" | "n4"
+    onDifficultyChange: (difficulty: "n5" | "n4") => void
   }
   speak: {
     enabled: boolean
@@ -49,69 +68,136 @@ export interface SwitchPanelProps {
   experiments: { ordinaryCall: boolean; onOrdinaryCallChange: (on: boolean) => void }
 }
 
-function CallGroup({ recording, call }: Pick<SwitchPanelProps, "recording" | "call">) {
+type Part<K extends keyof SwitchPanelProps> = Pick<SwitchPanelProps, "recording"> & { value: SwitchPanelProps[K] }
+
+function CaptureGroup({ value: c }: Part<"capture">) {
   return (
-    <SwitchGroup title="通话">
-      <SwitchRow label="识别" hint={recording ? RECORDING_HINT : undefined} disabled={recording} checked={call.recognize} onChange={call.onRecognizeChange} />
-      <SwitchRow label="自动放大" checked={call.autoGain} onChange={call.onAutoGainChange} />
-      <SwitchRow label="监听" hint="在这台电脑上播放对方的声音" checked={call.monitoring} onChange={call.onMonitoringChange} />
+    <SwitchGroup title="采集">
+      <SwitchRow label="自动放大" checked={c.autoGain} onChange={c.onAutoGainChange} />
+      <SwitchRow label="监听" hint="在这台电脑上播放对方的声音" checked={c.monitoring} onChange={c.onMonitoringChange} />
     </SwitchGroup>
   )
 }
 
-function RecognitionGroup({ recording, recognition: r }: Pick<SwitchPanelProps, "recording" | "recognition">) {
-  const hint = recording ? RECORDING_HINT : undefined
-  const micOn = r.micEnabled
-  const realtime = r.micMode === "realtime"
+function OtherGroup({ recording, value: o }: Part<"other">) {
+  const locked = recording ? RECORDING_HINT : undefined
   return (
-    <SwitchGroup title="识别">
-      <SwitchRow
-        label="对方：没说话时不上传"
-        hint={r.localRecognizer ? "本地识别不上传声音" : (hint ?? "省识别费用，默认关")}
-        disabled={recording || r.localRecognizer}
-        checked={r.otherGate}
-        onChange={r.onOtherGateChange}
+    <SwitchGroup title="对方识别">
+      <SwitchRow label="识别" hint={locked} disabled={recording} checked={o.recognize} onChange={o.onRecognizeChange} />
+      <SelectRow
+        label="识别服务"
+        hint={locked}
+        disabled={recording || !o.recognize}
+        value={o.choice}
+        groups={CHOICE_GROUPS.map((group) => ({ label: group.label, options: group.options.map((option) => ({ value: option.key, label: option.label })) }))}
+        status={o.recognize ? o.status : undefined}
+        onChange={o.onChoiceChange}
       />
       <SwitchRow
-        label="同时翻译成中文"
-        hint={r.translateOption ? (hint ?? "由识别服务一并翻译，默认关") : "当前识别服务没有这个选项"}
-        disabled={recording || !r.translateOption}
-        checked={r.translate}
-        onChange={r.onTranslateChange}
+        label="没说话时不上传"
+        hint={o.localRecognizer ? "本地识别不上传声音" : (locked ?? "省识别费用，默认关")}
+        disabled={recording || o.localRecognizer || !o.recognize}
+        checked={o.gate}
+        onChange={o.onGateChange}
       />
-      <SwitchRow label="我的麦克风" hint={hint ?? "识别你说的日语，让建议回复知道你实际说了什么"} disabled={recording} checked={micOn} onChange={r.onMicEnabledChange} />
+    </SwitchGroup>
+  )
+}
+
+function MineGroup({ recording, value: m }: Part<"mine">) {
+  const locked = recording ? RECORDING_HINT : undefined
+  const realtime = m.mode === "realtime"
+  return (
+    <SwitchGroup title="我的识别">
+      <SwitchRow label="我的麦克风" hint={locked ?? "识别你说的日语，让建议回复知道你实际说了什么"} disabled={recording} checked={m.enabled} onChange={m.onEnabledChange} />
       <SegmentedRow
-        label="麦克风识别方式"
-        hint={!micOn ? "先打开「我的麦克风」" : (hint ?? (r.localRecognizer ? "本地识别只有逐句，声音不发给云端" : r.utteranceUnsupported ? r.utteranceUnsupportedHint : undefined))}
-        disabled={recording || !micOn || r.localRecognizer}
-        value={r.micMode}
+        label="识别方式"
+        hint={!m.enabled ? "先打开「我的麦克风」" : (locked ?? (m.localRecognizer ? "本地识别只有逐句，声音不发给云端" : m.utteranceUnsupported ? m.utteranceUnsupportedHint : undefined))}
+        disabled={recording || !m.enabled || m.localRecognizer}
+        value={m.mode}
         options={[
           { value: "realtime", label: "实时", title: "边说边出字" },
-          { value: "utterance", label: "逐句", title: r.utteranceUnsupported ? r.utteranceUnsupportedHint : "说完一句再识别，结果晚一点出现", disabled: r.utteranceUnsupported },
+          { value: "utterance", label: "逐句", title: m.utteranceUnsupported ? m.utteranceUnsupportedHint : "说完一句再识别，结果晚一点出现", disabled: m.utteranceUnsupported },
         ]}
-        onChange={r.onMicModeChange}
+        onChange={m.onModeChange}
       />
       <SwitchRow
-        label="我的麦克风：没说话时不上传"
-        hint={!micOn ? "先打开「我的麦克风」" : !realtime ? "只在实时识别时有用" : (hint ?? "省识别费用，默认关")}
-        disabled={recording || !micOn || !realtime}
-        checked={r.micGate}
-        onChange={r.onMicGateChange}
+        label="没说话时不上传"
+        hint={!m.enabled ? "先打开「我的麦克风」" : !realtime ? "只在实时识别时有用" : (locked ?? "省识别费用，默认关")}
+        disabled={recording || !m.enabled || !realtime}
+        checked={m.gate}
+        onChange={m.onGateChange}
       />
     </SwitchGroup>
   )
 }
 
-function RepliesGroup({ replies: r }: Pick<SwitchPanelProps, "replies">) {
+function TranslationGroup({ value: t }: Part<"translation">) {
+  const source: TranslationSource = t.providerTranslates ? "sim" : t.source
+  const modelLocked = t.providerTranslates || !t.translates
   return (
-    <SwitchGroup title="翻译与回复">
-      <SwitchRow label="翻译" hint={r.providerTranslates ? r.providerTranslatesNote : undefined} disabled={r.providerTranslates} note={r.providerTranslates ? r.providerTranslatesNote : undefined} checked={r.translates} onChange={r.onTranslatesChange} />
-      <SwitchRow label="建议回复" checked={r.suggestReply} onChange={r.onSuggestReplyChange} />
+    <SwitchGroup title="对方翻译">
+      <SwitchRow
+        label="翻译"
+        hint={t.providerTranslates ? "识别服务一并翻译（同传），这里不再翻译" : undefined}
+        disabled={t.providerTranslates}
+        checked={t.translates}
+        onChange={t.onTranslatesChange}
+      />
+      <SegmentedRow<TranslationSource>
+        label="来源"
+        hint={t.providerTranslates ? "同传：中文由识别服务给" : !t.translates ? "先打开「翻译」" : undefined}
+        disabled={!t.providerTranslates && !t.translates}
+        value={source}
+        options={[
+          { value: "sim", label: "同传自带", title: "识别服务同时给出中文", disabled: !t.providerTranslates },
+          { value: "model", label: "云端模型", title: "用「建议回复」的模型翻译", disabled: modelLocked },
+          { value: "plamo", label: "本地 PLaMo", title: `这台 Mac 上翻译（${t.localStatus.text}）`, disabled: modelLocked },
+        ]}
+        onChange={(value) => value !== "sim" && t.onSourceChange(value)}
+      />
+      {t.source === "plamo" && !t.providerTranslates && t.translates && (
+        <p className="-mt-1 flex items-center gap-2 pb-1 text-xs text-muted-foreground">
+          <StatusDot tone={t.localStatus.tone} />
+          本地 PLaMo：{t.localStatus.text}
+        </p>
+      )}
     </SwitchGroup>
   )
 }
 
-function ExperimentGroup({ recording, experiments }: Pick<SwitchPanelProps, "recording" | "experiments">) {
+function RepliesGroup({ value: r }: Part<"replies">) {
+  const notFine = r.providerStatus.tone === "bad"
+  return (
+    <SwitchGroup title="建议回复">
+      <SwitchRow label="建议回复" checked={r.suggestReply} onChange={r.onSuggestReplyChange} />
+      <SegmentedRow<Provider>
+        label="回复模型"
+        hint="翻译用模型时也是它"
+        value={r.provider}
+        note={notFine ? r.providerStatus.text : undefined}
+        options={[
+          { value: "deepseek", label: "DeepSeek", title: "需要 API key，回复快" },
+          { value: "claude-os", label: "Claude", title: "走 OS 里的 Claude 订阅，不需要 key" },
+        ]}
+        onChange={r.onProviderChange}
+      />
+      <SegmentedRow
+        label="回复难度"
+        hint={r.suggestReply ? undefined : "先打开「建议回复」"}
+        disabled={!r.suggestReply}
+        value={r.difficulty}
+        options={[
+          { value: "n5", label: "N5", title: "最简单" },
+          { value: "n4", label: "N4", title: "简单" },
+        ]}
+        onChange={r.onDifficultyChange}
+      />
+    </SwitchGroup>
+  )
+}
+
+function ExperimentGroup({ recording, value }: Part<"experiments">) {
   return (
     <SwitchGroup title="实验">
       <SwitchRow
@@ -119,23 +205,26 @@ function ExperimentGroup({ recording, experiments }: Pick<SwitchPanelProps, "rec
         hint={recording ? RECORDING_HINT : "只录手机自带拨号打的电话，这台手机还没验证过；关闭时录的是「手机声音」（楽天 Link 等网络电话、手机里的视频）"}
         note="未验证"
         disabled={recording}
-        checked={experiments.ordinaryCall}
-        onChange={experiments.onOrdinaryCallChange}
+        checked={value.ordinaryCall}
+        onChange={value.onOrdinaryCallChange}
       />
     </SwitchGroup>
   )
 }
 
+/** The groups follow the pipeline, from capture to the last stage. */
 export function SwitchPanelBody(props: SwitchPanelProps) {
-  const { speak } = props
+  const { recording } = props
   return (
     <div className="flex flex-col">
-      {props.recording && <p className="pb-1 text-xs text-muted-foreground">录音中，灰色的开关停止后才能改。</p>}
-      <CallGroup recording={props.recording} call={props.call} />
-      <RecognitionGroup recording={props.recording} recognition={props.recognition} />
-      <RepliesGroup replies={props.replies} />
-      <SpeakSection {...speak} />
-      <ExperimentGroup recording={props.recording} experiments={props.experiments} />
+      {recording && <p className="pb-1 text-xs text-muted-foreground">录音中，灰色的开关停止后才能改。</p>}
+      <CaptureGroup recording={recording} value={props.capture} />
+      <OtherGroup recording={recording} value={props.other} />
+      <MineGroup recording={recording} value={props.mine} />
+      <TranslationGroup recording={recording} value={props.translation} />
+      <RepliesGroup recording={recording} value={props.replies} />
+      <SpeakSection {...props.speak} />
+      <ExperimentGroup recording={recording} value={props.experiments} />
     </div>
   )
 }

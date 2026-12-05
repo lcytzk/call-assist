@@ -48,7 +48,7 @@ export interface Preferences {
   /** Having Japanese spoken into the call: the master switch, and the debug switches. */
   speakForMe?: boolean
   speak?: Partial<SpeakSettings>
-  /** The switch panel on the desktop is open (default) or folded to its rail. */
+  /** The switch panel on the desktop is open, or folded to its rail (default). */
   switchPanelOpen?: boolean
   /** The conversation fills the whole screen; everything else is hidden. */
   conversationPinned?: boolean
@@ -84,7 +84,7 @@ export function savedTidyOriginal(preferences: Preferences): string | undefined 
 }
 
 export function savedSwitchPanelOpen(preferences: Preferences): boolean {
-  return preferences.switchPanelOpen !== false
+  return preferences.switchPanelOpen === true
 }
 
 export function savedPinned(preferences: Preferences): boolean {

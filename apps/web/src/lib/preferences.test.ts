@@ -19,9 +19,9 @@ describe("savedTidyOriginal", () => {
 })
 
 describe("savedSwitchPanelOpen", () => {
-  it("is open unless it was folded", () => {
-    expect(savedSwitchPanelOpen({})).toBe(true)
-    expect(savedSwitchPanelOpen({ switchPanelOpen: true })).toBe(true)
+  it("is folded until the user opened it", () => {
+    expect(savedSwitchPanelOpen({})).toBe(false)
     expect(savedSwitchPanelOpen({ switchPanelOpen: false })).toBe(false)
+    expect(savedSwitchPanelOpen({ switchPanelOpen: true })).toBe(true)
   })
 })

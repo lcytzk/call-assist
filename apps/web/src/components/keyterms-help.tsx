@@ -7,9 +7,7 @@ import { RECOGNIZERS, type RecognizerId } from "@/lib/recognizers"
 const EXAMPLE = "鳥貴族, 田中, 生ビール, 個室, 渋谷店, 予約金"
 
 const HOW_EACH_USES_IT: Record<RecognizerId, string> = {
-  "qwen-livetranslate": "识别不使用关键词（接口没有这个参数），只用于建议回复。",
   elevenlabs: `作为识别提示发给服务，每个最多 ${MAX_KEYTERM_LENGTH} 字、最多 ${MAX_KEYTERMS} 个，超出的不使用。通话主题不发送。`,
-  qwen: "和通话主题一起作为识别语料发给服务，合计最多 4000 字，超出的被截掉。",
   soniox: "作为识别词汇发给服务；通话主题也作为背景文字一起发送（最多 9000 字）。",
   "qwen-local": "不使用：实测给本地模型加提示词没有认得更准，偶尔反而改错别的字。关键词仍会带给翻译和建议回复的模型。",
 }

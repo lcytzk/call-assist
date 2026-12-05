@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import { transcribeElevenLabs } from "./elevenlabs.ts"
 import { errorDetail } from "./http.ts"
 import { supportsUtterance, utteranceCall } from "./index.ts"
-import { transcribeQwen } from "./qwen.ts"
 import { transcribeSoniox } from "./soniox.ts"
 import { BatchError, type UtteranceOptions } from "./types.ts"
 
@@ -73,63 +72,6 @@ describe("ElevenLabs batch", () => {
     const error = await failureOf(transcribeElevenLabs(WAV, base(failing)))
     expect(error).toMatchObject({ fatal: false })
     expect(error.message).toContain("fetch failed")
-  })
-})
-
-describe("Qwen batch", () => {
-  const answer = { choices: [{ message: { role: "assistant", content: " こんにちは " } }], usage: { seconds: 1 } }
-
-  it("posts a chat completion with the audio as a base64 data URL, Japanese in asr_options and the topic as the system message", async () => {
-    const { calls, fetch } = fakeFetch(() => ({ json: answer }))
-    const result = await transcribeQwen(WAV, base(fetch, { topic: "预约餐厅", keyterms: ["予約金"] }))
-    expect(result).toEqual({ text: "こんにちは" })
-    expect(calls[0].url).toBe("https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions")
-    expect(calls[0].headers).toMatchObject({ Authorization: "Bearer KEY", "Content-Type": "application/json" })
-    const body = JSON.parse(calls[0].body as string)
-    expect(body).toMatchObject({ model: "qwen3-asr-flash", stream: false, asr_options: { language: "ja", enable_itn: false } })
-    expect(body.messages[0]).toEqual({ role: "system", content: "预约餐厅\n予約金" })
-    expect(body.messages[1].content[0]).toEqual({ type: "input_audio", input_audio: { data: `data:audio/wav;base64,${WAV.toString("base64")}` } })
-  })
-
-  it("uses the mainland site when that is where the key was found to belong", async () => {
-    const { calls, fetch } = fakeFetch(() => ({ json: answer }))
-    await transcribeQwen(WAV, base(fetch, { region: "cn" }))
-    expect(calls[0].url).toBe("https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions")
-  })
-
-  it("with no region known, tries the mainland site once when the international one refuses the key, and remembers it", async () => {
-    const remembered: string[] = []
-    const { calls, fetch } = fakeFetch((call) => (call.url.includes("dashscope-intl") ? { status: 401, json: { error: { message: "Incorrect API key" } } } : { json: answer }))
-    const result = await transcribeQwen(WAV, base(fetch, { rememberRegion: (region) => void remembered.push(region) }))
-    expect(result.text).toBe("こんにちは")
-    expect(calls.map((call) => call.url.split("/")[2])).toEqual(["dashscope-intl.aliyuncs.com", "dashscope.aliyuncs.com"])
-    expect(remembered).toEqual(["cn"])
-  })
-
-  it("does not try the other site when the region is already known", async () => {
-    const { calls, fetch } = fakeFetch(() => ({ status: 401, json: { error: { message: "Incorrect API key" } } }))
-    const error = await failureOf(transcribeQwen(WAV, base(fetch, { region: "intl" })))
-    expect(error).toMatchObject({ fatal: true, status: 401 })
-    expect(calls).toHaveLength(1)
-  })
-
-  it("sends the audio again without the context when the service refuses the system message", async () => {
-    const { calls, fetch } = fakeFetch((_call, index) => (index === 0 ? { status: 400, json: { error: { message: "bad system message" } } } : { json: answer }))
-    const result = await transcribeQwen(WAV, base(fetch, { region: "intl", topic: "预约" }))
-    expect(result.text).toBe("こんにちは")
-    expect(calls).toHaveLength(2)
-    expect(JSON.parse(calls[1].body as string).messages).toHaveLength(1)
-  })
-
-  it("takes a workspace domain from the url option", async () => {
-    const { calls, fetch } = fakeFetch(() => ({ json: answer }))
-    await transcribeQwen(WAV, base(fetch, { url: "https://ws1.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/" }))
-    expect(calls[0].url).toBe("https://ws1.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1/chat/completions")
-  })
-
-  it("returns empty text for an empty answer", async () => {
-    const { fetch } = fakeFetch(() => ({ json: { choices: [{ message: { content: "" } }] } }))
-    expect(await transcribeQwen(WAV, base(fetch, { region: "intl" }))).toEqual({ text: "" })
   })
 })
 
@@ -210,7 +152,7 @@ describe("Soniox batch", () => {
 
 describe("registry", () => {
   it("has a batch client for every provider and none without a key", () => {
-    for (const id of ["elevenlabs", "qwen", "qwen-livetranslate", "soniox"] as const) {
+    for (const id of ["elevenlabs", "soniox"] as const) {
       expect(supportsUtterance(id)).toBe(true)
       expect(utteranceCall(id, { get: () => undefined }, { keyterms: [], translate: false })).toBeUndefined()
       expect(utteranceCall(id, { get: () => "K" }, { keyterms: [], translate: false })).toBeTypeOf("function")

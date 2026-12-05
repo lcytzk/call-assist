@@ -28,8 +28,8 @@ For a finished local run, using the keys in the app's `.env.local`:
 
 ```sh
 T=../apps/api/node_modules/.bin/tsx
-$T cloud.mts --skip qwen-livetranslate data/results/<run>   # the app's adapters
-$T cloud_audio31.mts data/results/<run>                     # qwen-audio-3.1-asr-flash-streaming
+$T cloud.mts data/results/<run>                            # the app's ElevenLabs adapter (the Alibaba adapters were removed, CA-17)
+$T cloud_audio31.mts data/results/<run>                     # qwen-audio-3.1-asr-flash-streaming, standalone; needs DASHSCOPE_API_KEY in .env.local by hand
 data/venv/bin/python cloud_report.py data/results/<run>     # transcripts-cloud.md
 ```
 

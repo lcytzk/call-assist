@@ -1,9 +1,10 @@
 ---
 id: CA-5
 title: Mac 上其他 app 的声音：Core Audio process tap
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-01 12:55'
+updated_date: '2026-12-05 13:34'
 labels: []
 dependencies: []
 ordinal: 5000
@@ -21,3 +22,9 @@ ordinal: 5000
 - [ ] #2 走同一路 48 kHz 单声道 PCM，与其他来源一致
 - [ ] #3 助手进程随 app 停止而退出
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-05 用户要支持「楽天 Link 桌面版在 Mac 上通话」：对方声音用 process tap 从楽天 Link 进程取（本任务）；合成日语 + 我的麦克风混音送进虚拟麦克风（BlackHole，需用户自己装，要管理员密码），楽天 Link 的麦克风选它。先做后端与 Swift 助手，界面等开关面板改完再接。
+<!-- SECTION:NOTES:END -->

@@ -36,7 +36,7 @@
 ## 已做（第 2 批：实时日语识别、假名、中文与建议回复）
 
 - [x] 后端流式识别层（与服务商无关）：接口 `start({sampleRate:16000, language:'ja', keyterms, topic, translate}) → {push(pcm), stop()}`，事件 `partial / final / timing / translation / status / reconnect / error`。录音链路里放大后的 PCM 同时降到 16 kHz 送给选中的服务商；音频不经浏览器，key 只在这台 Mac 上。
-- [x] 四个识别方案：阿里同传（Qwen3.8-LiveTranslate，日语原文与中文同传一起出，走免费额度，排第一）、ElevenLabs Scribe v2 Realtime、阿里 Qwen3-ASR-Flash-Realtime（国际站和中国大陆站都支持）、Soniox（stt-rt-v6，翻译默认关）。断线、服务端限时（ElevenLabs 约 10 分钟、Soniox 413）自动重连并接上时间线；错误原文显示。没配置的服务商显示「未配置」，录音照常。
+- [x] 三个识别方案：ElevenLabs Scribe v2 Realtime、Soniox（stt-rt-v6，同时翻译默认关；开了就是同传）、本机 Qwen3-ASR（见 DESIGN）。阿里云的两个识别（阿里同传、阿里 Qwen）已删除（CA-17）。
 - [x] 每次录音存 `transcript.jsonl`（时间已换算成裁剪后的音频时间，带 出字 / 定稿 / 回复 延迟、读音、中文、建议回复）；录音列表里可展开文字记录，点一行跳到那句音频。
 - [x] 「本次通话主题」（多行中文，回复的唯一事实依据）与「关键词」（逗号分隔，传给支持偏置的服务商）；每次录音的 `session.json` 记着它们。
 - [x] 假名：全部由代码算，不用模型。UniDic 形态分析（lindera）+ 数字和量词读法表（いっぽん／さんぼん／ろっぽん／はっぷん／ひとり／ついたち／よじ／しちじ／くじ／はたち／さんぜんごひゃくえん …）+ 领域词典（`apps/api/src/kana/user-dict.tsv`）+ 多音词表（`heteronyms.tsv`，≥ 60 条）。读音随上下文变的词用点状下划线标出并给出其他读法，词典没有读音的词原样显示并标「读音未知」，从不猜。
@@ -52,14 +52,14 @@
 识别服务和模型是两件独立的事，可以自由组合；主界面有两个开关，可以分开测试：
 
 - **识别**（开关，默认开）：关了「开始」只录音，不连任何识别服务；关着时才有「输入对方说的日语」这个输入框。录音中不能改，下次开始生效。
-- **翻译**（「开关」面板里的开关，默认开，`translateByModel`）：模型是否翻译对方每句话。识别服务自己出中文时（阿里同传一直出；Soniox 开了同时翻译）这个开关灰着，写「由识别服务翻译（同传）」/「由 Soniox 翻译」，模型不翻译。手动输入的句子视为识别服务不出中文。
-- **建议回复**（开关，默认开，通话中随时可切）：关了对方每句话仍只调用一次模型，但只要忠实的中文翻译（`their_zh`），不要回复；建议回复面板显示「建议回复已关闭」和「为最新一句生成」（明确要求，会生成回复），四张救场卡照常。「我想说…」是用户的明确操作，不受开关影响。识别服务自己出中文（阿里同传一直出；Soniox 开了同时翻译）时，中文直接显示在原文下面（阿里同传的标「同传」），建议回复关闭则识别出来的句子不调用模型；开着则仍每句只调用一次模型，但只要回复，不覆盖已显示的中文。
+- **翻译**（「开关」面板「对方翻译」组里的开关，默认开，`translateByModel`）：模型是否翻译对方每句话。识别服务自己出中文时（只有 Soniox 开了同时翻译）这个开关灰着，来源显示「同传自带」，模型不翻译；来源（云端模型 / 本地 PLaMo）也在面板里选。手动输入的句子视为识别服务不出中文。
+- **建议回复**（开关，默认开，通话中随时可切）：关了对方每句话仍只调用一次模型，但只要忠实的中文翻译（`their_zh`），不要回复；建议回复面板显示「建议回复已关闭」和「为最新一句生成」（明确要求，会生成回复），四张救场卡照常。「我想说…」是用户的明确操作，不受开关影响。识别服务自己出中文（Soniox 开了同时翻译）时，中文直接显示在原文下面（标「同传」），建议回复关闭则识别出来的句子不调用模型；开着则仍每句只调用一次模型，但只要回复，不覆盖已显示的中文。
 
 每句对方的话最多一次模型调用，由「翻译」（模型翻译）和「建议回复」决定：两个都要 = 一次 reply（带 `their_zh`）；只翻译 = translate；只回复 = reply 且不要 `their_zh`（`target.skipZh`，识别服务已出中文时也一样）；都不要 = 不调用。「我想说…」和「为最新一句生成」是明确操作，照常出回复。「建议回复」在主界面和设置里是同一个开关（同一份状态）。
 
-设置是独立的一页（`/settings`，主界面右上角齿轮进入，浏览器「后退」可回），分两块：「识别」（阿里同传 / ElevenLabs / 阿里 Qwen / Soniox 四选一，每张卡显示自己的 key 检测结果；下面只显示所选服务的模型 id 与地域、key、怎么申请、Soniox 的同时翻译；录音中不能换）和「翻译与建议回复（模型）」（顶部「翻译」「建议回复」两个开关；下面 DeepSeek / Claude（OS）二选一，DeepSeek 要 key 和模型名，Claude 用 OS 的模型设置；回复难度，建议回复开着才显示；两个开关实际都关时整块收成「模型未使用」），再下面是「实验：普通电话」。要的 key：所选识别服务的 key（`ELEVENLABS_API_KEY` / `DASHSCOPE_API_KEY` / `SONIOX_API_KEY`）和 `DEEPSEEK_API_KEY`（选 Claude（OS）时不需要）。主界面只留一行「识别：… · 可用 ｜ 模型：… · 可用」和「去设置」；识别关了显示「识别：已关」，模型一栏按实际用途显示「仅翻译」「仅回复」「翻译+回复」，完全用不上时显示「模型：未使用」且不查 key。
+设置是独立的一页（`/settings`，主界面右上角齿轮进入，浏览器「后退」可回），只放很少改的东西：识别服务的 key（ElevenLabs、Soniox）和怎么申请、本地识别状态、DeepSeek 的 key / 模型名 / 思考强度、Claude（OS）的模型设置、对方停顿多久后给建议、麦克风设备。所有开关和日常的选择（识别服务按「同传 / 非同传」分组、翻译来源、回复模型、回复难度、麦克风识别方式等）都在主界面的「开关」面板里，录音中不能换的照旧灰着。要的 key：`ELEVENLABS_API_KEY` / `SONIOX_API_KEY` 和 `DEEPSEEK_API_KEY`（选 Claude（OS）时不需要）。主界面顶栏只留一行「识别：… · 可用 ｜ 模型：… · 可用」和「去设置」；识别关了显示「识别：已关」，模型一栏按实际用途显示「仅翻译」「仅回复」「翻译+回复」，完全用不上时显示「模型：未使用」且不查 key。
 
-选择记在浏览器本地（`recognizer`、`recognize`、`suggestReply`、`translateByModel`）。旧的 `scheme` 迁移：elevenlabs / qwen / soniox 变成对应的识别服务；「只要建议回复」变成识别关，识别服务取已配了阿里 key 时的阿里同传，否则 ElevenLabs。以后加识别服务要在 `lib/recognizers.ts` 加一项，并补上它的失败情形夹具。
+选择记在浏览器本地（`recognizer`、`recognize`、`suggestReply`、`translateByModel`）。旧的 `scheme` 迁移：elevenlabs / soniox 变成对应的识别服务；存着阿里的两个（`qwen`、`qwen-livetranslate`，任何一代存法）迁移到本地 Qwen3-ASR；「只要建议回复」变成识别关，识别服务取 ElevenLabs。以后加识别服务要在 `lib/recognizers.ts` 加一项，并补上它的失败情形夹具。
 
 ## 本地识别（这台 Mac，不用 key）
 
@@ -95,8 +95,6 @@
 | 名字 | 用途 |
 |---|---|
 | `ELEVENLABS_API_KEY` | ElevenLabs Scribe v2 Realtime |
-| `DASHSCOPE_API_KEY` | 阿里百炼（国内，北京）或 Model Studio（国际，新加坡）的 key，两个地域的 key 互不通用，由后端自动识别 |
-| `DASHSCOPE_REGION` | `intl` 或 `cn`，检测 key 时自动写入，不在设置页输入；没有时按 intl 试，401 再试 cn 并记下 |
 | `SONIOX_API_KEY` | Soniox |
 | `DEEPSEEK_API_KEY` | 回复建议（DeepSeek）；`DEEPSEEK_MODEL` 可选，默认 `deepseek-flash` |
 
@@ -104,13 +102,12 @@
 
 设置页打开时和保存 key 后，对已配置的 key 自动检测，每个 key 旁显示「检测中… / 可用 · … / 失败原因」和「重新检测」。后端 `POST /api/secrets/check {name}`（不回显 key）：
 
-- 阿里：先后用 key 连国际站、国内站的实时端点（握手 401 表示不是这个地域），连上后发 `session.update` 和约 100 ms 静音，等 3 秒看有没有错误帧（欠费会在这时才出现）；同传和纯识别两个模型分别检测、分别显示（如「同传 可用 · 纯识别 欠费（Arrearage）」）；认得的地域写进 `DASHSCOPE_REGION`，识别时用它，两边都不认显示服务商的错误码。
 - DeepSeek：`GET /user/balance`，显示余额（各币种里有钱的）；余额不足、key 无效分别说明。
 - ElevenLabs：`GET /v1/user`；`invalid_api_key` 是 key 无效，缺 `user_read` 权限（`missing_permissions`）按 key 有效处理并提示。
 - Soniox：`GET /v1/models`。
-- 网络不通显示「连不上 主机：原因」，每步超时 8 秒。主界面的一行状态用页面里最近一次检测结果，失败时显示「阿里 key：…」。
+- 网络不通显示「连不上 主机：原因」，每步超时 8 秒。主界面的一行状态用页面里最近一次检测结果，失败时显示「Soniox key：…」。
 
-可选：`ELEVENLABS_VAD_SILENCE_SECS`、`QWEN_SILENCE_MS`、`SONIOX_MAX_ENDPOINT_DELAY_MS` 调断句；`DASHSCOPE_WS_URL`（优先于地域；如新的 `<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com` 域名）、`ELEVENLABS_WS_URL`、`SONIOX_WS_URL`、`DEEPSEEK_URL` 改地址。Key 不进日志、不发给页面。
+可选：`ELEVENLABS_VAD_SILENCE_SECS`、`SONIOX_MAX_ENDPOINT_DELAY_MS` 调断句；`ELEVENLABS_WS_URL`、`SONIOX_WS_URL`、`DEEPSEEK_URL` 改地址。Key 不进日志、不发给页面。
 
 ## 待验证（需要用户实测）
 

@@ -6,7 +6,7 @@
  *   pnpm --filter api bench -- <a.wav> [b.wav ...]            reference: <name>.ref.txt next to the wav, one line per utterance
  *   pnpm --filter api bench -- --dir <folder>                  every *.wav in it
  *   pnpm --filter api bench -- --session <id|path>             data/sessions/<id>/audio.wav (ref.txt in that folder if any)
- *   options: --providers qwen-livetranslate,elevenlabs,qwen,soniox  --speed 1  --tail 2.5  --keyterms a,b  --topic text  --out result.json  --env path
+ *   options: --providers elevenlabs,soniox  --speed 1  --tail 2.5  --keyterms a,b  --topic text  --out result.json  --env path
  *   a reference may also be a .json array of strings: --ref lines.json (applies to every input)
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
