@@ -72,6 +72,8 @@ export function App() {
   const [micDeviceId, setMicDeviceId] = useState(() => loadPreferences().micDeviceId)
   const [micGate, setMicGate] = useState(() => loadPreferences().micGate ?? false)
   const [otherGate, setOtherGate] = useState(() => loadPreferences().otherGate ?? false)
+  const [muteMicWhileOther, setMuteMicWhileOther] = useState(() => loadPreferences().muteMicWhileOther ?? false)
+  const [dropEchoLines, setDropEchoLines] = useState(() => loadPreferences().dropEchoLines ?? false)
   const [openingCollapsed, setOpeningCollapsed] = useState(() => loadPreferences().openingCollapsed === true)
   const [pinned, setPinned] = useState(() => savedPinned(loadPreferences()))
   const [dockLayout, setDockLayout] = useState(() => savedDockLayout(loadPreferences()))
@@ -120,9 +122,11 @@ export function App() {
       mic: micActive,
       micGate,
       otherGate,
+      muteMicWhileOther,
+      dropEchoLines,
       micMode: usedMicMode === "utterance" ? ("utterance" as const) : undefined,
     }),
-    [keyterms, recognize, recognizer.id, providerTranslates, micActive, micGate, otherGate, usedMicMode],
+    [keyterms, recognize, recognizer.id, providerTranslates, micActive, micGate, otherGate, muteMicWhileOther, dropEchoLines, usedMicMode],
   )
   const { refresh: refreshSessions } = sessions
   const onRecorded = useCallback(() => void refreshSessions(), [refreshSessions])
@@ -158,6 +162,8 @@ export function App() {
       micDeviceId,
       micGate,
       otherGate,
+      muteMicWhileOther,
+      dropEchoLines,
       micMode,
       conversationPinned: pinned,
       dockLayout,
@@ -165,7 +171,7 @@ export function App() {
       speak: speakSettings,
       switchPanelOpen,
     })
-  }, [speakForMe, speakSettings, switchPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode, pinned, dockLayout])
+  }, [speakForMe, speakSettings, switchPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, muteMicWhileOther, dropEchoLines, micMode, pinned, dockLayout])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -240,6 +246,10 @@ export function App() {
         utteranceUnsupportedHint: UTTERANCE_UNSUPPORTED,
         gate: micGate,
         onGateChange: setMicGate,
+        muteWhileOther: muteMicWhileOther,
+        onMuteWhileOtherChange: setMuteMicWhileOther,
+        dropEcho: dropEchoLines,
+        onDropEchoChange: setDropEchoLines,
       }}
       translation={{
         translates: translateByModel && !providerTranslates,

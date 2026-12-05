@@ -35,11 +35,14 @@ export function ModelSettings() {
 
   const osModel = settings.models.find((model) => model.id === settings.default.model)?.label ?? settings.default.model
 
+  const modelItems = [{ value: FOLLOW_OS, label: `跟随系统（${osModel}）` }, ...settings.models.map((model) => ({ value: model.id, label: `${model.label}（${model.hint}）` }))]
+  const effortItems = [{ value: FOLLOW_OS, label: `跟随系统（${EFFORT_LABELS[settings.default.effort]}）` }, ...settings.efforts.map((effort) => ({ value: effort, label: EFFORT_LABELS[effort] }))]
+
   return (
     <div className="flex flex-col gap-2">
       <label className="flex flex-col gap-1 text-sm font-medium">
         模型
-        <Select value={settings.app.model ?? FOLLOW_OS} onValueChange={(value) => change({ model: value === FOLLOW_OS ? null : value })}>
+        <Select items={modelItems} value={settings.app.model ?? FOLLOW_OS} onValueChange={(value) => change({ model: value === FOLLOW_OS ? null : value })}>
           <SelectTrigger className="h-8 w-full" aria-label="模型">
             <SelectValue />
           </SelectTrigger>
@@ -56,6 +59,7 @@ export function ModelSettings() {
       <label className="flex flex-col gap-1 text-sm font-medium">
         思考强度
         <Select
+          items={effortItems}
           value={settings.app.effort ?? FOLLOW_OS}
           onValueChange={(value) =>
             change({

@@ -203,4 +203,70 @@ describe("recording with speech recognition", () => {
       expect(store.transcript(recorded.session.id)?.map((entry) => entry.text)).toEqual(["もしもし", "はい", "予約をお願いします"])
     })
   })
+  describe("keeping the phone's speaker out of the user's line", () => {
+    const speech = (sampleRate: number, ms: number) => Int16Array.from({ length: (sampleRate * ms) / 1000 }, (_, i) => Math.round(Math.sin(i * 0.05) * 9000))
+    const feedOtherFrames = (link: CaptureLink, ms: number) => {
+      const frames = speech(48000, ms)
+      for (let at = 0; at < frames.length; at += 960) (link as unknown as { forward(samples: Int16Array): void }).forward(frames.slice(at, at + 960))
+    }
+    const feedMic = (link: CaptureLink, ms: number) => {
+      const pcm = speech(16000, ms)
+      for (let at = 0; at < pcm.length; at += 800) link.pushMicPcm(Buffer.from(pcm.slice(at, at + 800).buffer))
+    }
+
+    function twoChannels(config: Parameters<CaptureLink["begin"]>[0]) {
+      const received: Int16Array[] = []
+      const emits: ((event: SttEvent) => void)[] = []
+      const messages: ServerMessage[] = []
+      const sink = { sendJson: (message: ServerMessage) => void messages.push(message), sendPcm: () => {}, bufferedBytes: () => 0, close: () => {} }
+      let streams = 0
+      const link = new CaptureLink("test-tone", undefined, sink, {
+        store,
+        devices: { stateOf: () => "device", onChange: () => () => {} },
+        secrets: { get: () => "K" },
+        startProvider: (_id, _options, emit) => {
+          const mine = streams++ === 1
+          emits.push(emit)
+          return { push: (pcm) => void (mine && received.push(pcm.slice())), stop: async () => {}, reconnects: 0 }
+        },
+      }, { autoGain: false, record: false })
+      link.begin({ provider: "soniox", mic: true, ...config })
+      return { link, received, emits, messages }
+    }
+
+    it("sends the user's recogniser only silence when the same speech arrives on both channels", async () => {
+      const { link, received } = twoChannels({ muteMicWhileOther: true })
+      feedOtherFrames(link, 1500)
+      feedMic(link, 1500)
+      await link.endRecording()
+      const samples = received.flatMap((chunk) => [...chunk])
+      expect(samples).toHaveLength(24000)
+      expect(samples.every((sample) => sample === 0)).toBe(true)
+    })
+
+    it("streams the microphone unchanged with the switch off", async () => {
+      const { link, received } = twoChannels({})
+      feedOtherFrames(link, 1500)
+      feedMic(link, 1500)
+      await link.endRecording()
+      expect(received.some((chunk) => chunk.some((sample) => sample !== 0))).toBe(true)
+    })
+
+    it("drops the user's line that repeats the other party's, keeps the rest, and clears the partial", async () => {
+      const filtered = twoChannels({ dropEchoLines: true })
+      void filtered.link.start()
+      await wait(1500)
+      const final = (emit: (event: SttEvent) => void, segmentId: number, text: string) =>
+        emit({ type: "final", segmentId, text, startMs: 0, endMs: 900, timing: "provider", receivedAt: Date.now() })
+      final(filtered.emits[0], 1, "ご予約は何名様でしょうか")
+      final(filtered.emits[1], 1, "ご予約は何名様でしょうか")
+      final(filtered.emits[1], 2, "二名でお願いします")
+      const finals = filtered.messages.filter((message) => message.type === "final").map((message) => (message as Extract<ServerMessage, { type: "final" }>).entry)
+      expect(finals.map((entry) => entry.text)).toEqual(["ご予約は何名様でしょうか", "二名でお願いします"])
+      expect(filtered.messages).toContainEqual({ type: "utterance_discard", id: "me1" })
+      await filtered.link.endRecording()
+      const recorded = filtered.messages.find((message) => message.type === "recorded") as Extract<ServerMessage, { type: "recorded" }>
+      expect(store.transcript(recorded.session.id)?.map((entry) => entry.text)).toEqual(["ご予約は何名様でしょうか", "二名でお願いします"])
+    })
+  })
 })

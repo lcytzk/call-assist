@@ -1,5 +1,7 @@
 import { AndroidCapture } from "./android-capture.ts"
 import { type Capture, FRAME_SAMPLES } from "./capture.ts"
+import { CrosstalkGate } from "./crosstalk-gate.ts"
+import { EchoFilter } from "./echo-filter.ts"
 import type { DeviceStates } from "./device-watcher.ts"
 import { AutoGain, FRAME_SECONDS, type GainResult, LevelAccumulator, passThrough } from "./gain.ts"
 import { int16ToBuffer } from "./pcm.ts"
@@ -76,6 +78,10 @@ export interface BeginConfig {
   otherGate?: boolean
   /** How the microphone is recognised: streamed (the default) or one utterance at a time with the provider's batch API. */
   micMode?: "realtime" | "utterance"
+  /** Silence the microphone while the other party's channel has speech (and a short tail after it); off unless true. */
+  muteMicWhileOther?: boolean
+  /** Drop a line of the user's that nearly repeats one the other party said a moment ago; off unless true. */
+  dropEchoLines?: boolean
 }
 
 export function parseBeginConfig(text: string): BeginConfig {
@@ -114,6 +120,8 @@ export class CaptureLink {
   private stt?: ChannelRecognizer
   private micStt?: ChannelRecognizer
   private endLocal?: () => void
+  private crosstalk?: CrosstalkGate
+  private echo?: EchoFilter
   private firstStreamingAt?: number
   private totalBytes = 0
   private bytesThisSecond = 0
@@ -199,8 +207,10 @@ export class CaptureLink {
     const stt = sttConfigOf(config)
     const local = config.provider === LOCAL_PROVIDER ? this.dependencies.localAsr : undefined
     this.recorder = this.dependencies.store.start({ source: this.source, serial: this.serial, autoGain: this.autoGain, topic: stt.topic, keyterms: stt.keyterms, provider: local ? LOCAL_PROVIDER : stt.provider })
+    this.echo = config.dropEchoLines === true ? new EchoFilter() : undefined
     if (local) this.beginLocal(local, stt, Boolean(config.mic))
     else this.beginCloud(config, stt)
+    this.crosstalk = config.muteMicWhileOther === true && this.micStt ? new CrosstalkGate((samples) => this.micStt?.push(samples)) : undefined
     this.totalBytes = this.bytesThisSecond = this.stalls = this.droppedFrames = this.reconnects = 0
     this.lastFrameAt = 0
     this.levels.take()
@@ -209,9 +219,7 @@ export class CaptureLink {
 
   /** Both channels go to the model on this machine; nothing of this call is sent to a cloud recogniser. */
   private beginLocal(engine: LocalAsrEngine, { topic, keyterms }: SttSessionConfig, mic: boolean): void {
-    const send = (message: ServerMessage) => {
-      if (!this.ended) this.sink.sendJson(message)
-    }
+    const send = this.relay
     const holder = `call:${this.recorder!.id}`
     const deps = { secrets: this.dependencies.secrets, send }
     engine.hold(holder)
@@ -231,9 +239,7 @@ export class CaptureLink {
   private beginCloud(config: BeginConfig, stt: SttSessionConfig): void {
     this.stt = new SttSession(stt, {
       secrets: this.dependencies.secrets,
-      send: (message) => {
-        if (!this.ended) this.sink.sendJson(message)
-      },
+      send: this.relay,
       spans: () => this.speech.spans,
       start: this.dependencies.startProvider,
     })
@@ -243,9 +249,7 @@ export class CaptureLink {
         { provider: stt.provider, topic: stt.topic, keyterms: stt.keyterms, translate: stt.translate },
         {
           secrets: this.dependencies.secrets,
-          send: (message) => {
-            if (!this.ended) this.sink.sendJson(message)
-          },
+          send: this.relay,
           call: this.dependencies.utteranceCall,
         },
       )
@@ -255,15 +259,37 @@ export class CaptureLink {
         { ...stt, speaker: "me", sampleRate: 16000, idPrefix: "me", gate: config.micGate === true ? MIC_GATE : undefined },
         {
           secrets: this.dependencies.secrets,
-          send: (message) => {
-            if (!this.ended) this.sink.sendJson(message)
-          },
+          send: this.relay,
           spans: () => [],
           start: this.dependencies.startProvider,
         },
       )
       this.micStt.start()
     }
+  }
+
+  /** Every message of the recognisers; the user's lines that only repeat the other party's are dropped here, where both channels meet. */
+  private readonly relay = (message: ServerMessage): void => {
+    if (this.ended) return
+    if (message.type === "final" && this.echo && this.isEcho(message.entry)) return
+    this.sink.sendJson(message)
+  }
+
+  private isEcho(entry: TranscriptEntry): boolean {
+    const spoken = { text: entry.text, kana: entry.reading?.kana }
+    const now = Date.now()
+    if (entry.speaker !== "me") {
+      this.echo!.noteOther(spoken, now)
+      return false
+    }
+    const match = this.echo!.echoOf(spoken, now)
+    if (!match) return false
+    console.debug(`[echo] dropped ${entry.id} "${entry.text}" ~ "${match.other.text}" (${match.score.toFixed(2)})`)
+    const index = this.micStt?.entries.findIndex((candidate) => candidate.id === entry.id) ?? -1
+    if (index >= 0) this.micStt!.entries.splice(index, 1)
+    this.sink.sendJson({ type: "partial", speaker: "me", text: "" })
+    this.sink.sendJson({ type: "utterance_discard", id: entry.id })
+    return true
   }
 
   /** Stops saving but keeps the capture warm for the next `begin()`. */
@@ -281,6 +307,8 @@ export class CaptureLink {
   private async stopStt(): Promise<TranscriptEntry[]> {
     const stt = this.stt
     const micStt = this.micStt
+    this.crosstalk?.flush()
+    this.crosstalk = undefined
     this.stt = undefined
     this.micStt = undefined
     const endLocal = this.endLocal
@@ -314,7 +342,8 @@ export class CaptureLink {
     if (!count) return
     const samples = new Int16Array(count)
     for (let i = 0; i < count; i++) samples[i] = pcm16k.readInt16LE(i * 2)
-    this.micStt.push(samples)
+    if (this.crosstalk) this.crosstalk.push(samples, Date.now())
+    else this.micStt.push(samples)
   }
 
   /** The page's own turns and the model's answers join the transcript here. */
@@ -326,7 +355,9 @@ export class CaptureLink {
   private forward(samples: Int16Array): void {
     if (this.ended) return
     const result: GainResult = this.autoGain ? this.gain.process(samples) : passThrough(samples)
-    this.speech.push(this.voice.push(result.out.rmsDb), Date.now())
+    const voice = this.voice.push(result.out.rmsDb)
+    this.speech.push(voice, Date.now())
+    this.crosstalk?.noteOther(voice.active, Date.now())
     const recorder = this.recorder
     if (!recorder) return
 

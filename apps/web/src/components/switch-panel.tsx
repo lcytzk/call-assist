@@ -38,6 +38,10 @@ export interface SwitchPanelProps {
     utteranceUnsupportedHint: string
     gate: boolean
     onGateChange: (on: boolean) => void
+    muteWhileOther: boolean
+    onMuteWhileOtherChange: (on: boolean) => void
+    dropEcho: boolean
+    onDropEchoChange: (on: boolean) => void
   }
   translation: {
     translates: boolean
@@ -127,6 +131,20 @@ function MineGroup({ recording, value: m }: Part<"mine">) {
         disabled={recording || !m.enabled || !realtime}
         checked={m.gate}
         onChange={m.onGateChange}
+      />
+      <SwitchRow
+        label="对方说话时屏蔽我的麦克风"
+        hint={!m.enabled ? "先打开「我的麦克风」" : (locked ?? "手机外放对方的声音时，不让麦克风把它当成你说的；两人同时说话时你的话会丢，默认关")}
+        disabled={recording || !m.enabled}
+        checked={m.muteWhileOther}
+        onChange={m.onMuteWhileOtherChange}
+      />
+      <SwitchRow
+        label="丢弃和对方重复的句子"
+        hint={!m.enabled ? "先打开「我的麦克风」" : (locked ?? "我这路识别出的句子和对方几秒内说的几乎一样时丢掉，默认关")}
+        disabled={recording || !m.enabled}
+        checked={m.dropEcho}
+        onChange={m.onDropEchoChange}
       />
     </SwitchGroup>
   )

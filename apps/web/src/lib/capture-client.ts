@@ -24,6 +24,9 @@ export interface BeginConfig {
   /** Hold silence back from each recogniser (saves its cost); both off unless chosen. */
   micGate?: boolean
   otherGate?: boolean
+  /** Keep the phone's speaker out of the user's line; both off unless chosen. */
+  muteMicWhileOther?: boolean
+  dropEchoLines?: boolean
   /** Recognise the microphone one utterance at a time instead of streaming it; streamed unless this says so. */
   micMode?: "utterance"
 }
