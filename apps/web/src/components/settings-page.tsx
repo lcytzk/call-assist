@@ -166,6 +166,8 @@ export function SettingsPage(props: SettingsPageProps) {
         <h1 className="text-base font-semibold tracking-tight">设置</h1>
       </header>
 
+      <p className="px-1 text-xs text-muted-foreground">「代我说日语」的开关和调试项在主界面顶栏下面的一条里。</p>
+
       <section className="flex flex-col gap-2 rounded-xl border bg-card p-3">
         <h2 className="text-sm font-medium">识别</h2>
         <OptionCards name="识别服务" options={recognizerOptions} value={props.recognizer} disabled={props.recording} onChange={props.onRecognizerChange} />

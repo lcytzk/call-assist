@@ -231,3 +231,40 @@
 - 页面只在可见（`document.visibilityState === "visible"`）时主动打开通道，加载和断线重连时都一样；隐藏的页面等到变为可见再开（`hooks/use-capture.ts`，判断在 `lib/link-policy.ts`）。按「开始」永远可以打开。
 - 被接管的页面变为可见且没在通话时，自动悄悄接回，不显示错误；只有通话中被接管才显示「手机音频已被另一个页面接管」。
 - 后端：有页面正在录音时，仅仅加载的页面（`record` 不为 1）打开 `/api/stream` 会被拒绝（`refusesTakeover`，回 `error`「另一个页面正在通话中」后关闭，该页不自动重连，按「开始」可接管）。
+
+## 代我说日语（语音合成 + 注入通话）
+
+整体：`POST /api/speak/synthesize`（本机引擎合成，存进内存缓存）→ `POST /api/speak/play {id, output}`（`phone` 注入通话、`mac` 在这台 Mac 上放）。页面只是开关和按钮；播放永远由后端做，页面不播（页面可能开在局域网的另一台电脑上）。
+
+### 本机引擎（`apps/api/src/local-tts/engine.ts`，`local-tts/setup.sh`）
+
+- AivisSpeech Engine（macOS arm64）+ 声音「猩々博士 (雑談ボイス)」（AivisHub `70a875a9-feae-41e6-a586-8cf9e47c6c0b`，AIVMX）装进 `data/local-tts/`（git 忽略，约 1.8 GB；`bench-local/` 里已下过的用 `cp -c` 克隆，不占额外空间）。
+- **数据目录**：引擎没有指定数据目录的参数或环境变量（`--help` 与二进制里都没有），数据放在 `$HOME/Library/Application Support/AivisSpeech-Engine`（模型、BERT 缓存）。所以引擎用 `HOME=data/local-tts/home` 运行，数据都在 `data/local-tts/home/Library/Application Support/AivisSpeech-Engine/`，不碰真实的 `~/Library`。试过：用空 HOME 启动，引擎会把默认模型装进去并且**在装完前不开始监听**，所以 setup 把基准测试里已有的模型克隆过来（离线启动即可），没有时 setup 先启动一次引擎让它下载（需网络）。运行时不下载。
+- 进程：`engine/run --host 127.0.0.1 --port <空闲端口> --disable_sentry`，只在「代我说日语」开着且「生成语音」开着时启动（「预热引擎」关则第一次生成时才启动）；就绪流程：`/version` 能答 → `/speakers` 里按名字前缀「猩々博士」找样式 id（不写死）→ 合成一句「はい。」预热 → ready（约 5 秒，之后一句约 0.6–1.1 秒）。合成：`/audio_query` 后把 `outputSamplingRate=48000`、`outputStereo=true` 写进查询再 `/synthesis`，得到 48 kHz 立体声 WAV（注入和预览用同一份）。请求串行，按调用顺序。
+- 状态：`not-installed / stopped / starting / ready / error`（`GET /api/local-tts`）。进程退出显示最后一行输出；声音没装显示出错。关掉开关、页面把配置设成关、API 收到 SIGTERM/SIGINT/SIGHUP 或退出时杀掉子进程；API 被 SIGKILL 时靠 `data/local-tts/engine.pid`：下次启动先杀掉遗留的引擎。
+
+### 通话检测（`speak/call-recording.ts`、`call-monitor.ts`）
+
+CA-15 的发现：注入要在通话 App 已开始录音**之后**注册才进得了通话。所以每秒 `adb shell dumpsys audio | sed -n '/^### Recording Activity/,/^$/p'`（约 0.1 s），把 `rec start|update|stop riid:… src:… pack:…` 当作事件流：每个 riid 取最后一个事件，不是 `stop` 且 `src` 是 `VOICE_COMMUNICATION` 或 `VOICE_CALL` 的算通话（如 `jp.co.rakuten.mobile.rcs`）。连续两次没有才算结束；adb 出错时保持原状态。手机是偏好里的序列号（在线时），否则唯一一台已授权手机。
+
+### 注入（`speak/inject-transport.ts`、`injector.ts`、`opus-framing.ts`）
+
+- 服务端是 scrcpy PR #6439（Cabbache/scrcpy `forward-client-microphone`，提交 `d067ba5`，server 版本 `4.1`），放在 `data/inject/scrcpy-server`（`inject/setup.sh` 从 `bench-local/data/inject/build/server/` 复制；要重编：该提交的 `server/build_without_gradle.sh`，JDK 17 + Android SDK platform 36 / build-tools 36.0.0）。和采集的 scrcpy-server 5.0.1 互不兼容、互不干扰：推到 `/data/local/tmp/call-assist-inject.jar`（sha1 一致就不推），自己的 scid 和 `adb forward tcp:0 localabstract:scrcpy_<scid>`，停止时只 `pkill -f "[s]cid=<scid>"` 并移除自己的 forward。
+- 启动命令：`CLASSPATH=… app_process / com.genymobile.scrcpy.Server 4.1 scid=… tunnel_forward=true video=false audio=false control=false client_audio=true send_device_meta=false send_dummy_byte=true cleanup=false`。服务端 accept 后先写一个 dummy 字节（连上才算数，同采集），之后在这条 socket 上**读** Opus。
+- **线协议**（读 PR 的 `Server.java` / `AudioDecoder.java`）：服务端只收 Opus（没有 raw PCM 路径）：每包 `4 字节大端长度 + 1 个 Opus 包`，48 kHz 立体声，20 ms（960 采样）一包；服务端用 MediaCodec Opus 解码器写进 AudioPolicy 的 LOOP_BACK 混音（匹配 DEFAULT / MIC / VOICE_COMMUNICATION / UNPROCESSED 采集源）。Opus 编码在后端用 `opusscript`（纯 wasm，无本地依赖，不需要 ffmpeg），AUDIO 模式 96 kbps。
+- **节奏**：PR 的客户端按实时节奏发（管道只有 500 KB），所以注入器每 20 ms 发一包：有话发话，没话发预编码的静音包，手机麦克风输入不断流；多句按提交顺序排队，间隔任意。会话在手机上注册成功后才算「已注册」。
+- **注入方式**（后端选项，设置里「注入方式」）：`keep-open`（默认）通话开始就注册、一直发静音、通话结束关；`per-utterance` 只在要念时注册，念完约 0.3 s 后关（每句多一次注册的等待，发送毫秒里看得到）。是否在注入期间手机真实麦克风被静音，要真机通话测试，测完再决定默认。
+- **开始**：自动（通话录音出现时）或手动（`PUT /api/speak/injection {active}`）。注册失败显示原因，keep-open 每 3 秒重试；手机拔掉、服务端退出显示出错，通话结束时清掉。
+
+### 接口（`speak/routes.ts`，`speak/service.ts`）
+
+`PUT /api/speak/config {enabled, synthesize, prewarm, strategy, autoInject, serial}`（页面在开关变化时发；页面载入时只在开着时才发，不会把别的页面开着的功能关掉）、`GET /api/speak/status`、`PUT /api/speak/injection {active}`、`POST /api/speak/synthesize {text}` → `{id, durationMs, synthMs}`、`GET /api/speak/audio/:id`（WAV，页面点了才试听）、`POST /api/speak/play {id, output}` → `{status: playing|not-in-call|injection-off|not-found|error, durationMs, startMs}`（不是 playing 时 HTTP 409/404）、`POST /api/speak {text, output}` 一步做完（带 `play` 结果，没注入时仍返回 id 供试听）。缓存最近 30 句。Mac 播放是 `afplay`（`mac-player.ts`，一次一句，测试用假播放器，不外放）。
+
+### 默认值与语义（开关见 SPEC.md）
+
+输出默认发给手机；「生成语音」「语音生成时机」「播放时机」由页面按开关驱动这几个分步接口（第 2 批的卡片用，本批「试一句」按当前开关走：播放时机为「我点了才播放」时先生成、再点「播放」）；后端不知道时机开关，只提供步骤。
+
+### 界面
+
+`components/speak-panel`：放在顶栏下面的提示区（一屏高布局里 `alerts` 位置，固定高度一行，展开最高 42svh 内部滚动，手机上同样），分段控件 + 状态行 + 试一句；偏好 `speakForMe`、`speak`、`speakPanelOpen` 由 App 持有并一起保存（避免被整体保存覆盖）。第 2 批的开关加在同一条里。
+

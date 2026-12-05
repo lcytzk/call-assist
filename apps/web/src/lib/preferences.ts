@@ -3,6 +3,7 @@ import type { SourceId } from "@api/types"
 import type { SerializedDockview } from "dockview-react"
 import { parseDockLayout } from "./dock-layout"
 import { ORDINARY_CALL, PHONE_SOUND } from "./sources"
+import type { SpeakSettings } from "./speak-settings"
 
 const KEY = "call-assist.preferences"
 
@@ -44,6 +45,10 @@ export interface Preferences {
   micMode?: "realtime" | "utterance"
   /** How long the other party must be quiet before a reply is suggested. */
   replyPauseMs?: number
+  /** Having Japanese spoken into the call: the master switch, the debug switches, and whether their panel is open. */
+  speakForMe?: boolean
+  speak?: Partial<SpeakSettings>
+  speakPanelOpen?: boolean
   /** The conversation fills the whole screen; everything else is hidden. */
   conversationPinned?: boolean
   /** How the user arranged the desktop panels; absent means the default arrangement. */

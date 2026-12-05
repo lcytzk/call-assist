@@ -17,6 +17,12 @@ import { localAsrCommand, LocalAsrEngine } from "./local-asr/engine.ts"
 import { localAsrPages } from "./local-asr/routes.ts"
 import { localMtCommand, LocalMtEngine } from "./local-mt/engine.ts"
 import { localMtPages } from "./local-mt/routes.ts"
+import { localTtsCommand, LocalTtsEngine } from "./local-tts/engine.ts"
+import { CallInjector } from "./speak/injector.ts"
+import { createOpusFramer } from "./speak/opus-framing.ts"
+import { AfplayPlayer } from "./speak/mac-player.ts"
+import { speakRoutes } from "./speak/routes.ts"
+import { SpeakService } from "./speak/service.ts"
 import { replyRoutes } from "./reply/service.ts"
 import { providerStatuses } from "./stt/registry.ts"
 import { readingOf } from "./stt-session.ts"
@@ -48,6 +54,15 @@ const secrets = new EnvFileSecrets(envFilePath)
 initAnalyzer()
 const localAsr = new LocalAsrEngine(localAsrCommand(appRoot))
 const localMt = new LocalMtEngine(localMtCommand(appRoot))
+const localTts = new LocalTtsEngine(localTtsCommand(appRoot))
+const speak: SpeakService = new SpeakService({
+  engine: localTts,
+  injector: new CallInjector(() => speak.createTransport(), createOpusFramer()),
+  player: new AfplayPlayer(),
+  adb: async () => (await locateAdb()).adb,
+  devices: () => watcher?.devices() ?? [],
+  injectServerPath: process.env.INJECT_SERVER_PATH ?? join(appRoot, "data", "inject", "scrcpy-server"),
+})
 const sessions = new SessionManager({ store, devices: deviceStates, secrets, localAsr })
 const app = new Hono()
 
@@ -133,6 +148,8 @@ app.post("/api/kana", async (c) => {
 
 app.route("/api/reply", replyRoutes({ secrets, log: console.log }))
 app.route("/api/sessions", sessionRoutes(store))
+app.get("/api/local-tts", (c) => c.json(localTts.status))
+app.route("/api/speak", speakRoutes(speak))
 app.get("/api/local-asr", (c) => c.json(localAsr.status))
 const localAsrPage = localAsrPages(localAsr)
 app.get("/api/local-mt", (c) => c.json(localMt.status))
@@ -237,6 +254,7 @@ function shutdown(): void {
   sessions.endAllNow()
   localAsr.killNow()
   localMt.killNow()
+  speak.killNow()
   watcher?.stop()
 }
 

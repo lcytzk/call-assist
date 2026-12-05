@@ -9,6 +9,7 @@ import { CaptureErrorAlert } from "@/components/meters-card"
 import { PhoneAlerts } from "@/components/phone-status"
 import { OpeningCard } from "@/components/opening-card"
 import { PhrasesCard, WordsCard } from "@/components/prep-card"
+import { SpeakPanel } from "@/components/speak-panel"
 import { RecordingsPage } from "@/components/recordings-page"
 import { ReplyPanel } from "@/components/reply-panel"
 import { SettingsPage } from "@/components/settings-page"
@@ -20,6 +21,7 @@ import { useLocalMt } from "@/hooks/use-local-mt"
 import { usePathname } from "@/hooks/use-pathname"
 import { useProviders } from "@/hooks/use-providers"
 import { useSessions } from "@/hooks/use-sessions"
+import { useSpeak } from "@/hooks/use-speak"
 import { ConversationHost } from "@/lib/conversation-host"
 import { applyLatencyDefaults } from "@/lib/os-model"
 import { savedOpening, savedPrep } from "@/lib/prep"
@@ -30,6 +32,7 @@ import { localHealth, recognitionHealth, replyHealth } from "@/lib/health"
 import { MODEL_USE_LABEL, modelUse } from "@/lib/model-use"
 import { defaultRecognizer, effectiveMicMode, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer, suppliesChinese } from "@/lib/recognizers"
 import { replyProviderLabel } from "@/lib/reply-providers"
+import { savedSpeakSettings } from "@/lib/speak-settings"
 import { ORDINARY_CALL, PHONE_SOUND } from "@/lib/sources"
 
 const TOPIC_SYNC_DELAY_MS = 600
@@ -76,6 +79,10 @@ export function App() {
   const [otherDraft, setOtherDraft] = useState("")
   const [mineDraft, setMineDraft] = useState("")
   const [micMode, setMicMode] = useState<"realtime" | "utterance">(() => (loadPreferences().micMode === "utterance" ? "utterance" : "realtime"))
+  const [speakForMe, setSpeakForMe] = useState(() => loadPreferences().speakForMe === true)
+  const [speakSettings, setSpeakSettings] = useState(() => savedSpeakSettings(loadPreferences()))
+  const [speakPanelOpen, setSpeakPanelOpen] = useState(() => loadPreferences().speakPanelOpen === true)
+  const speakBackend = useSpeak(speakForMe, speakSettings, activeSerial)
   const providers = useProviders()
   const recognizer = recognizerById(recognizerChoice ?? defaultRecognizer(providers.configured))
   const localAsr = useLocalAsr(recognize && recognizer.local === true)
@@ -153,8 +160,11 @@ export function App() {
       micMode,
       conversationPinned: pinned,
       dockLayout,
+      speakForMe,
+      speak: speakSettings,
+      speakPanelOpen,
     })
-  }, [source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode, pinned, dockLayout])
+  }, [speakForMe, speakSettings, speakPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, micMode, pinned, dockLayout])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -291,6 +301,17 @@ export function App() {
           pinnedBar={<PinnedBar recording={recording} phase={capture.phase} speaking={capture.speaking} elapsedMs={capture.stats.elapsedMs} onStop={capture.stop} onUnpin={() => setPinned(false)} />}
           alerts={
             <>
+              <SpeakPanel
+                enabled={speakForMe}
+                onEnabledChange={setSpeakForMe}
+                settings={speakSettings}
+                onSettingsChange={setSpeakSettings}
+                open={speakPanelOpen}
+                onOpenChange={setSpeakPanelOpen}
+                status={speakBackend.status}
+                error={speakBackend.error}
+                onStatus={speakBackend.setStatus}
+              />
               <PhoneAlerts devices={devices} fetchError={fetchError} serial={activeSerial} />
               <CaptureErrorAlert error={capture.error} />
               {capture.monitorError && (

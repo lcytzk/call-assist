@@ -17,6 +17,7 @@
     "hono": "^4.13.23",
     "kuromoji": "^0.1.2",
     "lindera-wasm-nodejs-unidic": "^2.0.0",
+    "opusscript": "^0.1.1",
     "ws": "^8.23.1"
   },
   "devDependencies": {
