@@ -1,5 +1,6 @@
 import type { SecretReader } from "../secrets.ts"
 import { wavHeader } from "../wav.ts"
+import type { Language } from "../stt/types.ts"
 import type { ServerMessage } from "../types.ts"
 import { UtteranceSession, type UtteranceTuning } from "../utterance-session.ts"
 import { type LocalAsrEngine, type LocalAsrStatus, LOCAL_PROVIDER, type Priority } from "./engine.ts"
@@ -13,6 +14,7 @@ const WAV_HEADER_BYTES = wavHeader(0, 16000).length
 
 export interface LocalChannel {
   speaker: "other" | "me"
+  language?: Language
   sampleRate: 48000 | 16000
   topic?: string
   keyterms: string[]
@@ -24,7 +26,7 @@ export function localUtteranceSession(engine: LocalAsrEngine, channel: LocalChan
     ...LOCAL_TUNING,
     call: async (wav) => {
       const pcm = new Int16Array(new Uint8Array(wav.subarray(WAV_HEADER_BYTES)).buffer)
-      return { text: await engine.transcribe(pcm, priority) }
+      return { text: await engine.transcribe(pcm, priority, channel.language) }
     },
   })
 }

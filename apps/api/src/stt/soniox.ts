@@ -1,5 +1,6 @@
 import type WebSocket from "ws"
 import { WsStreamAdapter } from "./base-adapter.ts"
+import { LANGUAGE_CODES } from "./types.ts"
 
 /**
  * Soniox real-time (stt-rt-v6). https://docs.soniox.com/stt/api-reference/websocket-api (start message,
@@ -64,7 +65,7 @@ export class SonioxStream extends WsStreamAdapter {
       audio_format: "s16le",
       sample_rate: 16000,
       num_channels: 1,
-      language_hints: [this.options.language],
+      language_hints: [LANGUAGE_CODES.soniox[this.options.language]],
       enable_endpoint_detection: true,
       max_endpoint_delay_ms: Number(this.settings.extra?.SONIOX_MAX_ENDPOINT_DELAY_MS ?? 800),
     }

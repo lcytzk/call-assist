@@ -4,7 +4,7 @@ import type { Reading } from "./kana/types.ts"
 import type { SecretReader } from "./secrets.ts"
 import { SpeechGate, type GateRun, type SpeechGateOptions } from "./speech-gate.ts"
 import { PROVIDERS, providerStatuses, startProvider } from "./stt/registry.ts"
-import { type ProviderId, STT_SAMPLE_RATE, type SttEvent, type SttStream } from "./stt/types.ts"
+import { type Language, type ProviderId, STT_SAMPLE_RATE, type SttEvent, type SttStream } from "./stt/types.ts"
 import type { ServerMessage, TranscriptEntry } from "./types.ts"
 import { segmentLatency, type SpeechSpan } from "./utterance-metrics.ts"
 
@@ -14,6 +14,8 @@ export interface SttSessionConfig {
   keyterms: string[]
   translate: boolean
   speaker?: "other" | "me"
+  /** What is spoken on this channel; Japanese unless the user speaks Chinese to have it said in Japanese. */
+  language?: Language
   /** Input PCM rate pushed to `push()`; 48 kHz is decimated to 16 kHz, 16 kHz is forwarded as-is. */
   sampleRate?: 48000 | 16000
   idPrefix?: string
@@ -52,7 +54,7 @@ export function readingOf(text: string): Reading | undefined {
   }
 }
 
-export const PAGE_FIELDS = ["speaker", "source", "kind", "text", "reading", "zh", "heard", "reply", "replyMs", "zhMs", "replyError", "startMs", "endMs", "timing", "translation"] as const
+export const PAGE_FIELDS = ["speaker", "source", "kind", "text", "reading", "zh", "heard", "reply", "replyMs", "zhMs", "replyError", "startMs", "endMs", "timing", "translation", "said", "fromZh"] as const
 
 /** One recording's speech recognition: the provider stream, and the entries that come out of it. */
 export class SttSession {
@@ -78,6 +80,10 @@ export class SttSession {
 
   get reconnects(): number {
     return this.stream?.reconnects ?? 0
+  }
+
+  private get language(): Language {
+    return this.config.language ?? "ja"
   }
 
   private get speaker(): "other" | "me" {
@@ -108,7 +114,7 @@ export class SttSession {
     const start = this.deps.start ?? startProvider
     const stream = start(
       provider,
-      { sampleRate: STT_SAMPLE_RATE, language: "ja", keyterms: this.config.keyterms, topic: this.config.topic, translate: this.config.translate && provider === "soniox" },
+      { sampleRate: STT_SAMPLE_RATE, language: this.language, keyterms: this.config.keyterms, topic: this.config.topic, translate: this.config.translate && provider === "soniox" },
       (event) => this.onEvent(event),
       this.deps.secrets,
     )
@@ -197,7 +203,8 @@ export class SttSession {
           source: "stt",
           provider,
           text: event.text,
-          reading: readingOf(event.text),
+          reading: this.language === "ja" ? readingOf(event.text) : undefined,
+          ...(this.language === "zh" ? { lang: "zh" as const } : {}),
           startMs: this.realMs(event.startMs),
           endMs: this.realMs(event.endMs),
           timing: event.timing,

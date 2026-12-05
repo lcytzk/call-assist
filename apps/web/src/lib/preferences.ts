@@ -48,6 +48,8 @@ export interface Preferences {
   micMode?: "realtime" | "utterance"
   /** How long the other party must be quiet before a reply is suggested. */
   replyPauseMs?: number
+  /** What is spoken into the microphone; Chinese is for having it said in Japanese, and only counts while that is on. */
+  micLanguage?: "ja" | "zh"
   /** Having Japanese spoken into the call: the master switch, and the debug switches. */
   speakForMe?: boolean
   speak?: Partial<SpeakSettings>

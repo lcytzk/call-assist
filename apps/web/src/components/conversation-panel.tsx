@@ -108,6 +108,34 @@ function SpokenEntry({ entry }: { entry: TranscriptEntry }) {
   )
 }
 
+function SpeakEntry({ entry }: { entry: TranscriptEntry }) {
+  return (
+    <li className="flex justify-end py-1.5">
+      <div className={cn(BUBBLE, "rounded-tr-sm", SPEAKER_STYLE.me.bubble, !entry.said && "border-dashed")}>
+        <BubbleHeader entry={entry} name="我（代说）" tone={SPEAKER_STYLE.me.label}>
+          <Badge variant={entry.said ? "secondary" : "outline"}>{entry.said ? "已念" : "未念"}</Badge>
+        </BubbleHeader>
+        <p className="text-base leading-relaxed font-medium break-words" lang="ja">
+          {entry.text}
+        </p>
+        {entry.zh && <p className="text-xs break-words text-muted-foreground">{entry.zh}</p>}
+        {entry.fromZh && <p className="text-xs break-words text-muted-foreground/70">你说：{entry.fromZh}</p>}
+      </div>
+    </li>
+  )
+}
+
+function ChineseSpokenEntry({ entry }: { entry: TranscriptEntry }) {
+  return (
+    <li className="flex justify-end py-1">
+      <div className={cn(BUBBLE, "rounded-tr-sm border-dashed", SPEAKER_STYLE.me.bubble)}>
+        <BubbleHeader entry={entry} name="我（中文）" tone={SPEAKER_STYLE.me.label} />
+        <p className="text-sm break-words">{entry.text}</p>
+      </div>
+    </li>
+  )
+}
+
 function IntentEntry({ entry }: { entry: TranscriptEntry }) {
   return (
     <li className="flex justify-end py-1.5">
@@ -141,6 +169,8 @@ function RecognizingEntry({ entry, error }: { entry: TranscriptEntry; error?: st
 }
 
 function MineEntry({ entry }: { entry: TranscriptEntry }) {
+  if (entry.kind === "speak") return <SpeakEntry entry={entry} />
+  if (entry.lang === "zh") return <ChineseSpokenEntry entry={entry} />
   return entry.source === "stt" ? <SpokenEntry entry={entry} /> : <IntentEntry entry={entry} />
 }
 
@@ -217,6 +247,8 @@ interface Props {
   onPin?: () => void
   /** Unsent text lives with the owner so it survives the panel being rebuilt (pinning, resetting the layout). */
   drafts: Drafts
+  /** With 代我说日语 on, the typed box can also have Chinese said in Japanese. */
+  speakInput?: { mode: "reply" | "speak"; onModeChange: (mode: "reply" | "speak") => void; onSubmit: (text: string) => void }
   className?: string
 }
 
@@ -229,7 +261,7 @@ export interface Drafts {
 
 const AT_BOTTOM_PX = 24
 
-export function ConversationPanel({ snapshot, conversation, manualInput, mic, recording, dockedReply, onPin, drafts, className }: Props) {
+export function ConversationPanel({ snapshot, conversation, manualInput, mic, recording, dockedReply, onPin, drafts, speakInput, className }: Props) {
   const docked = useDocked()
   const listRef = useRef<HTMLUListElement>(null)
   const stickToBottom = useRef(true)
@@ -280,8 +312,10 @@ export function ConversationPanel({ snapshot, conversation, manualInput, mic, re
     void conversation.addManual(otherText)
     setOtherText("")
   }
+  const saying = speakInput?.mode === "speak"
   const submitMine = () => {
-    conversation.submitIntent(mineText)
+    if (saying) speakInput.onSubmit(mineText)
+    else conversation.submitIntent(mineText)
     setMineText("")
   }
 
@@ -390,15 +424,37 @@ export function ConversationPanel({ snapshot, conversation, manualInput, mic, re
           submitMine()
         }}
       >
+        {speakInput && (
+          <div role="radiogroup" aria-label="输入的用途" className="flex h-8 shrink-0 rounded-lg bg-muted p-0.5 text-xs">
+            {(
+              [
+                ["reply", "生成回复", "中文关键词补全成意思，给出建议回复"],
+                ["speak", "代我说", "中文翻成日语，按开关念给对方听"],
+              ] as const
+            ).map(([value, label, title]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={speakInput.mode === value}
+                title={title}
+                onClick={() => speakInput.onModeChange(value)}
+                className={cn("rounded-md px-2 whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring", speakInput.mode === value ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground")}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <input
           ref={mineRef}
           value={mineText}
           onChange={(event) => setMineText(event.target.value)}
-          placeholder="我想说…（按 / 聚焦，回车生成）"
-          aria-label="我想说"
+          placeholder={saying ? "用中文说你想说的话…（回车翻成日语）" : "我想说…（按 / 聚焦，回车生成）"}
+          aria-label={saying ? "代我说" : "我想说"}
           className={INPUT_CLASS}
         />
-        <Button type="submit" variant="outline" size="icon" aria-label="生成回复" disabled={!mineText.trim()}>
+        <Button type="submit" variant="outline" size="icon" aria-label={saying ? "翻译并代说" : "生成回复"} disabled={!mineText.trim()}>
           <CornerDownLeft aria-hidden />
         </Button>
       </form>

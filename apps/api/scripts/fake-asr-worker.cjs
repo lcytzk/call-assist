@@ -13,7 +13,7 @@ process.stdin.on("data", (chunk) => {
     const first = buffer.readInt16LE(newline + 1)
     buffer = buffer.subarray(newline + 1 + request.bytes)
     if (first === 666) process.exit(3)
-    setTimeout(() => send({ id: request.id, text: `${first}:${request.bytes / 2}` }), delay)
+    setTimeout(() => send({ id: request.id, text: `${first}:${request.bytes / 2}${request.language === "Japanese" ? "" : `@${request.language}`}` }), delay)
   }
 })
 process.stdin.on("end", () => process.exit(0))

@@ -12,10 +12,11 @@ import { MacAppCapture } from "./mac/mac-app-capture.ts"
 import { ResilientCapture } from "./resilient-capture.ts"
 import type { SecretReader } from "./secrets.ts"
 import { SCRCPY_AUDIO_SOURCES } from "./scrcpy.ts"
+import { macPlayback } from "./speak/mac-playback.ts"
 import { MIC_GATE, OTHER_GATE } from "./speech-gate.ts"
 import { type GateSummary, SttSession, type SttSessionConfig } from "./stt-session.ts"
 import { supportsUtterance } from "./stt/batch/index.ts"
-import { isProviderId, type ProviderId, type RecognitionId } from "./stt/types.ts"
+import { isLanguage, isProviderId, type Language, type ProviderId, type RecognitionId } from "./stt/types.ts"
 import { UtteranceSession, type UtteranceSessionDependencies } from "./utterance-session.ts"
 import type { SessionRecorder, SessionStore } from "./session-store.ts"
 import { ToneCapture } from "./test-tone.ts"
@@ -82,6 +83,8 @@ export interface BeginConfig {
   otherGate?: boolean
   /** How the microphone is recognised: streamed (the default) or one utterance at a time with the provider's batch API. */
   micMode?: "realtime" | "utterance"
+  /** What the user speaks into the microphone; Chinese is for having it said in Japanese. */
+  micLanguage?: Language
   /** Silence the microphone while the other party's channel has speech (and a short tail after it); off unless true. */
   muteMicWhileOther?: boolean
   /** Drop a line of the user's that nearly repeats one the other party said a moment ago; off unless true. */
@@ -220,8 +223,9 @@ export class CaptureLink {
     const local = config.provider === LOCAL_PROVIDER ? this.dependencies.localAsr : undefined
     this.recorder = this.dependencies.store.start({ source: this.source, serial: this.serial, autoGain: this.autoGain, topic: stt.topic, keyterms: stt.keyterms, provider: local ? LOCAL_PROVIDER : stt.provider })
     this.echo = config.dropEchoLines === true ? new EchoFilter() : undefined
-    if (local) this.beginLocal(local, stt, Boolean(config.mic))
-    else this.beginCloud(config, stt)
+    const micLanguage = isLanguage(config.micLanguage) ? config.micLanguage : "ja"
+    if (local) this.beginLocal(local, stt, Boolean(config.mic), micLanguage)
+    else this.beginCloud(config, stt, micLanguage)
     this.crosstalk = config.muteMicWhileOther === true && this.micStt ? new CrosstalkGate((samples) => this.micStt?.push(samples)) : undefined
     this.totalBytes = this.bytesThisSecond = this.stalls = this.droppedFrames = this.reconnects = 0
     this.lastFrameAt = 0
@@ -230,7 +234,7 @@ export class CaptureLink {
   }
 
   /** Both channels go to the model on this machine; nothing of this call is sent to a cloud recogniser. */
-  private beginLocal(engine: LocalAsrEngine, { topic, keyterms }: SttSessionConfig, mic: boolean): void {
+  private beginLocal(engine: LocalAsrEngine, { topic, keyterms }: SttSessionConfig, mic: boolean, language: Language): void {
     const send = this.relay
     const holder = `call:${this.recorder!.id}`
     const deps = { secrets: this.dependencies.secrets, send }
@@ -238,7 +242,7 @@ export class CaptureLink {
     this.stt = localUtteranceSession(engine, { speaker: "other", sampleRate: 48000, topic, keyterms }, deps)
     this.stt.start()
     if (mic) {
-      this.micStt = localUtteranceSession(engine, { speaker: "me", sampleRate: 16000, topic, keyterms }, deps)
+      this.micStt = localUtteranceSession(engine, { speaker: "me", language, sampleRate: 16000, topic, keyterms }, deps)
       this.micStt.start()
     }
     const unsubscribe = reportEngine(engine, mic ? ["other", "me"] : ["other"], send)
@@ -248,7 +252,7 @@ export class CaptureLink {
     }
   }
 
-  private beginCloud(config: BeginConfig, stt: SttSessionConfig): void {
+  private beginCloud(config: BeginConfig, stt: SttSessionConfig, language: Language): void {
     this.stt = new SttSession(stt, {
       secrets: this.dependencies.secrets,
       send: this.relay,
@@ -258,7 +262,7 @@ export class CaptureLink {
     this.stt.start()
     if (config.mic && stt.provider && config.micMode === "utterance" && supportsUtterance(stt.provider)) {
       this.micStt = new UtteranceSession(
-        { provider: stt.provider, topic: stt.topic, keyterms: stt.keyterms, translate: stt.translate },
+        { provider: stt.provider, topic: stt.topic, keyterms: stt.keyterms, translate: stt.translate && language === "ja", language },
         {
           secrets: this.dependencies.secrets,
           send: this.relay,
@@ -268,7 +272,7 @@ export class CaptureLink {
       this.micStt.start()
     } else if (config.mic && stt.provider) {
       this.micStt = new SttSession(
-        { ...stt, speaker: "me", sampleRate: 16000, idPrefix: "me", gate: config.micGate === true ? MIC_GATE : undefined },
+        { ...stt, translate: stt.translate && language === "ja", language, speaker: "me", sampleRate: 16000, idPrefix: "me", gate: config.micGate === true ? MIC_GATE : undefined },
         {
           secrets: this.dependencies.secrets,
           send: this.relay,
@@ -283,7 +287,7 @@ export class CaptureLink {
   /** Every message of the recognisers; the user's lines that only repeat the other party's are dropped here, where both channels meet. */
   private readonly relay = (message: ServerMessage): void => {
     if (this.ended) return
-    if (message.type === "final" && this.echo && this.isEcho(message.entry)) return
+    if (message.type === "final" && this.echo && message.entry.lang !== "zh" && this.isEcho(message.entry)) return
     this.sink.sendJson(message)
   }
 
@@ -353,7 +357,7 @@ export class CaptureLink {
     const count = Math.floor(pcm16k.byteLength / 2)
     if (!count) return
     const samples = new Int16Array(count)
-    for (let i = 0; i < count; i++) samples[i] = pcm16k.readInt16LE(i * 2)
+    if (!macPlayback.audible) for (let i = 0; i < count; i++) samples[i] = pcm16k.readInt16LE(i * 2)
     if (this.crosstalk) this.crosstalk.push(samples, Date.now())
     else this.micStt.push(samples)
   }

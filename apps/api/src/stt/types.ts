@@ -6,13 +6,28 @@ export type ProviderId = (typeof PROVIDER_IDS)[number]
 /** A cloud provider, or the model running on this machine. */
 export type RecognitionId = ProviderId | "qwen-local"
 
+/** The language a channel is recognised in: the other party speaks Japanese, the user may speak Chinese to have it said in Japanese. */
+export type Language = "ja" | "zh"
+
+/** The language code each provider takes; ElevenLabs lists Mandarin as ISO 639-3 "zho". */
+export const LANGUAGE_CODES: Record<ProviderId, Record<Language, string>> = {
+  elevenlabs: { ja: "ja", zh: "zho" },
+  soniox: { ja: "ja", zh: "zh" },
+}
+
+export const LOCAL_LANGUAGE_NAMES: Record<Language, string> = { ja: "Japanese", zh: "Chinese" }
+
+export function isLanguage(value: unknown): value is Language {
+  return value === "ja" || value === "zh"
+}
+
 export function isProviderId(id: string): id is ProviderId {
   return (PROVIDER_IDS as readonly string[]).includes(id)
 }
 
 export interface SttStartOptions {
   sampleRate: typeof STT_SAMPLE_RATE
-  language: "ja"
+  language: Language
   keyterms?: string[]
   /** Free text about the call; providers with a context field take it. */
   topic?: string

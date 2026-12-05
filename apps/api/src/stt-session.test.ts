@@ -222,3 +222,35 @@ describe("SttSession with a speech gate", () => {
     await session.stop()
   })
 })
+
+describe("a channel in Chinese", () => {
+  it("starts the provider in that language and gives the line no Japanese reading, marked as Chinese", () => {
+    const started: string[] = []
+    const sent: ServerMessage[] = []
+    let emit: (event: SttEvent) => void = () => {}
+    const session = new SttSession(
+      { provider: "soniox", keyterms: [], translate: true, speaker: "me", language: "zh" },
+      {
+        secrets: { get: () => "KEY" },
+        send: (message) => void sent.push(message),
+        spans: () => [],
+        start: (_id, options, onEvent) => (started.push(options.language), (emit = onEvent), { push: () => {}, stop: async () => {}, reconnects: 0 }),
+      },
+    )
+    session.start()
+    emit({ type: "final", segmentId: 1, text: "我想订明天晚上七点", startMs: 0, endMs: 1000, timing: "provider", receivedAt: 1 })
+    expect(started).toEqual(["zh"])
+    const entry = (sent.find((message) => message.type === "final") as { entry: { lang?: string; reading?: unknown; speaker: string } }).entry
+    expect(entry).toMatchObject({ lang: "zh", speaker: "me" })
+    expect(entry.reading).toBeUndefined()
+  })
+
+  it("defaults to Japanese", () => {
+    const { session, sent, emit } = setup()
+    session.start()
+    emit({ type: "final", segmentId: 1, text: "予約", startMs: 0, endMs: 1, timing: "provider", receivedAt: 1 })
+    const entry = (sent.find((message) => message.type === "final") as { entry: { lang?: string; reading?: unknown } }).entry
+    expect(entry.lang).toBeUndefined()
+    expect(entry.reading).toBeDefined()
+  })
+})

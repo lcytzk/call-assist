@@ -1,6 +1,6 @@
 import type { SecretReader } from "../../secrets.ts"
 import { PROVIDERS } from "../registry.ts"
-import { STT_SAMPLE_RATE, type ProviderId } from "../types.ts"
+import { STT_SAMPLE_RATE, type Language, type ProviderId } from "../types.ts"
 import { wavHeader } from "../../wav.ts"
 import { transcribeElevenLabs } from "./elevenlabs.ts"
 import { transcribeSoniox } from "./soniox.ts"
@@ -24,6 +24,7 @@ export interface UtteranceContext {
   topic?: string
   keyterms: string[]
   translate: boolean
+  language?: Language
 }
 
 /** The batch recogniser of the same provider and key as the realtime one; undefined when the key is missing. */
@@ -33,7 +34,7 @@ export function utteranceCall(id: ProviderId, secrets: SecretReader, context: Ut
   if (!client || !apiKey) return undefined
   const options: UtteranceOptions = {
     apiKey,
-    language: "ja",
+    language: context.language ?? "ja",
     topic: context.topic,
     keyterms: context.keyterms,
     translate: context.translate && id === "soniox",

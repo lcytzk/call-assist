@@ -113,11 +113,12 @@ interface Props {
   status: SpeakStatus | undefined
   error: string | undefined
   onStatus: (status: SpeakStatus) => void
+  modelLabel: string
 }
 
 const OFF_HINT = "先打开「代我说日语」"
 
-export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsChange, status, error, onStatus }: Props) {
+export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsChange, status, error, onStatus, modelLabel }: Props) {
   const set = <K extends keyof SpeakSettings>(key: K, value: SpeakSettings[K]) => onSettingsChange({ ...settings, [key]: value })
   const off = !enabled
   const rowHint = off ? OFF_HINT : undefined
@@ -137,6 +138,12 @@ export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsCha
         onChange={(value) => set("output", value)}
       />
       <SwitchRow label="生成语音" hint={rowHint} disabled={off} checked={settings.synthesize} onChange={(value) => set("synthesize", value)} />
+      <SwitchRow label="说完自动翻译" hint={off ? OFF_HINT : "用中文说完一句马上翻成日语；关了就先放成草稿，点「翻译」才翻"} disabled={off} checked={settings.autoTranslate} onChange={(value) => set("autoTranslate", value)} />
+      <SwitchRow label="回译中文" hint={off ? OFF_HINT : "在日语下面显示它的中文意思，用来核对"} disabled={off} checked={settings.backTranslate} onChange={(value) => set("backTranslate", value)} />
+      <div className={cn("flex min-h-8 items-center justify-between gap-3 text-sm", off && "opacity-50")} title="翻译用的模型跟着「建议回复」组里的「回复模型」">
+        <span>翻译模型</span>
+        <span className="text-xs text-muted-foreground">{modelLabel}（同回复模型）</span>
+      </div>
       <SwitchRow label="预热引擎" hint={rowHint} disabled={off} checked={settings.prewarm} onChange={(value) => set("prewarm", value)} />
       <SegmentedRow
         label="生成时机"

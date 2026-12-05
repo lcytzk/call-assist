@@ -966,3 +966,59 @@ describe("translation on this machine", () => {
     expect(sent).toEqual([])
   })
 })
+
+describe("lines said for the user (代我说日语)", () => {
+  function build() {
+    const sent: unknown[] = []
+    const heardChinese: string[] = []
+    const inputs: ReplyInput[] = []
+    const conversation = new Conversation({
+      requestReply: async (input) => (inputs.push(input), outcome("はい。", "好。")),
+      readKana: async (text) => reading(text),
+      sendEntry: (patch) => void sent.push(patch),
+      context: () => ({ topic: "预约", keyterms: [], suggestReply: true, translateByModel: true, providerTranslates: false, replyPauseMs: 0 }),
+      onChineseLine: (text) => void heardChinese.push(text),
+    })
+    const finalMine = (id: string, text: string, lang?: "zh"): ServerMessage => ({ type: "final", entry: { id, speaker: "me", source: "stt", text, lang, startMs: 0, endMs: 1, timing: "provider" } })
+    return { conversation, sent, heardChinese, inputs, finalMine }
+  }
+
+  it("joins the conversation as the user's turn, is saved with the recording, and is updated when it is said", () => {
+    const { conversation, sent } = build()
+    conversation.recordSpeakLine({ id: "sp1", ja: "ふたりです。", reading: reading("ふたりです。"), zh: "两位。", fromZh: "两个人", said: false })
+    conversation.recordSpeakLine({ id: "sp1", ja: "ふたりです。", reading: reading("ふたりです。"), zh: "两位。", fromZh: "两个人", said: true })
+    const entries = conversation.getSnapshot().entries
+    expect(entries).toHaveLength(1)
+    expect(entries[0]).toMatchObject({ id: "sp1", speaker: "me", kind: "speak", text: "ふたりです。", fromZh: "两个人", said: true })
+    expect(sent).toHaveLength(2)
+    expect(sent[1]).toMatchObject({ id: "sp1", kind: "speak", said: true })
+  })
+
+  it("is part of what the suggested reply sees only once it was really said", async () => {
+    const { conversation, inputs } = build()
+    conversation.recordSpeakLine({ id: "sp1", ja: "ふたりです。", zh: "两位。", fromZh: "两个人", said: true })
+    conversation.recordSpeakLine({ id: "sp2", ja: "まだです。", zh: "还没有。", fromZh: "还没", said: false })
+    conversation.handleServer({ type: "final", entry: { id: "s1", speaker: "other", source: "stt", text: "ありがとうございます", startMs: 0, endMs: 1, timing: "provider" } })
+    await vi.waitFor(() => expect(inputs).toHaveLength(1))
+    expect(inputs[0].turns.filter((turn) => turn.spoken).map((turn) => turn.text)).toEqual(["ふたりです。"])
+    expect(conversation.turnsForSpeak("sp2").map((turn) => turn.text)).toEqual(["ふたりです。", "ありがとうございます"])
+  })
+
+  it("hands a Chinese line from the microphone to the flow, and keeps it out of the model's turns", () => {
+    const { conversation, heardChinese, finalMine } = build()
+    conversation.handleServer(finalMine("me1", "我想订位", "zh"))
+    conversation.handleServer(finalMine("me2", "もしもし"))
+    expect(heardChinese).toEqual(["我想订位"])
+    expect(conversation.turnsForSpeak().map((turn) => turn.text)).toEqual(["もしもし"])
+  })
+
+  it("makes the reply that was suggested before it stale, once it is said", () => {
+    const { conversation } = build()
+    conversation.handleServer({ type: "final", entry: { id: "s1", speaker: "other", source: "stt", text: "何名様ですか", startMs: 0, endMs: 1, timing: "provider" } })
+    const entry = conversation.getSnapshot().entries[0]
+    conversation.recordSpeakLine({ id: "sp1", ja: "ふたりです。", zh: "两位。", fromZh: "两个人", said: false })
+    expect(isReplyStale(conversation.getSnapshot(), entry)).toBe(false)
+    conversation.recordSpeakLine({ id: "sp1", ja: "ふたりです。", zh: "两位。", fromZh: "两个人", said: true })
+    expect(isReplyStale(conversation.getSnapshot(), entry)).toBe(true)
+  })
+})

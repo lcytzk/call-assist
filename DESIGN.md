@@ -331,3 +331,11 @@ Mac 模式不需要：虚拟麦克风始终是通话 app 的麦克风，说话�
 - 麦克风连续混进虚拟设备，所以对方听到的是真实麦克风加合成语音，两者可以同时出声。
 - 没做的：采集中途 app 重启后的自动重连；通话 app 退出的检测。
 - 没在真机上验证的：下面 SPEC.md「在 Mac 上通话」里列的。
+
+### 中文输入与翻译（第 2 步）
+
+- **语言按路配置**：`SttSessionConfig.language` / `UtteranceSessionConfig.language` / `LocalChannel.language`（`Language = "ja" | "zh"`，缺省 `ja`），`BeginConfig.micLanguage` 只作用于「我」这一路。语言码按服务商：`LANGUAGE_CODES`（Soniox `language_hints: ["zh"]`；ElevenLabs 实时和批量的 `language_code` 用 `zho`，文档列的是 ISO 639-3，实时接口对中文的说明不全，没有真 key 验证）；本地 Qwen3-ASR 的 worker 每个请求带 `language`（`Japanese` / `Chinese`，缺省 `Japanese`）。中文那一路 Soniox 的同传翻译不开；中文句子的 `TranscriptEntry.lang = "zh"`，不算假名读音，也不进回声过滤和之后发给模型的对话。
+- **翻译**：`reply/speak.ts`。输入 `SpeakInput { text, topic, keyterms, turns(最近 8 个回合), difficulty, backTranslate }`，系统提示规定忠实、不增不减、自然礼貌的电话口语、难度（同 `LEVELS`）、读音有歧义的词写平假名；主题和对话只用来消歧。输出 `{ja, back_zh, note_zh?}`，代码校验（有 `ja` 且含假名、不超过 160 字符、要回译时 `back_zh` 非空）后补上本地算的 `reading`（`SpeakTranslation`）。路径同回复：DeepSeek 由后端调（`POST /api/reply/speak`，思考关闭）；Claude（OS）由页面调 OS，先 `/speak/prompt` 再 `/speak/finalize`。每句话一次调用，没有第二次。
+- **流程**（`web/src/lib/speak-flow.ts`，`SpeakFlow`）：每句是一条 `SpeakLine`，状态 `draft → translating → translated → synthesizing → ready → playing → played`，另有 `not-in-call`、`error`（带 `failedStep`，重试只重做那一步）。开关由 `ConversationHost.configureSpeak` 交给它：翻完是否自动生成（生成时机）、生成完是否自动念（播放时机）、生成语音关则只有文字、输出 phone/mac。翻译成功时 `Conversation.recordSpeakLine` 把它记成 `kind: "speak"` 的「我」的回合（`text` 是日语，`zh` 回译，`fromZh` 是中文原话，`said` 念出去后为真），同时存进录音；`said` 为真才会作为「我说了」出现在之后建议回复的对话里，也让之前的建议回复变淡。编辑日语会丢掉旧语音和回译。
+- **Mac 外放时屏蔽「我」**：`speak/mac-playback.ts` 的时钟由 `AfplayPlayer` 在 afplay 开始到结束时标记，`CaptureLink.pushMicPcm` 在播放中和播完后 300 ms 内把麦克风样本换成静音（时间线长度不变）。不依赖防串音开关。
+- **界面**：`components/speak-card.tsx`，对话区输入框上方（桌面和手机都在对话那一栏里），只有「代我说日语」打开时出现；输入框旁的「生成回复 / 代我说」切换在 `conversation-panel.tsx`。

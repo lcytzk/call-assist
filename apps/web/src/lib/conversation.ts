@@ -67,6 +67,9 @@ export interface ConversationDeps {
   /** Resolves with the whole translation; `onText` gets what there is so far. */
   translateLocal?(sentence: LocalSentence, onText: (zh: string) => void): Promise<string>
   resetLocal?(): void
+  /** The user said something in Chinese on the microphone, to have it said in Japanese. */
+  onChineseLine?(text: string): void
+  onReset?(): void
   requestReply(input: ReplyInput, mode: ReplyMode): Promise<ReplyOutcome>
   readKana(text: string): Promise<Reading | undefined>
   /** Tells the backend about an entry, so it is saved with the recording. */
@@ -164,6 +167,7 @@ export class Conversation {
     this.manualCounter = 0
     this.localPending = {}
     this.deps.resetLocal?.()
+    this.deps.onReset?.()
     this.publish()
   }
 
@@ -191,9 +195,11 @@ export class Conversation {
           this.entries[known] = message.entry
           delete this.recognizing[message.entry.id]
           if (!mine) this.requestAutomatically(message.entry.id)
+          else this.hearChinese(message.entry)
         } else if (known < 0) {
           this.place(message.entry)
           if (!mine) this.requestAutomatically(message.entry.id)
+          else this.hearChinese(message.entry)
         }
         break
       }
@@ -280,6 +286,40 @@ export class Conversation {
       reading: entry.reading,
     })
     this.requestAutomatically(entry.id, true)
+  }
+
+  private hearChinese(entry: TranscriptEntry): void {
+    if (entry.lang === "zh" && entry.text.trim()) this.deps.onChineseLine?.(entry.text.trim())
+  }
+
+  /** A line said for the user: its Japanese is what the other party hears, so it counts as the user's turn once it has been said. */
+  recordSpeakLine(line: { id: string; ja: string; reading?: Reading; zh?: string; fromZh: string; said: boolean }): void {
+    const known = this.entries.some((entry) => entry.id === line.id)
+    const fields = { text: line.ja, reading: line.reading, zh: line.zh, fromZh: line.fromZh, said: line.said }
+    if (known) this.patchLocal(line.id, fields)
+    else {
+      const at = this.now()
+      this.entries.push({ id: line.id, speaker: "me", source: "typed", kind: "speak", startMs: at, endMs: at, timing: "manual", ...fields })
+      this.publish()
+    }
+    this.deps.sendEntry({ id: line.id, speaker: "me", source: "typed", kind: "speak", ...fields })
+  }
+
+  /** The call so far as the model gets it, for translating something the user says now; `except` is the line being translated again. */
+  turnsForSpeak(except?: string): ReplyTurn[] {
+    return this.turnsOf(this.entries.filter((entry) => entry.id !== except))
+  }
+
+  private turnsOf(entries: readonly TranscriptEntry[]): ReplyTurn[] {
+    return entries
+      .filter((entry) => !this.recognizing[entry.id] && entry.lang !== "zh")
+      .map((entry) => ({
+        speaker: entry.speaker,
+        text: entry.text,
+        spoken: entry.speaker === "me" && (entry.kind === "speak" ? entry.said === true : entry.source === "stt") ? true : undefined,
+        heard: entry.heard?.ja,
+        replyJa: entry.kind === "speak" ? undefined : entry.reply?.ja,
+      }))
   }
 
   /** The user's terse Chinese: one model call turns it into a Japanese reply. */
@@ -452,16 +492,7 @@ export class Conversation {
     const entry = this.entries[index]
     const { topic, keyterms, opening, difficulty } = this.deps.context()
     const earlier = mode === "reply" ? this.earlierTexts(id) : undefined
-    const turns: ReplyTurn[] = this.entries
-      .slice(0, index)
-      .filter((earlier) => !this.recognizing[earlier.id])
-      .map((earlier) => ({
-        speaker: earlier.speaker,
-        text: earlier.text,
-        spoken: earlier.speaker === "me" && earlier.source === "stt" ? true : undefined,
-        heard: earlier.heard?.ja,
-        replyJa: earlier.reply?.ja,
-      }))
+    const turns = this.turnsOf(this.entries.slice(0, index))
     return {
       topic,
       keyterms,
@@ -547,5 +578,5 @@ export function currentReplyEntry(snapshot: ConversationSnapshot): TranscriptEnt
 export function isReplyStale(snapshot: ConversationSnapshot, entry: TranscriptEntry): boolean {
   const index = snapshot.entries.findIndex((candidate) => candidate.id === entry.id)
   if (index < 0) return false
-  return snapshot.entries.slice(index + 1).some((later) => later.speaker === "me" && later.source === "stt")
+  return snapshot.entries.slice(index + 1).some((later) => later.speaker === "me" && (later.source === "stt" || later.said === true))
 }

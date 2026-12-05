@@ -2,7 +2,9 @@ import type { Reading } from "@api/kana/types"
 import type { TranscriptEntry } from "@api/types"
 import { Conversation, type ConversationContext } from "./conversation"
 import { LocalTranslator, type TranslatorSocket } from "./local-translator"
-import { type ReplySettings, requestReply, requestTidy } from "./reply-client"
+import { type ReplySettings, requestReply, requestSpeakTranslation, requestTidy } from "./reply-client"
+import { speakClient } from "./speak-client"
+import { SpeakFlow, type SpeakFlowSettings } from "./speak-flow"
 import { DEFAULT_REPLY_PAUSE_MS } from "./preferences"
 import { TopicTidy, type TidyInitial } from "./topic-tidy"
 
@@ -28,8 +30,10 @@ export class ConversationHost {
   readonly conversation: Conversation
   readonly topicTidy: TopicTidy
   readonly translator = new LocalTranslator(localMtSocket)
+  readonly speakFlow: SpeakFlow
   private context: ConversationContext = { topic: "", keyterms: [], suggestReply: true, translateByModel: true, providerTranslates: false, replyPauseMs: DEFAULT_REPLY_PAUSE_MS }
   private reply: ReplySettings = { provider: "deepseek", deepseekModel: "", deepseekThinking: "" }
+  private speakSettings: SpeakFlowSettings = { enabled: false, output: "phone", synthesize: true, synthTiming: "auto", playTiming: "manual", autoTranslate: true, backTranslate: true }
   private send: Sender = () => {}
 
   constructor(initialTidy?: TidyInitial) {
@@ -41,12 +45,28 @@ export class ConversationHost {
       context: () => this.context,
       translateLocal: this.translator.translate,
       resetLocal: this.translator.reset,
+      onChineseLine: (text) => this.speakFlow.hear(text),
+      onReset: () => this.speakFlow.reset(),
+    })
+    this.speakFlow = new SpeakFlow({
+      settings: () => this.speakSettings,
+      context: () => ({ topic: this.context.topic, keyterms: this.context.keyterms, difficulty: this.context.difficulty }),
+      turns: (except) => this.conversation.turnsForSpeak(except),
+      translate: (input) => requestSpeakTranslation(this.reply, input),
+      readKana,
+      synthesize: (text) => speakClient.synthesize(text),
+      play: (id, output) => speakClient.play(id, output),
+      record: (line) => this.conversation.recordSpeakLine(line),
     })
   }
 
   configure(context: ConversationContext, reply: ReplySettings): void {
     this.context = context
     this.reply = reply
+  }
+
+  configureSpeak(settings: SpeakFlowSettings): void {
+    this.speakSettings = settings
   }
 
   attachSender(send: Sender): void {

@@ -1,4 +1,4 @@
-import type { Difficulty, ReplyInput, ReplyMode, ReplyResult, TidyResult } from "@api/reply/types"
+import type { Difficulty, ReplyInput, ReplyMode, ReplyResult, SpeakInput, SpeakTranslation, TidyResult } from "@api/reply/types"
 import { ask, LlmError } from "./llm"
 
 export type ReplyProvider = "deepseek" | "claude-os"
@@ -111,6 +111,28 @@ export async function requestReply(settings: ReplySettings, input: ReplyInput, m
       },
     })
     return { result, roundTripMs: Math.round(performance.now() - started) }
+  } catch (error) {
+    throw fromLlmError(error)
+  }
+}
+
+/** The user's Chinese said in Japanese: one model call, by whichever model replies are chosen to use. */
+export async function requestSpeakTranslation(settings: ReplySettings, input: SpeakInput): Promise<{ result: SpeakTranslation; roundTripMs: number }> {
+  const started = performance.now()
+  const roundTripMs = () => Math.round(performance.now() - started)
+  try {
+    if (settings.provider === "deepseek") {
+      const { result } = await postJson<{ result: SpeakTranslation }>("/api/reply/speak", { input, model: settings.deepseekModel || undefined })
+      return { result, roundTripMs: roundTripMs() }
+    }
+    const { request } = await postJson<{ request: { system: string; prompt: string; schema: Record<string, unknown> } }>("/api/reply/speak/prompt", { input })
+    const answer = await ask(request.prompt, { system: request.system, schema: request.schema, timeoutSeconds: 30 })
+    const { result } = await postJson<{ result: SpeakTranslation }>("/api/reply/speak/finalize", {
+      raw: answer.json ?? answer.text,
+      meta: { model: answer.model, durationMs: answer.durationMs },
+      backTranslate: input.backTranslate,
+    })
+    return { result, roundTripMs: roundTripMs() }
   } catch (error) {
     throw fromLlmError(error)
   }

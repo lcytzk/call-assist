@@ -3,6 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { initAnalyzer } from "./kana/index.ts"
+import { macPlayback } from "./speak/mac-playback.ts"
 import { CaptureLink } from "./sessions.ts"
 import { SessionStore } from "./session-store.ts"
 import type { SttEvent } from "./stt/types.ts"
@@ -18,7 +19,7 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
-function makeLink(options: { key?: string; onProvider?: (emit: (event: SttEvent) => void) => void }) {
+function makeLink(options: { key?: string; onProvider?: (emit: (event: SttEvent) => void) => void; onStart?: (language: string) => void }) {
   const messages: ServerMessage[] = []
   const sink = { sendJson: (message: ServerMessage) => void messages.push(message), sendPcm: () => {}, bufferedBytes: () => 0, close: () => {} }
   const pushedSamples = { count: 0 }
@@ -27,8 +28,9 @@ function makeLink(options: { key?: string; onProvider?: (emit: (event: SttEvent)
     store,
     devices: { stateOf: () => "device", onChange: () => () => {} },
     secrets: { get: (name) => (name === "SONIOX_API_KEY" ? options.key : undefined) },
-    startProvider: (_id, _options, emit) => {
+    startProvider: (_id, startOptions, emit) => {
       if (!options.key) return undefined
+      options.onStart?.(startOptions.language)
       options.onProvider?.(emit)
       const index = pushedPerStream.push(0) - 1
       return { push: (pcm) => void ((pushedSamples.count += pcm.length), (pushedPerStream[index] += pcm.length)), stop: async () => {}, reconnects: 0 }
@@ -268,5 +270,54 @@ describe("recording with speech recognition", () => {
       const recorded = filtered.messages.find((message) => message.type === "recorded") as Extract<ServerMessage, { type: "recorded" }>
       expect(store.transcript(recorded.session.id)?.map((entry) => entry.text)).toEqual(["ご予約は何名様でしょうか", "二名でお願いします"])
     })
+  })
+})
+
+describe("the microphone in Chinese, for 代我说日语", () => {
+  it("recognises the user's channel in Chinese and the other party's in Japanese", async () => {
+    const languages: string[] = []
+    const { link } = makeLink({ key: "K", onStart: (language) => languages.push(language) })
+    void link.start()
+    await wait(300)
+    link.begin({ provider: "soniox", mic: true, micLanguage: "zh" })
+    await link.endRecording()
+    await link.close("test")
+    expect(languages).toEqual(["ja", "zh"])
+  })
+
+  it("keeps Japanese for the microphone unless Chinese is asked for", async () => {
+    const languages: string[] = []
+    const { link } = makeLink({ key: "K", onStart: (language) => languages.push(language) })
+    void link.start()
+    await wait(300)
+    link.begin({ provider: "soniox", mic: true })
+    await link.endRecording()
+    await link.close("test")
+    expect(languages).toEqual(["ja", "ja"])
+  })
+
+  it("sends the recogniser silence while this Mac plays the user's line aloud", async () => {
+    const pushed: Int16Array[] = []
+    const messages: ServerMessage[] = []
+    const link = new CaptureLink("test-tone", undefined, { sendJson: (message) => void messages.push(message), sendPcm: () => {}, bufferedBytes: () => 0, close: () => {} }, {
+      store,
+      devices: { stateOf: () => "device", onChange: () => () => {} },
+      secrets: { get: () => "K" },
+      startProvider: (_id, options) => ({ push: (pcm) => void (options.language === "zh" && pushed.push(pcm)), stop: async () => {}, reconnects: 0 }),
+    }, { autoGain: true, record: false })
+    void link.start()
+    await wait(300)
+    link.begin({ provider: "soniox", mic: true, micLanguage: "zh" })
+    const loud = Buffer.alloc(3200, 0x40)
+    macPlayback.begin()
+    link.pushMicPcm(loud)
+    macPlayback.end()
+    await wait(400)
+    link.pushMicPcm(loud)
+    await link.endRecording()
+    await link.close("test")
+    const energy = pushed.map((chunk) => chunk.reduce((sum, sample) => sum + Math.abs(sample), 0))
+    expect(energy[0]).toBe(0)
+    expect(energy.at(-1)).toBeGreaterThan(0)
   })
 })

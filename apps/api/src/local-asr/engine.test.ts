@@ -107,3 +107,12 @@ describe("LocalAsrEngine", () => {
     await until(() => !alive(pid))
   })
 })
+
+describe("recognition language", () => {
+  it("tells the worker which language the channel speaks, Japanese unless asked", async () => {
+    const engine = make()
+    engine.hold("test")
+    expect(await engine.transcribe(pcm(7), "me")).toBe("7:100")
+    expect(await engine.transcribe(pcm(8), "me", "zh")).toBe("8:100@Chinese")
+  })
+})

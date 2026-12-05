@@ -1,4 +1,5 @@
 import { blobOf, parseJson, send } from "./http.ts"
+import { LANGUAGE_CODES } from "../types.ts"
 import { BatchError, type TranscribeUtterance, type UtteranceOptions } from "./types.ts"
 
 /**
@@ -46,7 +47,7 @@ async function createTranscription(api: string, auth: Record<string, string>, fi
   if (options.topic) context.text = options.topic.slice(0, MAX_CONTEXT_CHARS)
   const terms = (options.keyterms ?? []).filter(Boolean)
   if (terms.length) context.terms = terms
-  const config: Record<string, unknown> = { model: SONIOX_BATCH_MODEL, file_id: fileId, language_hints: [options.language] }
+  const config: Record<string, unknown> = { model: SONIOX_BATCH_MODEL, file_id: fileId, language_hints: [LANGUAGE_CODES.soniox[options.language]] }
   if (Object.keys(context).length) config.context = context
   if (options.translate) config.translation = { type: "one_way", target_language: "zh" }
   const { body } = await send(SERVICE, options, `${api}/transcriptions`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify(config) })

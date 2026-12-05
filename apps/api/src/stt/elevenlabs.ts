@@ -1,7 +1,7 @@
 import type WebSocket from "ws"
 import { type FailureInfo, WsStreamAdapter } from "./base-adapter.ts"
 import { MAX_KEYTERM_LENGTH, MAX_KEYTERMS, usableKeyterms } from "./keyterm-limits.ts"
-import { STT_SAMPLE_RATE } from "./types.ts"
+import { LANGUAGE_CODES, STT_SAMPLE_RATE } from "./types.ts"
 
 export { MAX_KEYTERM_LENGTH, MAX_KEYTERMS, usableKeyterms }
 
@@ -44,7 +44,7 @@ export class ElevenLabsStream extends WsStreamAdapter {
     const query = new URLSearchParams({
       model_id: this.settings.model ?? ELEVENLABS_MODEL,
       audio_format: "pcm_16000",
-      language_code: this.options.language,
+      language_code: LANGUAGE_CODES.elevenlabs[this.options.language],
       commit_strategy: "vad",
       include_timestamps: "true",
       vad_silence_threshold_secs: this.settings.extra?.ELEVENLABS_VAD_SILENCE_SECS ?? "0.6",

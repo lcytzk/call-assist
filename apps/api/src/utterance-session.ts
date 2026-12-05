@@ -5,7 +5,7 @@ import type { GateSummary } from "./stt-session.ts"
 import { PAGE_FIELDS, readingOf } from "./stt-session.ts"
 import { BatchError, type UtteranceCall, utteranceCall, wavOf } from "./stt/batch/index.ts"
 import { PROVIDERS, providerStatuses } from "./stt/registry.ts"
-import { type ProviderId, type RecognitionId, STT_SAMPLE_RATE } from "./stt/types.ts"
+import { type Language, type ProviderId, type RecognitionId, STT_SAMPLE_RATE } from "./stt/types.ts"
 import type { ServerMessage, TranscriptEntry } from "./types.ts"
 import { MAX_UTTERANCE_MS, UTTERANCE_GATE, type LongCut, type Utterance, UtteranceSegmenter } from "./utterance-segmenter.ts"
 
@@ -21,6 +21,7 @@ export interface UtteranceSessionConfig {
   keyterms: string[]
   translate: boolean
   speaker?: "other" | "me"
+  language?: Language
   /** Input PCM rate; 48 kHz is decimated to 16 kHz. */
   sampleRate?: 48000 | 16000
 }
@@ -188,7 +189,8 @@ export class UtteranceSession {
         source: "stt",
         provider: this.config.provider,
         text,
-        reading: readingOf(text),
+        reading: this.config.language === "zh" ? undefined : readingOf(text),
+        ...(this.config.language === "zh" ? { lang: "zh" as const } : {}),
         startMs: samplesToMs(utterance.startSample),
         endMs: samplesToMs(utterance.endSample),
         timing: "estimated",

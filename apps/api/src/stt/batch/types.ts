@@ -1,6 +1,8 @@
+import type { Language } from "../types.ts"
+
 export interface UtteranceOptions {
   apiKey: string
-  language: "ja"
+  language: Language
   keyterms?: string[]
   topic?: string
   /** Ask for the Chinese too, where the service returns it with the text (Soniox). */

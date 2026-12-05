@@ -77,3 +77,26 @@ export interface TidyResult {
   prep: TidyPrep
   opening?: TidyOpening
 }
+
+/** What the user said in Chinese and wants said in Japanese, with the call so far for the details. */
+export interface SpeakInput {
+  text: string
+  topic?: string
+  keyterms?: string[]
+  turns: ReplyTurn[]
+  difficulty?: Difficulty
+  /** False leaves back_zh out; the page does not show it, so the model need not write it. */
+  backTranslate?: boolean
+}
+
+export interface SpeakTranslation {
+  ja: string
+  /** The Japanese read back into Chinese, so the user can check the meaning that will be said. */
+  zh: string
+  note?: string
+  /** The reading, computed by code, never taken from the model. */
+  reading: Reading
+  long?: boolean
+  model?: string
+  durationMs?: number
+}

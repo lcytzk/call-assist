@@ -1,4 +1,5 @@
 import { join } from "node:path"
+import { LOCAL_LANGUAGE_NAMES, type Language } from "../stt/types.ts"
 import { LocalWorker, type LocalWorkerCommand, type LocalWorkerOptions, type WorkerJob } from "../local-worker.ts"
 
 export type { LocalAsrStatus } from "./types.ts"
@@ -13,6 +14,7 @@ export type Priority = "other" | "me"
 interface Job extends WorkerJob {
   pcm: Int16Array
   priority: Priority
+  language: Language
 }
 
 export function localAsrCommand(appRoot: string, env: NodeJS.ProcessEnv = process.env): LocalAsrCommand {
@@ -34,15 +36,15 @@ export class LocalAsrEngine extends LocalWorker<Job> {
   }
 
   /** The other party's audio goes before the user's own. */
-  transcribe(pcm: Int16Array, priority: Priority): Promise<string> {
+  transcribe(pcm: Int16Array, priority: Priority, language: Language = "ja"): Promise<string> {
     return new Promise((resolve, reject) => {
       const behind = priority === "other" ? this.queue.findIndex((queued) => queued.priority === "me") : -1
-      this.submit({ pcm, priority, resolve, reject }, behind >= 0 ? behind : undefined)
+      this.submit({ pcm, priority, language, resolve, reject }, behind >= 0 ? behind : undefined)
     })
   }
 
-  protected encode({ pcm }: Job) {
+  protected encode({ pcm, language }: Job) {
     const body = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength)
-    return { header: { bytes: body.length }, body }
+    return { header: { bytes: body.length, language: LOCAL_LANGUAGE_NAMES[language] }, body }
   }
 }

@@ -3,6 +3,7 @@ import type { SecretReader } from "../secrets.ts"
 import { finalizeByMode, ReplyError, type ReplyResult } from "./answer.ts"
 import { callDeepSeek, DEFAULT_DEEPSEEK_MODEL, DEFAULT_REPLY_THINKING, parseThinking, TIDY_MAX_TOKENS, TIDY_TIMEOUT_MS } from "./deepseek.ts"
 import { buildReplyRequest, type ReplyInput, type ReplyMode } from "./prompt.ts"
+import { buildSpeakRequest, finalizeSpeak, validSpeakInput } from "./speak.ts"
 import { buildTidyRequest, checkDifficulty, checkTidyInput, finalizeTidy } from "./tidy.ts"
 
 export interface ReplyServiceOptions {
@@ -62,6 +63,35 @@ export function replyRoutes({ secrets, fetchImpl, log }: ReplyServiceOptions): H
     const body = (await c.req.json().catch(() => null)) as { raw?: unknown; meta?: { model?: string; effort?: string; durationMs?: number }; mode?: unknown } | null
     try {
       return c.json({ ok: true, result: finalizeByMode(body?.raw, body?.meta ?? {}, modeOf(body?.mode)) })
+    } catch (error) {
+      return c.json(failure(error), 502)
+    }
+  })
+
+  routes.post("/speak", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { input?: unknown; model?: unknown } | null
+    if (!validSpeakInput(body?.input)) return c.json({ ok: false, error: { code: "bad_request", message: "没有要翻译的话" } }, 400)
+    const apiKey = secrets.get("DEEPSEEK_API_KEY")
+    if (!apiKey) return c.json({ ok: false, error: { code: "not_configured", message: "DeepSeek 未配置：在 .env.local 里填 DEEPSEEK_API_KEY" } }, 503)
+    const model = typeof body?.model === "string" && body.model.trim() ? body.model.trim() : secrets.get("DEEPSEEK_MODEL")
+    try {
+      const answer = await callDeepSeek(buildSpeakRequest(body!.input), { apiKey, model, thinking: "off", url: secrets.get("DEEPSEEK_URL"), fetchImpl, log, kind: "translate" })
+      return c.json({ ok: true, result: finalizeSpeak(answer.text, { model: answer.model, durationMs: answer.durationMs }, body!.input.backTranslate !== false) })
+    } catch (error) {
+      return c.json(failure(error), 502)
+    }
+  })
+
+  routes.post("/speak/prompt", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { input?: unknown } | null
+    if (!validSpeakInput(body?.input)) return c.json({ ok: false, error: { code: "bad_request", message: "没有要翻译的话" } }, 400)
+    return c.json({ ok: true, request: buildSpeakRequest(body!.input) })
+  })
+
+  routes.post("/speak/finalize", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { raw?: unknown; meta?: { model?: string; durationMs?: number }; backTranslate?: boolean } | null
+    try {
+      return c.json({ ok: true, result: finalizeSpeak(body?.raw, body?.meta ?? {}, body?.backTranslate !== false) })
     } catch (error) {
       return c.json(failure(error), 502)
     }

@@ -1,6 +1,9 @@
 import { ReplyError } from "./answer.ts"
-import type { ReplyRequest } from "./prompt.ts"
-import type { TidyRequest } from "./tidy.ts"
+
+interface ModelRequest {
+  system: string
+  prompt: string
+}
 
 /**
  * DeepSeek, OpenAI-compatible chat completions: https://api-docs.deepseek.com/ (base URL, bearer key,
@@ -59,7 +62,7 @@ const ERROR_HINTS: Record<number, string> = {
 
 const ERROR_CODES: Record<number, string> = { 401: "unauthorized", 402: "insufficient_balance", 429: "busy" }
 
-export async function callDeepSeek(request: ReplyRequest | TidyRequest, settings: DeepSeekSettings): Promise<{ text: string; model: string; durationMs: number }> {
+export async function callDeepSeek(request: ModelRequest, settings: DeepSeekSettings): Promise<{ text: string; model: string; durationMs: number }> {
   const model = settings.model || DEFAULT_DEEPSEEK_MODEL
   const thinking = settings.thinking ?? DEFAULT_DEEPSEEK_THINKING
   const started = Date.now()
@@ -73,7 +76,7 @@ export async function callDeepSeek(request: ReplyRequest | TidyRequest, settings
   }
 }
 
-function logCall(settings: DeepSeekSettings, call: { model: string; thinking: DeepSeekThinking; request: ReplyRequest | TidyRequest; started: number; outcome: string }): void {
+function logCall(settings: DeepSeekSettings, call: { model: string; thinking: DeepSeekThinking; request: ModelRequest; started: number; outcome: string }): void {
   const chars = call.request.system.length + call.request.prompt.length
   settings.log?.(`[deepseek] ${settings.kind ?? "call"} model=${call.model} thinking=${call.thinking} prompt=${chars} chars ${Date.now() - call.started} ms ${call.outcome}`)
 }
@@ -82,7 +85,7 @@ function isTimeout(error: unknown): boolean {
   return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
 }
 
-async function exchange(request: ReplyRequest | TidyRequest, settings: DeepSeekSettings, model: string, thinking: DeepSeekThinking): Promise<{ text: string; model: string; durationMs: number }> {
+async function exchange(request: ModelRequest, settings: DeepSeekSettings, model: string, thinking: DeepSeekThinking): Promise<{ text: string; model: string; durationMs: number }> {
   const fetchImpl = settings.fetchImpl ?? fetch
   const started = Date.now()
   const timeoutMs = settings.timeoutMs ?? REPLY_TIMEOUT_MS

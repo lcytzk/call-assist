@@ -42,6 +42,8 @@ export interface SwitchPanelProps {
     onMuteWhileOtherChange: (on: boolean) => void
     dropEcho: boolean
     onDropEchoChange: (on: boolean) => void
+    /** Only with 代我说日语 on: what the user speaks into the microphone. */
+    language?: { value: "ja" | "zh"; onChange: (language: "ja" | "zh") => void; unsupportedHint?: string }
   }
   translation: {
     translates: boolean
@@ -68,6 +70,7 @@ export interface SwitchPanelProps {
     status: SpeakStatus | undefined
     error: string | undefined
     onStatus: (status: SpeakStatus) => void
+    modelLabel: string
   }
   experiments: { ordinaryCall: boolean; onOrdinaryCallChange: (on: boolean) => void }
 }
@@ -125,6 +128,20 @@ function MineGroup({ recording, value: m }: Part<"mine">) {
         ]}
         onChange={m.onModeChange}
       />
+      {m.language && (
+        <SegmentedRow
+          label="识别语言"
+          hint={!m.enabled ? "先打开「我的麦克风」" : (locked ?? "中文：你说中文，由「代我说日语」翻成日语念给对方")}
+          disabled={recording || !m.enabled}
+          value={m.language.value}
+          options={[
+            { value: "ja", label: "日语", title: "识别你说的日语" },
+            { value: "zh", label: "中文", title: m.language.unsupportedHint ?? "识别你说的中文，交给「代我说日语」", disabled: Boolean(m.language.unsupportedHint) },
+          ]}
+          note={m.language.unsupportedHint}
+          onChange={m.language.onChange}
+        />
+      )}
       <SwitchRow
         label="没说话时不上传"
         hint={!m.enabled ? "先打开「我的麦克风」" : !realtime ? "只在实时识别时有用" : (locked ?? "省识别费用，默认关")}

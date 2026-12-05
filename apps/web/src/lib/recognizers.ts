@@ -14,6 +14,8 @@ export interface Recognizer {
   translateOption?: boolean
   /** The provider has a non-realtime API for the one-utterance-at-a-time microphone mode. */
   utterance: boolean
+  /** The microphone channel can recognise Chinese (for 代我说日语). */
+  chinese: boolean
 }
 
 export function suppliesChinese(recognizer: Recognizer, translateSwitch: boolean): boolean {
@@ -29,6 +31,7 @@ export const RECOGNIZERS: Recognizer[] = [
     keyName: "ELEVENLABS_API_KEY",
     shortName: "ElevenLabs",
     utterance: true,
+    chinese: true,
   },
   {
     id: "soniox",
@@ -37,6 +40,7 @@ export const RECOGNIZERS: Recognizer[] = [
     keyName: "SONIOX_API_KEY",
     shortName: "Soniox",
     utterance: true,
+    chinese: true,
     translateOption: true,
   },
   {
@@ -48,8 +52,11 @@ export const RECOGNIZERS: Recognizer[] = [
     local: true,
     shortName: "本地 Qwen",
     utterance: true,
+    chinese: true,
   },
 ]
+
+export const CHINESE_UNSUPPORTED = "该识别服务不支持中文"
 
 export const UTTERANCE_UNSUPPORTED = "该识别服务不支持逐句"
 

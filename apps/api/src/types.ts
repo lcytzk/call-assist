@@ -81,10 +81,16 @@ export interface TranscriptEntry {
   speaker: "other" | "me"
   source: "stt" | "manual" | "typed"
   /** For `me`: an intent to turn into a reply (`note` only in recordings made before notes moved into the topic). */
-  kind?: "intent" | "note"
+  kind?: "intent" | "note" | "speak"
   provider?: RecognitionId
-  /** Japanese for `other`, the user's Chinese for `me`. */
+  /** Japanese for `other`, the user's Chinese for `me`; for a line said for the user (`kind: "speak"`) the Japanese that is spoken. */
   text: string
+  /** The line is Chinese (the user's microphone recognised in Chinese), not Japanese. */
+  lang?: "zh"
+  /** `kind: "speak"`: the line really went out (played into the call or on this Mac). */
+  said?: boolean
+  /** `kind: "speak"`: what the user said in Chinese, which the Japanese came from. */
+  fromZh?: string
   reading?: Reading
   startMs: number
   endMs: number

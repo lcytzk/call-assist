@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { macPlayback } from "./mac-playback.ts"
 
 export interface MacPlayer {
   /** Resolves when this sentence starts to play (after the ones before it); `startMs` is the wait. */
@@ -24,7 +25,9 @@ export class AfplayPlayer implements MacPlayer {
           new Promise<void>((finished) => {
             const dir = mkdtempSync(join(tmpdir(), "call-assist-speak-"))
             const file = join(dir, "speech.wav")
+            let began = false
             const done = () => {
+              if (began) macPlayback.end()
               rmSync(dir, { recursive: true, force: true })
               this.child = undefined
               finished()
@@ -37,7 +40,11 @@ export class AfplayPlayer implements MacPlayer {
                 rejectStart(error)
                 done()
               })
-              child.once("spawn", () => resolveStart({ startMs: Date.now() - queuedAt }))
+              child.once("spawn", () => {
+                began = true
+                macPlayback.begin()
+                resolveStart({ startMs: Date.now() - queuedAt })
+              })
               child.once("close", done)
             } catch (error) {
               rejectStart(error)

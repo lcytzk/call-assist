@@ -12,6 +12,7 @@ import { PhrasesCard, WordsCard } from "@/components/prep-card"
 import { SwitchDock, SwitchPanelBody, SwitchSheet } from "@/components/switch-panel"
 import { RecordingsPage } from "@/components/recordings-page"
 import { ReplyPanel } from "@/components/reply-panel"
+import { SpeakCard } from "@/components/speak-card"
 import { SettingsPage } from "@/components/settings-page"
 import { useCapture } from "@/hooks/use-capture"
 import { useDesktop } from "@/hooks/use-desktop"
@@ -30,7 +31,7 @@ import type { ReplyProvider } from "@/lib/reply-client"
 import { useKeyChecks } from "@/lib/key-check-store"
 import { healthStatus, localHealth, recognitionHealth, replyHealth } from "@/lib/health"
 import { MODEL_USE_LABEL, modelUse } from "@/lib/model-use"
-import { choiceKey, DEFAULT_RECOGNIZER, effectiveMicMode, parseChoice, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer, suppliesChinese, UTTERANCE_UNSUPPORTED } from "@/lib/recognizers"
+import { choiceKey, DEFAULT_RECOGNIZER, effectiveMicMode, parseChoice, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer, suppliesChinese, CHINESE_UNSUPPORTED, UTTERANCE_UNSUPPORTED } from "@/lib/recognizers"
 import { replyProviderLabel } from "@/lib/reply-providers"
 import { savedSpeakSettings } from "@/lib/speak-settings"
 import { ORDINARY_CALL, PHONE_SOUND } from "@/lib/sources"
@@ -83,6 +84,7 @@ export function App() {
   const [micMode, setMicMode] = useState<"realtime" | "utterance">(() => (loadPreferences().micMode === "utterance" ? "utterance" : "realtime"))
   const [speakForMe, setSpeakForMe] = useState(() => loadPreferences().speakForMe === true)
   const [speakSettings, setSpeakSettings] = useState(() => savedSpeakSettings(loadPreferences()))
+  const [micLanguageChoice, setMicLanguageChoice] = useState<"ja" | "zh">(() => (loadPreferences().micLanguage === "zh" ? "zh" : "ja"))
   const [switchPanelOpen, setSwitchPanelOpen] = useState(() => savedSwitchPanelOpen(loadPreferences()))
   const [switchSheetOpen, setSwitchSheetOpen] = useState(false)
   const speakBackend = useSpeak(speakForMe, speakSettings, activeSerial)
@@ -92,6 +94,7 @@ export function App() {
   const providerTranslates = recognize && suppliesChinese(recognizer, translate)
   const usedMicMode = effectiveMicMode(micMode, recognizer)
   const micActive = micEnabled && recognize
+  const micLanguage = speakForMe && recognizer.chinese ? micLanguageChoice : "ja"
   const micSettings = useMemo(() => ({ enabled: micActive, deviceId: micDeviceId }), [micActive, micDeviceId])
   const currentModelUse = modelUse({ suggestReply, translateByModel: translateByModel && !localTranslation, providerTranslates })
 
@@ -108,6 +111,11 @@ export function App() {
   }, [host, topic, keyterms, opening, difficulty, replyPauseMs, suggestReply, translateByModel, providerTranslates, localTranslation, replyProvider, deepseekModel, deepseekThinking])
 
   const snapshot = useSyncExternalStore(conversation.subscribe, conversation.getSnapshot)
+  const speakSnapshot = useSyncExternalStore(host.speakFlow.subscribe, host.speakFlow.getSnapshot)
+  const { output, synthesize, synthTiming, playTiming, autoTranslate, backTranslate } = speakSettings
+  useEffect(() => {
+    host.configureSpeak({ enabled: speakForMe, output, synthesize, synthTiming, playTiming, autoTranslate, backTranslate })
+  }, [host, speakForMe, output, synthesize, synthTiming, playTiming, autoTranslate, backTranslate])
 
   useEffect(() => {
     if (replyProvider === "claude-os") void applyLatencyDefaults()
@@ -125,8 +133,9 @@ export function App() {
       muteMicWhileOther,
       dropEchoLines,
       micMode: usedMicMode === "utterance" ? ("utterance" as const) : undefined,
+      micLanguage: micLanguage === "zh" ? ("zh" as const) : undefined,
     }),
-    [keyterms, recognize, recognizer.id, providerTranslates, micActive, micGate, otherGate, muteMicWhileOther, dropEchoLines, usedMicMode],
+    [micLanguage, keyterms, recognize, recognizer.id, providerTranslates, micActive, micGate, otherGate, muteMicWhileOther, dropEchoLines, usedMicMode],
   )
   const { refresh: refreshSessions } = sessions
   const onRecorded = useCallback(() => void refreshSessions(), [refreshSessions])
@@ -165,13 +174,14 @@ export function App() {
       muteMicWhileOther,
       dropEchoLines,
       micMode,
+      micLanguage: micLanguageChoice,
       conversationPinned: pinned,
       dockLayout,
       speakForMe,
       speak: speakSettings,
       switchPanelOpen,
     })
-  }, [speakForMe, speakSettings, switchPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, muteMicWhileOther, dropEchoLines, micMode, pinned, dockLayout])
+  }, [speakForMe, speakSettings, switchPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, muteMicWhileOther, dropEchoLines, micMode, micLanguageChoice, pinned, dockLayout])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -200,7 +210,11 @@ export function App() {
   const translationPart = localMtWanted ? { label: "本地 PLaMo", health: localHealth(localMt.status) } : undefined
   const openSettings = () => navigate("/settings")
 
-  const reply = <ReplyPanel snapshot={snapshot} conversation={conversation} suggestReply={suggestReply} />
+  const speakCard = speakForMe ? (
+    <SpeakCard snapshot={speakSnapshot} flow={host.speakFlow} synthesize={synthesize} backTranslate={backTranslate} modelLabel={replyProviderLabel(replyProvider)} className={desktop ? undefined : "max-h-[26svh] overflow-y-auto"} />
+  ) : undefined
+  const replyPanel = <ReplyPanel snapshot={snapshot} conversation={conversation} suggestReply={suggestReply} className={speakCard && !desktop ? "max-h-[14svh]" : undefined} />
+  const reply = replyPanel
   const topicBlock = (
     <CallContext
       editing={topicEditing}
@@ -250,6 +264,7 @@ export function App() {
         onMuteWhileOtherChange: setMuteMicWhileOther,
         dropEcho: dropEchoLines,
         onDropEchoChange: setDropEchoLines,
+        language: speakForMe ? { value: micLanguage, onChange: setMicLanguageChoice, unsupportedHint: recognizer.chinese ? undefined : CHINESE_UNSUPPORTED } : undefined,
       }}
       translation={{
         translates: translateByModel && !providerTranslates,
@@ -268,7 +283,7 @@ export function App() {
         difficulty,
         onDifficultyChange: setDifficulty,
       }}
-      speak={{ enabled: speakForMe, onEnabledChange: setSpeakForMe, settings: speakSettings, onSettingsChange: setSpeakSettings, status: speakBackend.status, error: speakBackend.error, onStatus: speakBackend.setStatus }}
+      speak={{ enabled: speakForMe, onEnabledChange: setSpeakForMe, settings: speakSettings, onSettingsChange: setSpeakSettings, status: speakBackend.status, error: speakBackend.error, onStatus: speakBackend.setStatus, modelLabel: replyProviderLabel(replyProvider) }}
       experiments={{ ordinaryCall: source === ORDINARY_CALL, onOrdinaryCallChange: (on) => setSource(on ? ORDINARY_CALL : PHONE_SOUND) }}
     />
   )
@@ -354,9 +369,10 @@ export function App() {
               manualInput={!recognize}
               recording={recording}
               mic={{ enabled: micActive, state: capture.micState, level: capture.micLevel }}
-              dockedReply={desktop ? undefined : reply}
+              dockedReply={desktop ? speakCard : <>{speakCard}{replyPanel}</>}
               className={desktop ? undefined : "flex-1"}
               onPin={pinned ? undefined : () => setPinned(true)}
+              speakInput={speakForMe ? { mode: speakSettings.typedMode, onModeChange: (typedMode) => setSpeakSettings({ ...speakSettings, typedMode }), onSubmit: (text) => host.speakFlow.submit(text) } : undefined}
               drafts={{ other: otherDraft, mine: mineDraft, onOtherChange: setOtherDraft, onMineChange: setMineDraft }}
             />
           }

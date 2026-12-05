@@ -1,5 +1,6 @@
 import { usableKeyterms } from "../keyterm-limits.ts"
 import { blobOf, parseJson, send } from "./http.ts"
+import { LANGUAGE_CODES } from "../types.ts"
 import type { TranscribeUtterance } from "./types.ts"
 
 /** https://elevenlabs.io/docs/api-reference/speech-to-text/convert */
@@ -10,7 +11,7 @@ const SERVICE = "ElevenLabs"
 export const transcribeElevenLabs: TranscribeUtterance = async (wav, options) => {
   const form = new FormData()
   form.set("model_id", ELEVENLABS_BATCH_MODEL)
-  form.set("language_code", options.language)
+  form.set("language_code", LANGUAGE_CODES.elevenlabs[options.language])
   form.set("tag_audio_events", "false")
   for (const term of usableKeyterms(options.keyterms).used) form.append("keyterms", term)
   form.set("file", blobOf(wav), "utterance.wav")

@@ -8,6 +8,11 @@ export interface SpeakSettings {
   strategy: "keep-open" | "per-utterance"
   autoInject: boolean
   prewarm: boolean
+  /** A Chinese line from the microphone is translated when it is finished, instead of waiting for 翻译. */
+  autoTranslate: boolean
+  backTranslate: boolean
+  /** What the typed box at the bottom of the conversation does with Chinese. */
+  typedMode: "reply" | "speak"
 }
 
 export const DEFAULT_SPEAK_SETTINGS: SpeakSettings = {
@@ -18,6 +23,9 @@ export const DEFAULT_SPEAK_SETTINGS: SpeakSettings = {
   strategy: "keep-open",
   autoInject: true,
   prewarm: true,
+  autoTranslate: true,
+  backTranslate: true,
+  typedMode: "reply",
 }
 
 export function savedSpeakSettings(preferences: Preferences): SpeakSettings {
@@ -32,5 +40,8 @@ export function savedSpeakSettings(preferences: Preferences): SpeakSettings {
     strategy: pick("strategy", ["keep-open", "per-utterance"]),
     autoInject: pick("autoInject", [true, false]),
     prewarm: pick("prewarm", [true, false]),
+    autoTranslate: pick("autoTranslate", [true, false]),
+    backTranslate: pick("backTranslate", [true, false]),
+    typedMode: pick("typedMode", ["reply", "speak"]),
   }
 }
