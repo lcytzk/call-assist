@@ -10,7 +10,7 @@ export interface ScrcpyAudioSource {
   dup: boolean
 }
 
-export const SCRCPY_AUDIO_SOURCES: Record<Exclude<SourceId, "test-tone">, ScrcpyAudioSource> = {
+export const SCRCPY_AUDIO_SOURCES: Record<Exclude<SourceId, "test-tone" | "mac-app">, ScrcpyAudioSource> = {
   "android-media-dup": { audioSource: "playback", dup: true },
   "android-call": { audioSource: "voice-call-downlink", dup: false },
 }

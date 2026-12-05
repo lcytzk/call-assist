@@ -11,7 +11,7 @@ function parseConfig(body: Record<string, unknown>): Partial<SpeakConfig> {
   return change
 }
 
-const outputOf = (value: unknown): SpeakOutput => (value === "mac" ? "mac" : "phone")
+const outputOf = (value: unknown): SpeakOutput => (value === "mac" || value === "mac-virtual-mic" ? value : "phone")
 
 export function speakRoutes(service: SpeakService): Hono {
   const routes = new Hono()

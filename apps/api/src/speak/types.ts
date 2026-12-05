@@ -1,6 +1,6 @@
 import type { LocalTtsStatus } from "../local-tts/types.ts"
 
-export type SpeakOutput = "phone" | "mac"
+export type SpeakOutput = "phone" | "mac" | "mac-virtual-mic"
 export type InjectStrategy = "keep-open" | "per-utterance"
 export type InjectionState = "off" | "ready" | "registered" | "sending" | "error"
 

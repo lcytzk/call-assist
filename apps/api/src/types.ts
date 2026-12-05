@@ -3,8 +3,8 @@ import type { RecognitionId } from "./stt/types.ts"
 
 export const SAMPLE_RATE = 48000
 
-/** `android-media-dup` is the app's one real source; `android-call` is experimental and `test-tone` is for scripts. */
-export const SOURCE_IDS = ["android-media-dup", "android-call", "test-tone"] as const
+/** `android-media-dup` is the app's one real source; `android-call` is experimental, `mac-app` takes one Mac app's output (a call app on this Mac) and `test-tone` is for scripts. */
+export const SOURCE_IDS = ["android-media-dup", "android-call", "test-tone", "mac-app"] as const
 
 export type SourceId = (typeof SOURCE_IDS)[number]
 

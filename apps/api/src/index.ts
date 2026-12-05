@@ -23,6 +23,9 @@ import { createOpusFramer } from "./speak/opus-framing.ts"
 import { AfplayPlayer } from "./speak/mac-player.ts"
 import { speakRoutes } from "./speak/routes.ts"
 import { SpeakService } from "./speak/service.ts"
+import { helperPath, runHelper } from "./mac/helper.ts"
+import { macRoutes } from "./mac/routes.ts"
+import { VirtualMic } from "./mac/virtual-mic.ts"
 import { replyRoutes } from "./reply/service.ts"
 import { providerStatuses } from "./stt/registry.ts"
 import { readingOf } from "./stt-session.ts"
@@ -55,7 +58,11 @@ initAnalyzer()
 const localAsr = new LocalAsrEngine(localAsrCommand(appRoot))
 const localMt = new LocalMtEngine(localMtCommand(appRoot))
 const localTts = new LocalTtsEngine(localTtsCommand(appRoot))
+const macTapPath = helperPath(appRoot)
+const runMacTap = runHelper(appRoot)
+const virtualMic = new VirtualMic({ helper: macTapPath, run: runMacTap })
 const speak: SpeakService = new SpeakService({
+  virtualMic,
   engine: localTts,
   injector: new CallInjector(() => speak.createTransport(), createOpusFramer()),
   player: new AfplayPlayer(),
@@ -63,7 +70,7 @@ const speak: SpeakService = new SpeakService({
   devices: () => watcher?.devices() ?? [],
   injectServerPath: process.env.INJECT_SERVER_PATH ?? join(appRoot, "data", "inject", "scrcpy-server"),
 })
-const sessions = new SessionManager({ store, devices: deviceStates, secrets, localAsr })
+const sessions = new SessionManager({ store, devices: deviceStates, secrets, localAsr, macTapPath })
 const app = new Hono()
 
 app.use("/api/*", async (c, next) => {
@@ -149,6 +156,7 @@ app.route("/api/reply", replyRoutes({ secrets, log: console.log }))
 app.route("/api/sessions", sessionRoutes(store))
 app.get("/api/local-tts", (c) => c.json(localTts.status))
 app.route("/api/speak", speakRoutes(speak))
+app.route("/api", macRoutes({ appRoot, run: runMacTap, virtualMic }))
 app.get("/api/local-asr", (c) => c.json(localAsr.status))
 const localAsrPage = localAsrPages(localAsr)
 app.get("/api/local-mt", (c) => c.json(localMt.status))
@@ -182,7 +190,8 @@ server.on("upgrade", (request: IncomingMessage, socket, head) => {
  */
 function handleStream(ws: import("ws").WebSocket, url: URL): void {
   const source = url.searchParams.get("source") ?? ""
-  const serial = url.searchParams.get("serial") || undefined
+  // For a Mac app the "device" is its bundle id.
+  const serial = url.searchParams.get("serial") || (source === "mac-app" ? url.searchParams.get("app") || undefined : undefined)
   if (!isSourceId(source)) {
     ws.send(JSON.stringify({ type: "error", message: `未知的音频来源: ${source}`, details: [] }))
     ws.close()

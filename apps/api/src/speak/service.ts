@@ -6,6 +6,7 @@ import { CallMonitor } from "./call-monitor.ts"
 import { RECORDING_PROBE } from "./call-recording.ts"
 import { type CallInjector, NotActiveError } from "./injector.ts"
 import { type InjectTransport, ScrcpyInjectTransport } from "./inject-transport.ts"
+import type { VirtualMic } from "../mac/virtual-mic.ts"
 import type { MacPlayer } from "./mac-player.ts"
 import type { PlayResult, SpeakConfig, SpeakOutput, SpeakStatus, Synthesized } from "./types.ts"
 import { durationMs, stereoToWav, wavToStereo48k } from "./wav-pcm.ts"
@@ -24,6 +25,7 @@ export interface SpeakDeps {
   devices: () => { serial: string; state: string }[]
   injectServerPath: string
   cache?: AudioCache
+  virtualMic?: VirtualMic
 }
 
 export class SpeakService {
@@ -63,6 +65,7 @@ export class SpeakService {
       this.manualInject = false
       this.deps.injector.setActive(false)
       this.deps.engine.stop()
+      this.deps.virtualMic?.stop()
       this.pack = this.phoneMessage = undefined
       return this.status
     }
@@ -102,6 +105,7 @@ export class SpeakService {
     const audio = this.cache.get(id)
     if (!audio) return { status: "not-found", message: "这句语音已经不在了，重新生成" }
     try {
+      if (output === "mac-virtual-mic") return await this.playIntoVirtualMic(audio)
       if (output === "mac") return { status: "playing", durationMs: audio.durationMs, ...(await this.deps.player.play(audio.wav)) }
       if (this.deps.injector.status.state === "off") {
         return this.config.autoInject
@@ -115,6 +119,16 @@ export class SpeakService {
     }
   }
 
+  private async playIntoVirtualMic(audio: { pcm: Buffer; durationMs: number }): Promise<PlayResult> {
+    const { virtualMic } = this.deps
+    if (!virtualMic) return { status: "error", message: "没有虚拟麦克风" }
+    const started = await virtualMic.start()
+    if (started.state === "error") return { status: "error", message: started.message }
+    return virtualMic.write(audio.pcm)
+      ? { status: "playing", durationMs: audio.durationMs, startMs: 0 }
+      : { status: "error", message: "虚拟麦克风没有在运行" }
+  }
+
   async speak(text: string, output: SpeakOutput): Promise<Synthesized & { play: PlayResult }> {
     const made = await this.synthesize(text)
     return { ...made, play: await this.play(made.id, output) }
@@ -126,6 +140,7 @@ export class SpeakService {
     this.deps.injector.closeNow()
     this.deps.player.killNow()
     this.deps.engine.killNow()
+    this.deps.virtualMic?.killNow()
   }
 
   /** The transport for the phone that is chosen now. */

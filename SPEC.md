@@ -89,6 +89,17 @@
 - [ ] 第 2 批：中文输入（我的麦克风切到中文识别或手打）、翻译成礼貌日语（每句只调一次模型）、主界面的卡片（日语 + 假名 + 回译中文 +「念」），第 2 批自己的开关放进同一条里。
 - [ ] 需要真机通话验证：对方能否听到、注入时手机真实麦克风有没有被静音（决定注入方式用哪个）、多句任意间隔。
 
+## 在 Mac 上通话（楽天 Link 桌面版，后端已做，页面未接）
+
+- 做了：Swift 助手 `mac-tap/`（`setup.sh` 编译进 `data/mac-tap/`）；采集来源 `mac-app`；`GET /api/mac-apps`、`GET /api/audio-devices`、`/api/virtual-mic`；`/api/speak` 的输出 `mac-virtual-mic`（把合成语音和真实麦克风混进 BlackHole）。设计见 DESIGN.md「在 Mac 上通话」。单元测试：`pnpm --filter api test`、`swift test`（在 `mac-tap/`）。
+- 需要用户做：
+  1. 安装楽天 Link 桌面版（装好后核对 bundle id，见 DESIGN.md）。
+  2. 终端运行 `brew install --cask blackhole-2ch`（要管理员密码；装完可能需要重启）。
+  3. 运行 `mac-tap/setup.sh` 编译助手（没有的话）。
+  4. 第一次采集时在系统弹窗里允许「系统音频录制」；第一次用麦克风时允许「麦克风」。
+  5. 楽天 Link 的麦克风选「BlackHole 2ch」，扬声器选耳机。
+- 没验证（这台 Mac mini 没有麦克风、没装 BlackHole、没装楽天 Link，授权弹窗没人点）：真实采集一个正在出声的 app、混音输出到 BlackHole、通话里对方是否听得到。助手只验证了：编译、签名、`list-apps`/`list-devices`、找不到目标/设备时的报错与退出、stdin 关闭即退出、权限归属到 `mac-tap`。
+
 ## 密钥放哪里
 
 在设置页里直接填 key（只写不读：页面看不到已存的值，只显示「已配置 / 未配置」，已配置的会自动检测是否可用，见下），后端写进应用目录（`data/apps/call-assist/`）下的 `.env.local`（已在 `.gitignore`，样板是 `.env.local.example`）；也可以手动编辑，格式 `名字=值`，改完不用重启：

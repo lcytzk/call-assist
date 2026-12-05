@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs"
 import { AndroidCapture } from "./android-capture.ts"
 import { type Capture, FRAME_SAMPLES } from "./capture.ts"
 import { CrosstalkGate } from "./crosstalk-gate.ts"
@@ -7,6 +8,7 @@ import { AutoGain, FRAME_SECONDS, type GainResult, LevelAccumulator, passThrough
 import { int16ToBuffer } from "./pcm.ts"
 import { type LocalAsrEngine, LOCAL_PROVIDER } from "./local-asr/engine.ts"
 import { localUtteranceSession, reportEngine } from "./local-asr/session.ts"
+import { MacAppCapture } from "./mac/mac-app-capture.ts"
 import { ResilientCapture } from "./resilient-capture.ts"
 import type { SecretReader } from "./secrets.ts"
 import { SCRCPY_AUDIO_SOURCES } from "./scrcpy.ts"
@@ -49,6 +51,8 @@ export interface LinkDependencies {
   startProvider?: SttSessionDependenciesStart
   utteranceCall?: UtteranceSessionDependencies["call"]
   localAsr?: LocalAsrEngine
+  /** The Core Audio helper for source `mac-app`. */
+  macTapPath?: string
 }
 
 /** What a channel's recogniser must do, whether it streams or recognises one utterance at a time. */
@@ -181,6 +185,7 @@ export class CaptureLink {
 
   private async createCapture(): Promise<Capture> {
     if (this.source === "test-tone") return new ToneCapture()
+    if (this.source === "mac-app") return this.createMacAppCapture()
 
     const { info: adbInfo, adb } = await locateAdb()
     if (!adb) throw new Error(adbInfo.error ?? "adb 不可用")
@@ -194,8 +199,15 @@ export class CaptureLink {
       devices: this.dependencies.devices,
       serial,
       createCapture: () =>
-        new AndroidCapture({ adb, serial, serverJarPath: serverPath, serverVersion: version, source: SCRCPY_AUDIO_SOURCES[this.source as Exclude<SourceId, "test-tone">] }),
+        new AndroidCapture({ adb, serial, serverJarPath: serverPath, serverVersion: version, source: SCRCPY_AUDIO_SOURCES[this.source as Exclude<SourceId, "test-tone" | "mac-app">] }),
     })
+  }
+
+  private createMacAppCapture(): Capture {
+    const { macTapPath } = this.dependencies
+    if (!macTapPath || !existsSync(macTapPath)) throw new Error("还没有装 mac-tap 助手：在终端运行 app 目录下的 mac-tap/setup.sh")
+    if (!this.serial) throw new Error("没有指定要采集的 app（app=<bundle id>）")
+    return new MacAppCapture({ helper: macTapPath, app: this.serial })
   }
 
   setAutoGain(on: boolean): void {

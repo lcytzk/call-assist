@@ -282,3 +282,52 @@ CA-15 的发现：注入要在通话 App 已开始录音**之后**注册才进�
 
 `components/speak-panel`（`SpeakSection`）是开关面板里的「代我说日语」组：总开关「启用」，下面的输出 / 语音 / 注入分段控件和开关始终显示，总开关关着时灰掉（提示「先打开「代我说日语」」），状态行关着时写「未开启」，试一句整块禁用；第 2 批的开关加进同一组。偏好 `speakForMe`、`speak` 由 App 持有并一起保存。
 
+
+## 在 Mac 上通话（楽天 Link 桌面版）
+
+不用手机，在这台 Mac 上用楽天 Link 桌面版（或任何 Mac 通话 app）打电话。后端部分已做，页面开关还没接。
+
+```
+对方的声音：  通话 app ──Core Audio process tap──► mac-tap tap ──stdout PCM──► MacAppCapture（source=mac-app）──► 原来的整条管线（增益 / 说话检测 / 录音 / 识别）
+我的声音：    真实麦克风 ──┐
+                         ├─► mac-tap mix（混音）──► BlackHole 2ch ──► 通话 app 的麦克风
+合成的日语：  /api/speak ──┘   （stdin：48 kHz 单声道 s16le）
+```
+
+### mac-tap 助手（`mac-tap/`，Swift，`mac-tap/setup.sh` 编译、签名后装进 `data/mac-tap/mac-tap`）
+
+- `list-apps`：当前在 Core Audio 里有进程的 app（bundle id、pid、名字、是否正在出声），JSON。`list-devices`：音频设备（uid、名字、输入/输出声道数、采样率）。
+- `tap --bundle <bundle id 前缀> | --pid <pid> [--mute] [--seconds N]`：对匹配的进程（Electron 的 helper 进程也算，按 bundle id 前缀匹配）建 `CATapDescription` + 私有聚合设备，下混成单声道 48 kHz s16le 写 stdout，日志写 stderr（`streaming` 表示开始出数据）。`--mute` 让被采集的 app 本身不出声（测试用）。目标 app 没在用音频时最多等 10 秒。
+- `mix --mic <uid> --out <uid>`：stdin 读 48 kHz 单声道 s16le 的合成语音，和真实麦克风一起混进输出设备（BlackHole）。麦克风和输出设备时钟不同，各自一个回调，在队列里相遇：麦克风积压超过 200 ms 就裁到 50 ms，欠载补静音；输出所有声道写同一路单声道混音，削波到 ±1。混音与重采样的核心在 `Sources/MacTapCore/`，有 Swift 测试（`swift test`）。
+- 退出：stdin 关闭（后端退出或停止）、SIGTERM/SIGINT/SIGHUP 都会销毁采集和聚合设备后退出。后端停止采集时先关 stdin 再 SIGTERM。
+- 楽天 Link 桌面版的 bundle id 没法在这台机器上查（还没装）；网上扫描站写的是 `jp.co.rakuten.link`，未经官方确认。接口的 `defaultBundlePrefix` 是 `jp.co.rakuten`，装好后用 `mdls -name kMDItemCFBundleIdentifier /Applications/<它>.app` 核对，页面从 `GET /api/mac-apps` 的列表里选。
+
+### 权限
+
+- 采集别的 app 的声音要「屏幕与系统音频录制」权限（TCC 里的服务名是 ScreenCapture；`Info.plist` 里 `NSAudioCaptureUsageDescription` 嵌进了二进制）。第一次 `tap` 开始采集时 macOS 弹窗；点「允许」。没点之前助手卡在创建回调那一步，没有数据，后端 4 秒后在日志里提示。之后在 系统设置 → 隐私与安全性 → 屏幕与系统音频录制 里能看到并管理 `mac-tap`。
+- 默认 macOS 把权限算给「负责进程」，也就是启动它的 node。助手启动后用 `responsibility_spawnattrs_setdisclaim` 重新启动自己（环境变量 `MAC_TAP_DISCLAIMED`），让权限归 `mac-tap` 自己（日志里 TCC 的 accessing 进程就是 `local.call-assist.mac-tap`）。
+- 重新编译后签名变了（临时签名按内容哈希认），要再允许一次。
+- 麦克风另需「麦克风」权限（`mix` 第一次读真实麦克风时弹窗）。
+
+### BlackHole（虚拟麦克风）
+
+需要用户自己装：`brew install --cask blackhole-2ch`（会要管理员密码，不由程序代做）。装好后可能要重启 coreaudiod 或重启 Mac 才出现。通话 app 里把麦克风选成「BlackHole 2ch」；扬声器仍选真实的耳机/扬声器。`GET /api/audio-devices` 的 `virtualMic.installed` 为 false 时 message 是「需要安装 BlackHole」，并带 `installCommand`。
+
+### 后端接口
+
+- `GET /api/mac-apps` → `{apps: [{bundleId, name, pids, outputting}], defaultBundlePrefix}`（出声的在前；助手没装 503）。
+- `GET /api/audio-devices` → `{inputs, outputs, virtualMic: {installed, uid?, name?, installCommand, message?}}`（`inputs` 不含 BlackHole）。
+- WebSocket `/api/stream?source=mac-app&app=<bundle id 前缀>`：和手机来源完全一样的管线，`app` 在后端当作来源的「设备」（录音元数据里的 `serial`）。没有重连（app 退出就显示错误）。
+- `GET /api/virtual-mic` → `{state: off|starting|running|error, config: {micUid, outUid}, message?, installCommand?}`；`PUT /api/virtual-mic {micUid?, outUid?, active?}`：选真实麦克风和输出设备（默认 BlackHole），`active: true` 启动混音（只要麦克风声音）、`false` 停。配置改了会重启。
+- `POST /api/speak/play` 和 `POST /api/speak` 的 `output` 多一个 `mac-virtual-mic`：合成的语音（立体声下混成单声道）写进混音器，需要时自动启动混音；没选麦克风、没装 BlackHole 时返回 `status: error` 和原因。「代我说日语」关掉时混音也停。
+
+### 通话检测
+
+Mac 模式不需要：虚拟麦克风始终是通话 app 的麦克风，说话直接进混音，不经过 adb 通话检测和注入（`autoInject` 等只对手机有意义）。
+
+### 限制
+
+- 回声：对方的声音从 Mac 扬声器出来，会被 Mac 麦克风再收一遍（混进「我」的声音，也混进给对方的声音），建议戴耳机。CA-18 的防串音在这里也适用。
+- 麦克风连续混进虚拟设备，所以对方听到的是真实麦克风加合成语音，两者可以同时出声。
+- 没做的：采集中途 app 重启后的自动重连；通话 app 退出的检测。
+- 没在真机上验证的：下面 SPEC.md「在 Mac 上通话」里列的。
