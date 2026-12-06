@@ -1,4 +1,5 @@
 import { Button } from "@workspace/ui/components/button"
+import { MicCallButton, type MicCallProps } from "@/components/call-header"
 import { EngineTag, SourceTag } from "@/components/source-tag"
 import { cn } from "@workspace/ui/lib/utils"
 import { Check, ChevronDown, Loader2, Pencil, RefreshCw, Volume2, X } from "lucide-react"
@@ -210,11 +211,12 @@ interface Props {
   byMic: boolean
   /** The model that translates, shown so a wrong choice is visible. */
   modelLabel: string
+  micCall?: MicCallProps
   className?: string
 }
 
 /** The user's own outgoing line: the newest one in full, the few before it as one-line rows to say again. */
-export function SpeakCard({ snapshot, flow, synthesize, backTranslate, byMic, modelLabel, className }: Props) {
+export function SpeakCard({ snapshot, flow, synthesize, backTranslate, byMic, modelLabel, micCall, className }: Props) {
   const docked = useDocked()
   const [showEarlier, setShowEarlier] = useState(false)
   const { lines } = snapshot
@@ -227,6 +229,7 @@ export function SpeakCard({ snapshot, flow, synthesize, backTranslate, byMic, mo
         <h3 className="text-sm font-medium text-foreground">代我说</h3>
         <span className="truncate">翻译模型：{modelLabel}</span>
         <span className="flex-1" />
+        {micCall && <MicCallButton {...micCall} />}
         {earlier.length > 0 && (
           <Button variant="ghost" size="xs" aria-expanded={showEarlier} onClick={() => setShowEarlier((open) => !open)}>
             前 {earlier.length} 句

@@ -57,8 +57,6 @@ export interface Preferences {
   /** The model that translates the user's Chinese for 代我说日语; unset follows the reply model. */
   speakModel?: "deepseek" | "claude" | "plamo"
   speak?: Partial<SpeakSettings>
-  /** The Mac microphone goes into the phone call (phone mode only); off unless chosen. */
-  micToCall?: boolean
   /** Where the call happens: on the phone over USB (default) or in an app on this Mac. */
   callMode?: "phone" | "mac"
   /** The Mac app (bundle id) whose sound is the other party; unset means the call app named by the backend. */

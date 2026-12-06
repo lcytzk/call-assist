@@ -191,9 +191,10 @@ interface Props {
   modelStatus: HealthStatus
   glossaryCount: number
   mode: CallMode
+  micDeviceName?: string
 }
 
-export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsChange, status, error, onStatus, model, onModelChange, modelStatus, glossaryCount, mode }: Props) {
+export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsChange, status, error, onStatus, model, onModelChange, modelStatus, glossaryCount, mode, micDeviceName }: Props) {
   const set = <K extends keyof SpeakSettings>(key: K, value: SpeakSettings[K]) => onSettingsChange({ ...settings, [key]: value })
   const onMac = mode === "mac"
 
@@ -272,6 +273,14 @@ export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsCha
                 ]}
                 onChange={(value) => set("strategy", value)}
               />
+              {settings.strategy === "keep-open" ? (
+                <>
+                  <p className="py-1 text-xs text-amber-700 dark:text-amber-400">通话中手机自己的麦克风会被替换，你的声音只走 Mac 麦克风</p>
+                  <p className="py-1 text-xs text-muted-foreground">请戴耳机，免得对方听到回声{micDeviceName ? ` · 当前输入：${micDeviceName}` : ""}</p>
+                </>
+              ) : (
+                <p className="py-1 text-xs text-muted-foreground">按句：念的时候才接入，其余时间用手机自己的麦克风，不送 Mac 麦克风</p>
+              )}
               <SwitchRow label="检测到通话自动开始" checked={settings.autoInject} onChange={(value) => set("autoInject", value)} />
             </>
           )}

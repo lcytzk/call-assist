@@ -206,7 +206,22 @@ describe("CallInjector with the microphone in the call", () => {
     const first = sent.indexOf("ab0")
     expect(first).toBeGreaterThan(-1)
     expect(sent.slice(first, first + 2)).toEqual(["ab0", "ab1"])
-    expect(sent.filter((packet) => packet === "M")).toHaveLength(3)
+    expect(sent.slice(first + 2).includes("M")).toBe(false)
+  })
+
+  it("sends no stale microphone audio right after the speech: what piled up during it is dropped", async () => {
+    const call = micInjector()
+    call.setActive(true)
+    call.setMic(true, false)
+    await vi.advanceTimersByTimeAsync(50)
+    const played = call.play(Buffer.from("ab"))
+    await vi.advanceTimersByTimeAsync(10)
+    call.pushMic(MIC_100_MS)
+    await vi.advanceTimersByTimeAsync(300)
+    await played
+    const afterSpeech = sentText().slice(sentText().indexOf("ab1") + 1)
+    expect(afterSpeech.length).toBeGreaterThan(5)
+    expect(afterSpeech.every((packet) => packet === "S")).toBe(true)
   })
 
   it("stops sending the microphone when it is switched off", async () => {

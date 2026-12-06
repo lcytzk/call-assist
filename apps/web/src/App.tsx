@@ -101,7 +101,6 @@ export function App() {
   const [otherDraft, setOtherDraft] = useState("")
   const [mineDraft, setMineDraft] = useState("")
   const [micMode, setMicMode] = useState<"realtime" | "utterance">(() => (loadPreferences().micMode === "utterance" ? "utterance" : "realtime"))
-  const [micToCallChoice, setMicToCallChoice] = useState(() => loadPreferences().micToCall === true)
   const [micMuted, setMicMuted] = useState(false)
   const [speakModel, setSpeakModel] = useState(() => savedSpeakModel(loadPreferences()))
   const [speakSettings, setSpeakSettings] = useState(() => savedSpeakSettings(loadPreferences()))
@@ -167,10 +166,11 @@ export function App() {
   )
   const { refresh: refreshSessions } = sessions
   const onRecorded = useCallback(() => void refreshSessions(), [refreshSessions])
-  const micToCallOn = micToCallChoice && !onMac
+  const micToCallOn = speakForMe && !onMac && speakSettings.strategy === "keep-open"
   const micToCall = useMemo(() => ({ on: micToCallOn, muted: micMuted }), [micToCallOn, micMuted])
   const capture = useCapture(target, autoGain, onRecorded, conversation, getBeginConfig, micSettings, micToCall)
   const injection = useInjectionState(micToCallOn)
+  const micCallBar = micToCallOn ? { muted: micMuted, onToggle: () => setMicMuted((muted) => !muted), injection } : undefined
   useEffect(() => {
     if (capture.recording) setMicMuted(false)
   }, [capture.recording])
@@ -220,11 +220,10 @@ export function App() {
       dockLayout,
       speakForMe,
       speakModel,
-      micToCall: micToCallChoice,
       speak: speakSettings,
       switchPanelOpen,
     })
-  }, [callMode, macAppChoice, virtualMicChoice, speakForMe, speakModel, micToCallChoice, speakSettings, switchPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, muteMicWhileOther, dropEchoLines, serialLocalChoice, micMode, micLanguageChoice, pinned, dockLayout])
+  }, [callMode, macAppChoice, virtualMicChoice, speakForMe, speakModel, speakSettings, switchPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, muteMicWhileOther, dropEchoLines, serialLocalChoice, micMode, micLanguageChoice, pinned, dockLayout])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -264,7 +263,7 @@ export function App() {
   const openSettings = () => navigate("/settings")
 
   const speakCard = speakForMe ? (
-    <SpeakCard snapshot={speakSnapshot} flow={host.speakFlow} synthesize={synthesize} backTranslate={backTranslate} byMic={micActive && micLanguage === "zh"} modelLabel={speakModelLabel(speakModel)} className={desktop ? undefined : "max-h-[26svh] overflow-y-auto"} />
+    <SpeakCard snapshot={speakSnapshot} flow={host.speakFlow} synthesize={synthesize} backTranslate={backTranslate} byMic={micActive && micLanguage === "zh"} modelLabel={speakModelLabel(speakModel)} micCall={micCallBar} className={desktop ? undefined : "max-h-[26svh] overflow-y-auto"} />
   ) : undefined
   const reply = suggestReply ? <ReplyPanel snapshot={snapshot} conversation={conversation} className={speakCard && !desktop ? "max-h-[14svh]" : undefined} /> : undefined
   const typedMode = replyModeOf(replyModes)
@@ -283,7 +282,6 @@ export function App() {
     />
   )
 
-  const micCallBar = micToCallOn ? { muted: micMuted, onToggle: () => setMicMuted((muted) => !muted), injection } : undefined
   const recognitionState = healthStatus(recognitionHealth(recognizer, providers.configured, keyChecks, localAsr.status))
   const replyState = replyHealth(replyProvider, providers.configured, snapshot, keyChecks)
   const speakProvider = cloudProvider(speakModel)
@@ -294,7 +292,6 @@ export function App() {
       callMode={{
         mode: callMode,
         onModeChange: setCallMode,
-        micToCall: { on: micToCallChoice, onChange: setMicToCallChoice, deviceName: capture.micState.kind === "live" ? capture.micState.label : undefined },
         mac: { apps: macApps.apps, selected: macApp, onSelect: setMacAppChoice, onRefresh: () => void macApps.refresh(), loading: macApps.loading, error: macApps.error, status: macStatus },
       }}
       virtualMic={{
@@ -361,7 +358,7 @@ export function App() {
         difficulty,
         onDifficultyChange: setDifficulty,
       }}
-      speak={{ enabled: speakForMe, onEnabledChange: (on) => setReplyModes((modes) => withSpeakForMe(modes, on)), settings: speakSettings, onSettingsChange: setSpeakSettings, status: speakBackend.status, error: speakBackend.error, onStatus: speakBackend.setStatus, model: speakModel, onModelChange: setSpeakModel, modelStatus: speakModelStatus, glossaryCount: glossaryFromWords(prep?.words).length }}
+      speak={{ enabled: speakForMe, onEnabledChange: (on) => setReplyModes((modes) => withSpeakForMe(modes, on)), settings: speakSettings, onSettingsChange: setSpeakSettings, status: speakBackend.status, error: speakBackend.error, onStatus: speakBackend.setStatus, model: speakModel, onModelChange: setSpeakModel, modelStatus: speakModelStatus, glossaryCount: glossaryFromWords(prep?.words).length, micDeviceName: capture.micState.kind === "live" ? capture.micState.label : undefined }}
       experiments={{ ordinaryCall: source === ORDINARY_CALL, onOrdinaryCallChange: (on) => setSource(on ? ORDINARY_CALL : PHONE_SOUND) }}
     />
   )

@@ -72,6 +72,7 @@ export interface SwitchPanelProps {
     onDifficultyChange: (difficulty: "n5" | "n4") => void
   }
   speak: {
+    micDeviceName?: string
     enabled: boolean
     onEnabledChange: (enabled: boolean) => void
     settings: SpeakSettings

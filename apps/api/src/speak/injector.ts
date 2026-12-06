@@ -169,6 +169,7 @@ export class CallInjector {
       transport.send(item.packets[item.sent++])
       if (item.sent === item.packets.length) this.queue.shift()
       this.mic.skip()
+      if (!this.queue.length) this.mic.clear()
     } else {
       const voice = this.mic.take()
       transport.send(voice && this.micFramer ? this.micFramer.encode(voice)[0] : this.framer.silence)
