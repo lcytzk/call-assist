@@ -88,6 +88,7 @@ export function App() {
   const [otherGate, setOtherGate] = useState(() => loadPreferences().otherGate ?? false)
   const [muteMicWhileOther, setMuteMicWhileOther] = useState(() => loadPreferences().muteMicWhileOther ?? false)
   const [dropEchoLines, setDropEchoLines] = useState(() => loadPreferences().dropEchoLines ?? false)
+  const [serialLocalChoice, setSerialLocal] = useState(() => loadPreferences().serialLocal ?? false)
   const [openingCollapsed, setOpeningCollapsed] = useState(() => loadPreferences().openingCollapsed === true)
   const [pinned, setPinned] = useState(() => savedPinned(loadPreferences()))
   const [dockLayout, setDockLayout] = useState(() => savedDockLayout(loadPreferences()))
@@ -117,6 +118,8 @@ export function App() {
   const { conversation } = host
   const localMtWanted = localTranslation && translateByModel && !providerTranslates
   const localMt = useLocalMt(host.translator, localMtWanted)
+  const serialLocalAvailable = recognize && recognizer.local === true && localMtWanted
+  const serialLocal = serialLocalChoice && serialLocalAvailable
   const keyterms = useMemo(() => parseKeyterms(keytermsText), [keytermsText])
   const topicRef = useRef(topic)
   useEffect(() => {
@@ -147,10 +150,11 @@ export function App() {
       otherGate,
       muteMicWhileOther,
       dropEchoLines,
+      serialLocal,
       micMode: usedMicMode === "utterance" ? ("utterance" as const) : undefined,
       micLanguage: micLanguage === "zh" ? ("zh" as const) : undefined,
     }),
-    [micLanguage, keyterms, recognize, recognizer.id, providerTranslates, micActive, micGate, otherGate, muteMicWhileOther, dropEchoLines, usedMicMode],
+    [micLanguage, keyterms, recognize, recognizer.id, providerTranslates, micActive, micGate, otherGate, muteMicWhileOther, dropEchoLines, serialLocal, usedMicMode],
   )
   const { refresh: refreshSessions } = sessions
   const onRecorded = useCallback(() => void refreshSessions(), [refreshSessions])
@@ -191,6 +195,7 @@ export function App() {
       otherGate,
       muteMicWhileOther,
       dropEchoLines,
+      serialLocal: serialLocalChoice,
       micMode,
       micLanguage: micLanguageChoice,
       conversationPinned: pinned,
@@ -199,7 +204,7 @@ export function App() {
       speak: speakSettings,
       switchPanelOpen,
     })
-  }, [callMode, macAppChoice, virtualMicChoice, speakForMe, speakSettings, switchPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, muteMicWhileOther, dropEchoLines, micMode, micLanguageChoice, pinned, dockLayout])
+  }, [callMode, macAppChoice, virtualMicChoice, speakForMe, speakSettings, switchPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, muteMicWhileOther, dropEchoLines, serialLocalChoice, micMode, micLanguageChoice, pinned, dockLayout])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -318,6 +323,9 @@ export function App() {
         source: translator,
         onSourceChange: setTranslator,
         localStatus: healthStatus(localHealth(localMt.status)),
+        serialLocal,
+        serialLocalAvailable,
+        onSerialLocalChange: setSerialLocal,
       }}
       replies={{
         suggestReply,

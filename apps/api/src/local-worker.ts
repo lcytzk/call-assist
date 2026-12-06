@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process"
 import { existsSync } from "node:fs"
+import type { GpuGate, GpuKind } from "./gpu-gate.ts"
 import type { LocalWorkerStatus } from "./local-worker-types.ts"
 
 export type { LocalWorkerStatus } from "./local-worker-types.ts"
@@ -17,6 +18,8 @@ export interface LocalWorkerOptions {
   graceMs?: number
   requestTimeoutMs?: number
   loadTimeoutMs?: number
+  /** Shared with the other local worker; while it is on, only one of them runs a job at a time. */
+  gate?: GpuGate
 }
 
 export interface WorkerMessage {
@@ -52,9 +55,11 @@ export abstract class LocalWorker<Job extends WorkerJob> {
   private loadTimer?: NodeJS.Timeout
   private nextId = 0
   private restarts = 0
+  private waitingForGate = false
+  private releaseGate?: () => void
 
   constructor(
-    private readonly kind: { name: string; label: string; requestTimeoutMs: number },
+    private readonly kind: { name: string; label: string; requestTimeoutMs: number; gpu?: GpuKind },
     private readonly command: LocalWorkerCommand,
     private readonly options: LocalWorkerOptions = {},
   ) {}
@@ -191,6 +196,7 @@ export abstract class LocalWorker<Job extends WorkerJob> {
     if (message.delta !== undefined) return job.onDelta?.(message.delta)
     clearTimeout(timer)
     this.active = undefined
+    this.releaseGate?.()
     if (message.peakGb !== undefined) this.current = { ...this.current, peakMemoryGb: message.peakGb }
     if (message.error !== undefined) job.reject(new Error(`${this.kind.label}失败：${message.error}`))
     else {
@@ -201,11 +207,25 @@ export abstract class LocalWorker<Job extends WorkerJob> {
   }
 
   private next(): void {
-    if (this.active || this.current.state !== "ready" || !this.child) return
-    const job = this.queue.shift()
-    if (!job) return
+    if (this.active || this.waitingForGate || this.current.state !== "ready" || !this.child || !this.queue.length) return
+    const { gate } = this.options
+    if (!gate || !this.kind.gpu) return this.dispatch()
+    this.waitingForGate = true
+    gate.acquire(this.kind.gpu, (release) => {
+      this.waitingForGate = false
+      if (this.active || this.current.state !== "ready" || !this.child || !this.queue.length) {
+        release()
+        return this.next()
+      }
+      this.releaseGate = release
+      this.dispatch()
+    })
+  }
+
+  private dispatch(): void {
+    const job = this.queue.shift()!
     const id = ++this.nextId
-    const child = this.child
+    const child = this.child!
     const timer = setTimeout(() => child.kill("SIGKILL"), this.options.requestTimeoutMs ?? this.kind.requestTimeoutMs)
     timer.unref()
     this.active = { id, job, timer }
@@ -218,6 +238,7 @@ export abstract class LocalWorker<Job extends WorkerJob> {
     const jobs = [...(this.active ? [this.active.job] : []), ...this.queue.splice(0)]
     clearTimeout(this.active?.timer)
     this.active = undefined
+    this.releaseGate?.()
     for (const job of jobs) job.reject(new Error(message))
   }
 

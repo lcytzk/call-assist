@@ -13,6 +13,7 @@ import { initAnalyzer } from "./kana/index.ts"
 import { SessionManager, parseBeginConfig, refusesTakeover } from "./sessions.ts"
 import { checkKey } from "./key-check.ts"
 import { EnvFileSecrets, SecretInputError, WRITABLE_SECRET_NAMES, saveSecret } from "./secrets.ts"
+import { GpuGate } from "./gpu-gate.ts"
 import { localAsrCommand, LocalAsrEngine } from "./local-asr/engine.ts"
 import { localAsrPages } from "./local-asr/routes.ts"
 import { localMtCommand, LocalMtEngine } from "./local-mt/engine.ts"
@@ -55,8 +56,9 @@ const appRoot = join(import.meta.dirname, "..", "..", "..")
 const envFilePath = process.env.CALL_ASSIST_ENV_FILE ?? join(appRoot, ".env.local")
 const secrets = new EnvFileSecrets(envFilePath)
 initAnalyzer()
-const localAsr = new LocalAsrEngine(localAsrCommand(appRoot))
-const localMt = new LocalMtEngine(localMtCommand(appRoot))
+const gpuGate = new GpuGate()
+const localAsr = new LocalAsrEngine(localAsrCommand(appRoot), { gate: gpuGate })
+const localMt = new LocalMtEngine(localMtCommand(appRoot), { gate: gpuGate })
 const localTts = new LocalTtsEngine(localTtsCommand(appRoot))
 const macTapPath = helperPath(appRoot)
 const runMacTap = runHelper(appRoot)
@@ -70,7 +72,7 @@ const speak: SpeakService = new SpeakService({
   devices: () => watcher?.devices() ?? [],
   injectServerPath: process.env.INJECT_SERVER_PATH ?? join(appRoot, "data", "inject", "scrcpy-server"),
 })
-const sessions = new SessionManager({ store, devices: deviceStates, secrets, localAsr, macTapPath })
+const sessions = new SessionManager({ store, devices: deviceStates, secrets, localAsr, gpuGate, macTapPath })
 const app = new Hono()
 
 app.use("/api/*", async (c, next) => {

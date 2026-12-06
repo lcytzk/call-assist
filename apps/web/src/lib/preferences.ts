@@ -44,6 +44,8 @@ export interface Preferences {
   /** Keep the phone's speaker out of the user's line: silence the microphone while the other party speaks; drop lines that repeat theirs. Both off unless chosen. */
   muteMicWhileOther?: boolean
   dropEchoLines?: boolean
+  /** Let the local recogniser and the local translator take turns on the GPU; off unless chosen. */
+  serialLocal?: boolean
   /** How the microphone is recognised: streamed (default) or one utterance at a time. */
   micMode?: "realtime" | "utterance"
   /** How long the other party must be quiet before a reply is suggested. */

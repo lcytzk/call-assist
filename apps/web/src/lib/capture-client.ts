@@ -27,6 +27,7 @@ export interface BeginConfig {
   /** Keep the phone's speaker out of the user's line; both off unless chosen. */
   muteMicWhileOther?: boolean
   dropEchoLines?: boolean
+  serialLocal?: boolean
   /** Recognise the microphone one utterance at a time instead of streaming it; streamed unless this says so. */
   micMode?: "utterance"
 }

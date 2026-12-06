@@ -3,6 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { initAnalyzer } from "./kana/index.ts"
+import { GpuGate } from "./gpu-gate.ts"
 import { macPlayback } from "./speak/mac-playback.ts"
 import { CaptureLink } from "./sessions.ts"
 import { SessionStore } from "./session-store.ts"
@@ -319,5 +320,33 @@ describe("the microphone in Chinese, for 代我说日语", () => {
     const energy = pushed.map((chunk) => chunk.reduce((sum, sample) => sum + Math.abs(sample), 0))
     expect(energy[0]).toBe(0)
     expect(energy.at(-1)).toBeGreaterThan(0)
+  })
+})
+
+describe("the shared gate for the local workers", () => {
+  const linkWith = (gpuGate: GpuGate) => {
+    const sink = { sendJson: () => {}, sendPcm: () => {}, bufferedBytes: () => 0, close: () => {} }
+    return new CaptureLink("test-tone", undefined, sink, {
+      store,
+      devices: { stateOf: () => "device", onChange: () => () => {} },
+      secrets: { get: () => "K" },
+      startProvider: () => ({ push: () => {}, stop: async () => {}, reconnects: 0 }),
+      gpuGate,
+    }, { autoGain: false, record: false })
+  }
+
+  it("is switched on by the begin config and off again when the recording ends", async () => {
+    const gate = new GpuGate()
+    const link = linkWith(gate)
+    link.begin({ provider: "soniox", serialLocal: true })
+    expect(gate.enabled).toBe(true)
+    await link.endRecording()
+    expect(gate.enabled).toBe(false)
+  })
+
+  it("stays off unless asked", () => {
+    const gate = new GpuGate()
+    linkWith(gate).begin({ provider: "soniox" })
+    expect(gate.enabled).toBe(false)
   })
 })

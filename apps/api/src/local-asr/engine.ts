@@ -32,7 +32,7 @@ export function localAsrCommand(appRoot: string, env: NodeJS.ProcessEnv = proces
 
 export class LocalAsrEngine extends LocalWorker<Job> {
   constructor(command: LocalAsrCommand, options: LocalWorkerOptions = {}) {
-    super({ name: "local-asr", label: "本地识别", requestTimeoutMs: 60_000 }, command, options)
+    super({ name: "local-asr", label: "本地识别", requestTimeoutMs: 60_000, gpu: "asr" }, command, options)
   }
 
   /** The other party's audio goes before the user's own. */

@@ -5,6 +5,7 @@ import { CrosstalkGate } from "./crosstalk-gate.ts"
 import { EchoFilter } from "./echo-filter.ts"
 import type { DeviceStates } from "./device-watcher.ts"
 import { AutoGain, FRAME_SECONDS, type GainResult, LevelAccumulator, passThrough } from "./gain.ts"
+import type { GpuGate } from "./gpu-gate.ts"
 import { int16ToBuffer } from "./pcm.ts"
 import { type LocalAsrEngine, LOCAL_PROVIDER } from "./local-asr/engine.ts"
 import { localUtteranceSession, reportEngine } from "./local-asr/session.ts"
@@ -52,6 +53,8 @@ export interface LinkDependencies {
   startProvider?: SttSessionDependenciesStart
   utteranceCall?: UtteranceSessionDependencies["call"]
   localAsr?: LocalAsrEngine
+  /** Shared by the local recogniser and translator; switched on for a call by `serialLocal`. */
+  gpuGate?: GpuGate
   /** The Core Audio helper for source `mac-app`. */
   macTapPath?: string
 }
@@ -89,6 +92,8 @@ export interface BeginConfig {
   muteMicWhileOther?: boolean
   /** Drop a line of the user's that nearly repeats one the other party said a moment ago; off unless true. */
   dropEchoLines?: boolean
+  /** Let the local recogniser and the local translator run one at a time; off unless true. */
+  serialLocal?: boolean
 }
 
 export function parseBeginConfig(text: string): BeginConfig {
@@ -222,6 +227,7 @@ export class CaptureLink {
     const stt = sttConfigOf(config)
     const local = config.provider === LOCAL_PROVIDER ? this.dependencies.localAsr : undefined
     this.recorder = this.dependencies.store.start({ source: this.source, serial: this.serial, autoGain: this.autoGain, topic: stt.topic, keyterms: stt.keyterms, provider: local ? LOCAL_PROVIDER : stt.provider })
+    if (this.dependencies.gpuGate) this.dependencies.gpuGate.enabled = config.serialLocal === true
     this.echo = config.dropEchoLines === true ? new EchoFilter() : undefined
     const micLanguage = isLanguage(config.micLanguage) ? config.micLanguage : "ja"
     if (local) this.beginLocal(local, stt, Boolean(config.mic), micLanguage)
@@ -331,6 +337,7 @@ export class CaptureLink {
     this.endLocal = undefined
     const [otherEntries, meEntries] = await Promise.all([stt ? stt.stop() : Promise.resolve([]), micStt ? micStt.stop() : Promise.resolve([])])
     endLocal?.()
+    this.releaseGpuGate()
     if (stt) this.sink.sendJson({ type: "stt_status", provider: stt.config.provider, state: "off" })
     if (micStt) this.sink.sendJson({ type: "stt_status", speaker: "me", provider: micStt.config.provider, state: "off" })
     if (!endLocal) {
@@ -338,6 +345,10 @@ export class CaptureLink {
       this.logGateSummary("我", micStt?.gateSummary)
     }
     return [...otherEntries, ...meEntries].sort((a, b) => a.startMs - b.startMs)
+  }
+
+  private releaseGpuGate(): void {
+    if (this.dependencies.gpuGate) this.dependencies.gpuGate.enabled = false
   }
 
   private logGateSummary(channel: string, summary: GateSummary | undefined): void {
@@ -457,6 +468,7 @@ export class CaptureLink {
     this.micStt?.abort()
     this.endLocal?.()
     this.endLocal = undefined
+    this.releaseGpuGate()
     this.stt = undefined
     this.micStt = undefined
     this.recorder?.finishNow({ reconnects: this.reconnects, error: this.lastError, transcript })

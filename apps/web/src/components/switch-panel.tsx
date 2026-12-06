@@ -55,6 +55,9 @@ export interface SwitchPanelProps {
     source: "model" | "plamo"
     onSourceChange: (source: "model" | "plamo") => void
     localStatus: HealthStatus
+    serialLocal: boolean
+    serialLocalAvailable: boolean
+    onSerialLocalChange: (on: boolean) => void
   }
   replies: {
     suggestReply: boolean
@@ -170,7 +173,7 @@ function MineGroup({ recording, value: m }: Part<"mine">) {
   )
 }
 
-function TranslationGroup({ value: t }: Part<"translation">) {
+function TranslationGroup({ recording, value: t }: Part<"translation">) {
   const source: TranslationSource = t.providerTranslates ? "sim" : t.source
   const modelLocked = t.providerTranslates || !t.translates
   return (
@@ -200,6 +203,13 @@ function TranslationGroup({ value: t }: Part<"translation">) {
           本地 PLaMo：{t.localStatus.text}
         </p>
       )}
+      <SwitchRow
+        label="识别和翻译排队"
+        hint={recording ? RECORDING_HINT : t.serialLocalAvailable ? "一次只跑一个，翻译优先，避免抢 GPU" : "需要识别用本地 Qwen3-ASR、翻译用本地 PLaMo"}
+        disabled={recording || !t.serialLocalAvailable}
+        checked={t.serialLocal && t.serialLocalAvailable}
+        onChange={t.onSerialLocalChange}
+      />
     </SwitchGroup>
   )
 }

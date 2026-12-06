@@ -36,7 +36,7 @@ export class LocalMtEngine extends LocalWorker<Job> {
   private history: Pair[] = []
 
   constructor(command: LocalWorkerCommand, options: LocalWorkerOptions = {}) {
-    super({ name: "local-mt", label: "本地翻译", requestTimeoutMs: 30_000 }, command, options)
+    super({ name: "local-mt", label: "本地翻译", requestTimeoutMs: 30_000, gpu: "mt" }, command, options)
   }
 
   translate(sentence: Sentence, onDelta?: (text: string) => void): Promise<string> {
