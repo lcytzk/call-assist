@@ -84,6 +84,15 @@ describe("LocalTtsEngine", () => {
     expect(texts).toEqual(["はい。", "一", "二"])
   })
 
+  it("puts the lead-in silence into the query: 0.3 s by default, the given value clamped to 0..1 s", async () => {
+    const { engine } = setup()
+    engine.start()
+    expect(String(await engine.synthesize("一"))).toContain('"prePhonemeLength":0.3')
+    expect(String(await engine.synthesize("一", 0.5))).toContain('"prePhonemeLength":0.5')
+    expect(String(await engine.synthesize("一", 7))).toContain('"prePhonemeLength":1')
+    expect(String(await engine.synthesize("一", -1))).toContain('"prePhonemeLength":0')
+  })
+
   it("is an error when the voice is not installed, and kills the process", async () => {
     const { engine, children } = setup({ speakers: [{ name: "まお", styles: [{ id: 1 }] }] })
     engine.start()

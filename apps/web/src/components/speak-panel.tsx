@@ -10,7 +10,7 @@ import type { HealthStatus } from "@/lib/health"
 import { speakClient } from "@/lib/speak-client"
 import { EXAMPLES_PLACEHOLDER, parseExamples, type PlamoSpeakSettings } from "@/lib/plamo-speak"
 import { SPEAK_MODELS, type SpeakModel } from "@/lib/speak-model"
-import type { SpeakSettings } from "@/lib/speak-settings"
+import type { LeadIn, SpeakSettings } from "@/lib/speak-settings"
 
 type Tone = "ok" | "busy" | "bad" | "idle"
 
@@ -66,7 +66,7 @@ function TryRow({ settings, output, onStatus }: { settings: SpeakSettings; outpu
     setError(undefined)
     setPlayed(undefined)
     try {
-      const result = await speakClient.synthesize(text)
+      const result = await speakClient.synthesize(text, settings.leadIn)
       setMade(result)
       if (settings.playTiming === "auto") await play(result.id)
     } catch (failure) {
@@ -227,6 +227,19 @@ export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsCha
             onChange={onModelChange}
           />
           {model === "plamo" && <PlamoRows settings={settings.plamo} onChange={(plamo) => set("plamo", plamo)} glossaryCount={glossaryCount} />}
+          {settings.synthesize && (
+            <SegmentedRow<LeadIn>
+              label="开头留白"
+              hint="语音前先留一段静音；蓝牙耳机醒得慢，开头几个音会被吞掉时调大"
+              value={settings.leadIn}
+              options={[
+                { value: 0.1, label: "0.1 秒" },
+                { value: 0.3, label: "0.3 秒" },
+                { value: 0.5, label: "0.5 秒" },
+              ]}
+              onChange={(value) => set("leadIn", value)}
+            />
+          )}
           <SwitchRow label="预热引擎" checked={settings.prewarm} onChange={(value) => set("prewarm", value)} />
           <SegmentedRow
             label="生成时机"

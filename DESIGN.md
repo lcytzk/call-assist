@@ -260,7 +260,7 @@
 
 - AivisSpeech Engine（macOS arm64）+ 声音「猩々博士 (雑談ボイス)」（AivisHub `70a875a9-feae-41e6-a586-8cf9e47c6c0b`，AIVMX）装进 `data/local-tts/`（git 忽略，约 1.8 GB；`bench-local/` 里已下过的用 `cp -c` 克隆，不占额外空间）。
 - **数据目录**：引擎没有指定数据目录的参数或环境变量（`--help` 与二进制里都没有），数据放在 `$HOME/Library/Application Support/AivisSpeech-Engine`（模型、BERT 缓存）。所以引擎用 `HOME=data/local-tts/home` 运行，数据都在 `data/local-tts/home/Library/Application Support/AivisSpeech-Engine/`，不碰真实的 `~/Library`。试过：用空 HOME 启动，引擎会把默认模型装进去并且**在装完前不开始监听**，所以 setup 把基准测试里已有的模型克隆过来（离线启动即可），没有时 setup 先启动一次引擎让它下载（需网络）。运行时不下载。
-- 进程：`engine/run --host 127.0.0.1 --port <空闲端口> --disable_sentry`，只在「代我说日语」开着且「生成语音」开着时启动（「预热引擎」关则第一次生成时才启动）；就绪流程：`/version` 能答 → `/speakers` 里按名字前缀「猩々博士」找样式 id（不写死）→ 合成一句「はい。」预热 → ready（约 5 秒，之后一句约 0.6–1.1 秒）。合成：`/audio_query` 后把 `outputSamplingRate=48000`、`outputStereo=true` 写进查询再 `/synthesis`，得到 48 kHz 立体声 WAV（注入和预览用同一份）。请求串行，按调用顺序。
+- 进程：`engine/run --host 127.0.0.1 --port <空闲端口> --disable_sentry`，只在「代我说日语」开着且「生成语音」开着时启动（「预热引擎」关则第一次生成时才启动）；就绪流程：`/version` 能答 → `/speakers` 里按名字前缀「猩々博士」找样式 id（不写死）→ 合成一句「はい。」预热 → ready（约 5 秒，之后一句约 0.6–1.1 秒）。合成：`/audio_query` 后把 `outputSamplingRate=48000`、`outputStereo=true`、`prePhonemeLength=<开头留白秒数>` 写进查询再 `/synthesis`（开头留白由 `/api/speak/synthesize` 的 `leadIn` 传入，夹在 0–1 秒，缺省 0.3；实测 0.1 秒时语音起点约 106 ms，0.3 秒约 310 ms；语音按 id 缓存、不按文字，所以没有缓存键要改，每次合成都带当时的值），得到 48 kHz 立体声 WAV（注入和预览用同一份）。请求串行，按调用顺序。
 - 状态：`not-installed / stopped / starting / ready / error`（`GET /api/local-tts`）。进程退出显示最后一行输出；声音没装显示出错。关掉开关、页面把配置设成关、API 收到 SIGTERM/SIGINT/SIGHUP 或退出时杀掉子进程；API 被 SIGKILL 时靠 `data/local-tts/engine.pid`：下次启动先杀掉遗留的引擎。
 
 ### 通话检测（`speak/call-recording.ts`、`call-monitor.ts`）

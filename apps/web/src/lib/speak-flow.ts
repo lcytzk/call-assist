@@ -33,6 +33,7 @@ export interface SpeakLine {
 }
 
 export interface SpeakFlowSettings extends Pick<SpeakSettings, "synthesize" | "synthTiming" | "playTiming" | "autoTranslate" | "backTranslate"> {
+  leadIn?: number
   enabled: boolean
   output: SpeakOutput
 }

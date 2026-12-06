@@ -14,6 +14,12 @@ const POLL_MS = 300
 const KILL_AFTER_MS = 2000
 const REQUEST_TIMEOUT_MS = 30_000
 const WARMUP_TEXT = "はい。"
+export const DEFAULT_LEAD_IN_SEC = 0.3
+const MAX_LEAD_IN_SEC = 1
+
+export function clampLeadIn(seconds: unknown): number {
+  return typeof seconds === "number" && Number.isFinite(seconds) ? Math.min(MAX_LEAD_IN_SEC, Math.max(0, seconds)) : DEFAULT_LEAD_IN_SEC
+}
 
 export interface LocalTtsCommand {
   command: string
@@ -129,11 +135,11 @@ export class LocalTtsEngine {
   }
 
   /** 48 kHz stereo WAV. Calls run one at a time, in the order made. */
-  synthesize(text: string): Promise<Buffer> {
+  synthesize(text: string, leadInSec?: number): Promise<Buffer> {
     const trimmed = text.trim().slice(0, MAX_TEXT)
     const run = async () => {
       await this.waitReady()
-      return this.request(trimmed)
+      return this.request(trimmed, clampLeadIn(leadInSec))
     }
     const result = this.chain.then(run, run)
     this.chain = result.catch(() => {})
@@ -213,13 +219,13 @@ export class LocalTtsEngine {
     return response.json()
   }
 
-  private async request(text: string): Promise<Buffer> {
+  private async request(text: string, leadInSec = 0.1): Promise<Buffer> {
     const query = await this.deps.fetch(this.url(`/audio_query?speaker=${this.styleId}&text=${encodeURIComponent(text)}`), {
       method: "POST",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })
     if (!query.ok) throw new Error(`语音引擎 audio_query 返回 ${query.status}`)
-    const body = { ...((await query.json()) as object), outputSamplingRate: OUTPUT_RATE, outputStereo: true }
+    const body = { ...((await query.json()) as object), outputSamplingRate: OUTPUT_RATE, outputStereo: true, prePhonemeLength: leadInSec }
     const synthesis = await this.deps.fetch(this.url(`/synthesis?speaker=${this.styleId}`), {
       method: "POST",
       headers: { "Content-Type": "application/json" },

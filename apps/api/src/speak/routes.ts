@@ -1,7 +1,10 @@
 import { Hono } from "hono"
+import { clampLeadIn } from "../local-tts/engine.ts"
 import { type SpeakConfig, SpeakError, type SpeakOutput, type SpeakService } from "./service.ts"
 
 const MAX_TEXT = 500
+
+const leadInOf = (body: Record<string, unknown>) => clampLeadIn(body.leadIn)
 
 function parseConfig(body: Record<string, unknown>): Partial<SpeakConfig> {
   const change: Partial<SpeakConfig> = {}
@@ -30,10 +33,11 @@ export function speakRoutes(service: SpeakService): Hono {
   })
 
   routes.post("/synthesize", async (c) => {
-    const text = await textOf((await c.req.json().catch(() => ({}))) as Record<string, unknown>)
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>
+    const text = await textOf(body)
     if (!text) return c.json({ error: "没有要念的文字" }, 400)
     try {
-      return c.json(await service.synthesize(text))
+      return c.json(await service.synthesize(text, leadInOf(body)))
     } catch (error) {
       const { body, code } = failure(error)
       return c.json(body, code)

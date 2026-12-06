@@ -108,12 +108,12 @@ export class SpeakService {
     return this.status
   }
 
-  async synthesize(text: string): Promise<Synthesized> {
+  async synthesize(text: string, leadInSec?: number): Promise<Synthesized> {
     if (!this.config.enabled) throw new SpeakError("代我说日语没有开启")
     if (!this.config.synthesize) throw new SpeakError("生成语音已关闭")
     const startedAt = Date.now()
     this.deps.engine.start()
-    const wav = await this.deps.engine.synthesize(text)
+    const wav = await this.deps.engine.synthesize(text, leadInSec)
     const pcm = wavToStereo48k(wav)
     const synthMs = Date.now() - startedAt
     const audio = { text, pcm, wav: stereoToWav(pcm), durationMs: durationMs(pcm) }

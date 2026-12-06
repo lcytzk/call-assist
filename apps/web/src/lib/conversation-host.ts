@@ -62,7 +62,7 @@ export class ConversationHost {
       turns: (except) => this.conversation.turnsForSpeak(except),
       translate: (input) => this.translateSpeak(input),
       readKana,
-      synthesize: (text) => speakClient.synthesize(text),
+      synthesize: (text) => speakClient.synthesize(text, this.speakSettings.leadIn),
       play: (id, output) => speakClient.play(id, output),
       record: (line) => this.conversation.recordSpeakLine(line),
     })

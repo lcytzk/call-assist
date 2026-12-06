@@ -137,11 +137,11 @@ export function App() {
 
   const snapshot = useSyncExternalStore(conversation.subscribe, conversation.getSnapshot)
   const speakSnapshot = useSyncExternalStore(host.speakFlow.subscribe, host.speakFlow.getSnapshot)
-  const { synthesize, synthTiming, playTiming, autoTranslate, backTranslate } = speakSettings
+  const { synthesize, synthTiming, playTiming, autoTranslate, backTranslate, leadIn } = speakSettings
   const output = speakOutputFor(callMode, speakSettings)
   useEffect(() => {
-    host.configureSpeak({ enabled: speakForMe, output, synthesize, synthTiming, playTiming, autoTranslate, backTranslate }, speakModel, speakSettings.plamo)
-  }, [host, speakForMe, speakModel, speakSettings.plamo, output, synthesize, synthTiming, playTiming, autoTranslate, backTranslate])
+    host.configureSpeak({ enabled: speakForMe, output, synthesize, synthTiming, playTiming, autoTranslate, backTranslate, leadIn }, speakModel, speakSettings.plamo)
+  }, [host, speakForMe, speakModel, speakSettings.plamo, output, synthesize, synthTiming, playTiming, autoTranslate, backTranslate, leadIn])
 
   const usesClaude = (suggestReply && replyProvider === "claude-os") || (speakForMe && speakModel === "claude")
   useEffect(() => {

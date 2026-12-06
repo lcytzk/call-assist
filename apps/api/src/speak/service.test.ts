@@ -17,6 +17,7 @@ class FakeEngine {
   state = "stopped"
   starts = 0
   synthesized: string[] = []
+  leadIns: (number | undefined)[] = []
   get status() {
     return { state: this.state }
   }
@@ -28,8 +29,9 @@ class FakeEngine {
     this.state = "stopped"
   }
   killNow() {}
-  async synthesize(text: string) {
+  async synthesize(text: string, leadIn?: number) {
     this.synthesized.push(text)
+    this.leadIns.push(leadIn)
     return SENTENCE_WAV
   }
 }
@@ -95,6 +97,15 @@ describe("SpeakService", () => {
     expect(engine.starts).toBe(0)
     await service.synthesize("こんにちは")
     expect(engine.starts).toBe(1)
+  })
+
+  it("hands the lead-in of the request on to the engine, clamped on the route", async () => {
+    service.configure({ enabled: true })
+    const post = (body: object) => speakRoutes(service).request("/synthesize", { method: "POST", body: JSON.stringify(body) })
+    await post({ text: "はい", leadIn: 0.5 })
+    await post({ text: "はい" })
+    await post({ text: "はい", leadIn: 9 })
+    expect(engine.leadIns).toEqual([0.5, 0.3, 1])
   })
 
   it("refuses the phone when no call is on, and never plays on the Mac instead", async () => {

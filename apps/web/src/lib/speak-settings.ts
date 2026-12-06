@@ -1,6 +1,8 @@
 import type { Preferences } from "./preferences"
 import { DEFAULT_PLAMO_SPEAK, type PlamoSpeakSettings, savedPlamoSpeak } from "./plamo-speak"
 
+export type LeadIn = 0.1 | 0.3 | 0.5
+
 export interface SpeakSettings {
   output: "phone" | "mac"
   /** Where the speech goes when calling on the Mac: into the virtual microphone, or out of this Mac's speaker. */
@@ -11,6 +13,8 @@ export interface SpeakSettings {
   strategy: "keep-open" | "per-utterance"
   autoInject: boolean
   prewarm: boolean
+  /** Seconds of silence before the speech: Bluetooth outputs need time to wake and swallow the first syllables. */
+  leadIn: LeadIn
   /** A Chinese line from the microphone is translated when it is finished, instead of waiting for 翻译. */
   autoTranslate: boolean
   backTranslate: boolean
@@ -27,6 +31,7 @@ export const DEFAULT_SPEAK_SETTINGS: SpeakSettings = {
   strategy: "keep-open",
   autoInject: true,
   prewarm: true,
+  leadIn: 0.3,
   autoTranslate: true,
   backTranslate: true,
   plamo: DEFAULT_PLAMO_SPEAK,
@@ -45,6 +50,7 @@ export function savedSpeakSettings(preferences: Preferences): SpeakSettings {
     strategy: pick("strategy", ["keep-open", "per-utterance"]),
     autoInject: pick("autoInject", [true, false]),
     prewarm: pick("prewarm", [true, false]),
+    leadIn: pick("leadIn", [0.1, 0.3, 0.5]),
     autoTranslate: pick("autoTranslate", [true, false]),
     backTranslate: pick("backTranslate", [true, false]),
     plamo: savedPlamoSpeak(saved.plamo),
