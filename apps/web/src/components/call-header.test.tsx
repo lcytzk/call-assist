@@ -8,13 +8,13 @@ const render = (muted: boolean, injection: Parameters<typeof MicCallButton>[0]["
 describe("MicCallButton", () => {
   it("says the voice is going into the call, and how the connection is", () => {
     const html = render(false, { kind: "connected" })
-    expect(html).toContain("送入通话")
+    expect(html).toContain("电脑麦克风：开")
     expect(html).toContain("已接入")
-    expect(html).not.toContain("已静音")
+    expect(html).not.toContain("电脑麦克风：关")
   })
 
   it("says it is muted, with the other states of the connection", () => {
-    expect(render(true, { kind: "idle" })).toContain("已静音")
+    expect(render(true, { kind: "idle" })).toContain("电脑麦克风：关")
     expect(render(true, { kind: "idle" })).toContain("未在通话")
     expect(render(false, { kind: "connecting" })).toContain("接入中")
   })

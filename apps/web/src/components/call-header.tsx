@@ -63,12 +63,12 @@ export function MicCallButton({ muted, onToggle, injection }: MicCallProps) {
         size="sm"
         className="gap-1.5"
         aria-pressed={!muted}
-        aria-label={muted ? "已静音，点一下送入通话" : "送入通话中，点一下静音"}
-        title={muted ? "已静音：对方听不到你，点一下恢复" : "你的声音正送入通话，点一下静音"}
+        aria-label={muted ? "电脑麦克风：关，点一下打开" : "电脑麦克风：开，点一下关掉"}
+        title={muted ? "对方听不到你。点一下打开" : "你对着电脑说的话，对方能听到。点一下关掉"}
         onClick={onToggle}
       >
         <Icon data-icon="inline-start" aria-hidden />
-        {muted ? "已静音" : "送入通话"}
+        {muted ? "电脑麦克风：关" : "电脑麦克风：开"}
       </Button>
       <span className="flex items-center gap-1 text-xs whitespace-nowrap text-muted-foreground" role="status" title={injection.kind === "error" ? injection.message : `通话接入：${state}`}>
         <span className={cn("size-1.5 rounded-full", INJECTION_DOT[injection.kind])} aria-hidden />

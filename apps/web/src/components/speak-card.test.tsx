@@ -59,9 +59,9 @@ describe("SpeakCard mute button", () => {
     renderToStaticMarkup(<SpeakCard snapshot={{ lines: [] }} flow={{} as SpeakFlow} synthesize backTranslate byMic={false} modelLabel="DeepSeek" micCall={micCall} />)
 
   it("is in the header next to the speech controls when the microphone is in the call, and absent otherwise", () => {
-    expect(render()).not.toContain("送入通话")
+    expect(render()).not.toContain("电脑麦克风：开")
     const html = render({ muted: false, onToggle: () => {}, injection: { kind: "connected" } })
-    expect(html).toContain("送入通话")
+    expect(html).toContain("电脑麦克风：开")
     expect(html).toContain("已接入")
   })
 })
