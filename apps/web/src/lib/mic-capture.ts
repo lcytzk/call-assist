@@ -1,6 +1,6 @@
 import { Downsampler, LevelStore, meterFraction, MICROPHONE_INSECURE, type MicError, micError, MICROPHONE_NOT_FOUND, retriesOnDeviceChange } from "./mic-pcm"
 
-export type MicState = { kind: "off" } | { kind: "starting" } | { kind: "live" } | ({ kind: "error" } & MicError)
+export type MicState = { kind: "off" } | { kind: "starting" } | { kind: "live"; label?: string } | ({ kind: "error" } & MicError)
 
 export interface MicCallbacks {
   /** 16 kHz mono s16le, a fresh buffer each time. */
@@ -70,7 +70,7 @@ export class MicCapture {
       await this.pipe(stream, generation)
       if (generation !== this.generation) return
       this.lastError = undefined
-      this.callbacks.onState({ kind: "live" })
+      this.callbacks.onState({ kind: "live", label: stream.getAudioTracks()[0]?.label || undefined })
     } catch (error) {
       if (generation !== this.generation) return
       this.release()

@@ -1,4 +1,5 @@
 import type { InjectTransport } from "./inject-transport.ts"
+import { MicFeed } from "./mic-feed.ts"
 import { PACKET_MS, type PacketFramer } from "./opus-framing.ts"
 import type { InjectionStatus, InjectStrategy } from "./types.ts"
 
@@ -30,6 +31,7 @@ const TAIL_PACKETS = 15
 /**
  * Feeds a real-time paced stream to the phone while injection is wanted: speech when there is some, silence otherwise,
  * so the phone's microphone input never stalls. Sentences queue in the order given.
+ * With the Mac's microphone wanted in the call (`setMic`), its audio takes the place of the silence, except while speech is sent.
  */
 export class CallInjector {
   private active = false
@@ -46,7 +48,21 @@ export class CallInjector {
   constructor(
     private readonly createTransport: () => InjectTransport,
     private readonly framer: PacketFramer,
+    /** Encodes the microphone; apart from `framer` so the two voices do not share encoder state. */
+    private readonly micFramer?: PacketFramer,
   ) {}
+
+  private readonly mic = new MicFeed()
+
+  /** The microphone goes into the call while it is on and not muted. */
+  setMic(on: boolean, muted: boolean): void {
+    this.mic.enabled = on && !muted && Boolean(this.micFramer)
+    if (!this.mic.enabled) this.mic.clear()
+  }
+
+  pushMic(pcm16k: Buffer): void {
+    this.mic.push(pcm16k)
+  }
 
   get status(): InjectionStatus {
     if (!this.active) return { state: "off" }
@@ -152,8 +168,10 @@ export class CallInjector {
       if (item.sent === 0) item.started({ durationMs: item.packets.length * PACKET_MS, startMs: Date.now() - item.queuedAt })
       transport.send(item.packets[item.sent++])
       if (item.sent === item.packets.length) this.queue.shift()
+      this.mic.skip()
     } else {
-      transport.send(this.framer.silence)
+      const voice = this.mic.take()
+      transport.send(voice && this.micFramer ? this.micFramer.encode(voice)[0] : this.framer.silence)
       if (this.strategy === "per-utterance" && ++this.idlePackets >= TAIL_PACKETS) return void this.closeSession()
     }
     this.nextAt += PACKET_MS

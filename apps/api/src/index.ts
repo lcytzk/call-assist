@@ -66,13 +66,21 @@ const virtualMic = new VirtualMic({ helper: macTapPath, run: runMacTap })
 const speak: SpeakService = new SpeakService({
   virtualMic,
   engine: localTts,
-  injector: new CallInjector(() => speak.createTransport(), createOpusFramer()),
+  injector: new CallInjector(() => speak.createTransport(), createOpusFramer(), createOpusFramer()),
   player: new AfplayPlayer(),
   adb: async () => (await locateAdb()).adb,
   devices: () => watcher?.devices() ?? [],
   injectServerPath: process.env.INJECT_SERVER_PATH ?? join(appRoot, "data", "inject", "scrcpy-server"),
 })
-const sessions = new SessionManager({ store, devices: deviceStates, secrets, localAsr, gpuGate, macTapPath })
+const sessions = new SessionManager({
+  store,
+  devices: deviceStates,
+  secrets,
+  localAsr,
+  gpuGate,
+  macTapPath,
+  micToCall: { setMode: (on, muted, serial) => void speak.setMicToCall(on, muted, serial), push: (pcm) => speak.pushMic(pcm) },
+})
 const app = new Hono()
 
 app.use("/api/*", async (c, next) => {
@@ -188,7 +196,7 @@ server.on("upgrade", (request: IncomingMessage, socket, head) => {
 
 /**
  * `source`, `serial`, `agc=0|1`, `record=1` (begin saving at once, with `config=<json>`). Text messages from the page:
- * `begin` or `begin:<json {topic, keyterms, provider, translate}>`, `topic:<json string>` (the topic edited during the call), `entry:<json>` (a turn or an answer of the page's), `stop` (stop saving, stay warm), `agc:1|0`. Closing the socket ends the capture.
+ * `begin` or `begin:<json {topic, keyterms, provider, translate}>`, `topic:<json string>` (the topic edited during the call), `entry:<json>` (a turn or an answer of the page's), `stop` (stop saving, stay warm), `agc:1|0`, `micToCall:<json {on, muted}>` (the page's microphone into the phone call). Closing the socket ends the capture.
  */
 function handleStream(ws: import("ws").WebSocket, url: URL): void {
   const source = url.searchParams.get("source") ?? ""
@@ -242,6 +250,13 @@ function handleStream(ws: import("ws").WebSocket, url: URL): void {
         try {
           const patch = JSON.parse(text.slice("entry:".length)) as { id?: unknown }
           if (typeof patch.id === "string") link.upsertEntry(patch as { id: string })
+        } catch {
+          /* a malformed message from the page is dropped */
+        }
+      } else if (text.startsWith("micToCall:")) {
+        try {
+          const mode = JSON.parse(text.slice("micToCall:".length)) as { on?: unknown; muted?: unknown }
+          link.setMicToCall(mode.on === true, mode.muted === true)
         } catch {
           /* a malformed message from the page is dropped */
         }

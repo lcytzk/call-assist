@@ -25,6 +25,28 @@ describe("CallModeGroup", () => {
   })
 })
 
+describe("CallModeGroup 的「Mac 麦克风送进通话」", () => {
+  const micToCall = { on: false, onChange: noop, deviceName: "AirPods 麦克风" }
+  const group = (mode: "phone" | "mac", recording = false) => renderToStaticMarkup(<CallModeGroup recording={recording} value={{ mode, onModeChange: noop, mac, micToCall }} />)
+
+  it("is a phone-mode switch: shown on the phone, hidden in Mac mode", () => {
+    expect(group("phone")).toContain("Mac 麦克风送进通话")
+    expect(group("mac")).not.toContain("Mac 麦克风送进通话")
+  })
+
+  it("is not in the group at all when the page does not offer it, so the group is as before", () => {
+    expect(renderToStaticMarkup(<CallModeGroup recording={false} value={{ mode: "phone", onModeChange: noop, mac }} />)).not.toContain("送进通话")
+  })
+
+  it("asks for a headset, names the input device, and can be changed while recording", () => {
+    const html = group("phone", true)
+    expect(html).toContain("请戴耳机，免得对方听到回声")
+    expect(html).toContain("当前输入：AirPods 麦克风")
+    const row = /<label[^>]*>(?:(?!<\/label>).)*Mac 麦克风送进通话(?:(?!<\/label>).)*<\/label>/s.exec(html)?.[0] ?? ""
+    expect(row).not.toMatch(/ disabled=|data-disabled=/)
+  })
+})
+
 describe("SpeakSection by call mode", () => {
   it("offers the phone outputs and injection rows on the phone", () => {
     const html = renderToStaticMarkup(<SpeakSection {...speakProps} mode="phone" />)

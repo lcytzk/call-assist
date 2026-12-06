@@ -38,6 +38,7 @@ export class ConversationHost {
   private reply: ReplySettings = { provider: "deepseek", deepseekModel: "", deepseekThinking: "" }
   private speakSettings: SpeakFlowSettings = { enabled: false, output: "phone", synthesize: true, synthTiming: "auto", playTiming: "manual", autoTranslate: true, backTranslate: true }
   private speakModel: SpeakModel = "deepseek"
+  private micInCall = false
   private plamoSpeak: PlamoSpeakSettings = DEFAULT_PLAMO_SPEAK
   private send: Sender = () => {}
 
@@ -50,7 +51,9 @@ export class ConversationHost {
       context: () => this.context,
       translateLocal: this.translator.translate,
       resetLocal: this.translator.reset,
-      onChineseLine: (text) => this.speakFlow.hear(text),
+      onChineseLine: (text) => {
+        if (!this.micInCall) this.speakFlow.hear(text)
+      },
       onReset: () => this.speakFlow.reset(),
     })
     this.speakFlow = new SpeakFlow({
@@ -83,6 +86,11 @@ export class ConversationHost {
     const started = performance.now()
     const result = await translateSpeakLocal(this.translator.translate, finalizeLocalSpeak, input, this.plamoSpeak, this.topicTidy.getSnapshot().prep?.words)
     return { result, roundTripMs: Math.round(performance.now() - started), engine }
+  }
+
+  /** The microphone is live in the call: the user is speaking to the other party, so what it hears is not something to translate. */
+  setMicInCall(live: boolean): void {
+    this.micInCall = live
   }
 
   attachSender(send: Sender): void {

@@ -36,6 +36,7 @@ export class SpeakService {
   private pack?: string
   private phoneMessage?: string
   private manualInject = false
+  private micToCall?: { serial?: string }
   private adbPath?: Adb
 
   constructor(private readonly deps: SpeakDeps) {
@@ -50,7 +51,7 @@ export class SpeakService {
 
   get status(): SpeakStatus {
     const { config } = this
-    const call = !config.enabled
+    const call = !this.wanted
       ? { state: "off" as const }
       : { state: this.monitor.inCall ? ("in-call" as const) : ("idle" as const), pack: this.pack, message: this.phoneMessage }
     return { config, engine: this.deps.engine.status, call, injection: this.deps.injector.status, phone: this.serial }
@@ -59,23 +60,45 @@ export class SpeakService {
   configure(change: Partial<SpeakConfig>): SpeakStatus {
     const before = this.config
     this.config = { ...before, ...change }
-    const { enabled, synthesize, prewarm, strategy } = this.config
+    const { enabled, synthesize, prewarm } = this.config
     if (!enabled) {
+      this.deps.engine.stop()
+      this.deps.virtualMic?.stop()
+    } else if (!synthesize) this.deps.engine.stop()
+    else if (prewarm) this.deps.engine.start()
+    if (before.autoInject !== this.config.autoInject) this.manualInject = false
+    this.applyActivity()
+    return this.status
+  }
+
+  /** The Mac's microphone goes into the call (phone mode): the call is watched and injected into even with 代我说日语 off. */
+  setMicToCall(on: boolean, muted: boolean, serial?: string): SpeakStatus {
+    const wasOn = this.micToCall !== undefined
+    this.micToCall = on ? { serial } : undefined
+    this.deps.injector.setMic(on, muted)
+    if (wasOn !== on) this.applyActivity()
+    return this.status
+  }
+
+  pushMic(pcm16k: Buffer): void {
+    this.deps.injector.pushMic(pcm16k)
+  }
+
+  private get wanted(): boolean {
+    return this.config.enabled || this.micToCall !== undefined
+  }
+
+  private applyActivity(): void {
+    if (!this.wanted) {
       this.monitor.stop()
       this.manualInject = false
       this.deps.injector.setActive(false)
-      this.deps.engine.stop()
-      this.deps.virtualMic?.stop()
       this.pack = this.phoneMessage = undefined
-      return this.status
+      return
     }
-    this.deps.injector.setStrategy(strategy)
-    if (!before.enabled) this.monitor.start()
-    if (before.autoInject !== this.config.autoInject) this.manualInject = false
-    if (!synthesize) this.deps.engine.stop()
-    else if (prewarm) this.deps.engine.start()
+    this.deps.injector.setStrategy(this.micToCall ? "keep-open" : this.config.strategy)
+    this.monitor.start()
     this.syncInjection()
-    return this.status
   }
 
   /** The manual start and stop for when call detection misfires. */
@@ -152,7 +175,7 @@ export class SpeakService {
   }
 
   private syncInjection(): void {
-    this.deps.injector.setActive(this.config.enabled && (this.config.autoInject ? this.monitor.inCall : this.manualInject))
+    this.deps.injector.setActive(this.wanted && (this.config.autoInject ? this.monitor.inCall : this.manualInject))
   }
 
   private async probe(): Promise<string> {
@@ -170,6 +193,6 @@ export class SpeakService {
 
   private chooseSerial(): string | undefined {
     const ready = this.deps.devices().filter((device) => device.state === "device")
-    return ready.find((device) => device.serial === this.config.serial)?.serial ?? (ready.length === 1 ? ready[0].serial : undefined)
+    return ready.find((device) => device.serial === (this.config.serial ?? this.micToCall?.serial))?.serial ?? (ready.length === 1 ? ready[0].serial : undefined)
   }
 }

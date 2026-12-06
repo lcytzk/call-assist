@@ -58,6 +58,8 @@ export interface LinkHandle {
   setTopic(topic: string): void
   stop(): void
   setAutoGain(on: boolean): void
+  /** The microphone goes into the phone call, recording or not; `muted` keeps it out while recognition goes on. */
+  setMicToCall(on: boolean, muted: boolean): void
   close(): void
 }
 
@@ -145,6 +147,7 @@ export function openLink(options: LinkOptions, callbacks: LinkCallbacks): LinkHa
     setTopic: (topic) => send(`topic:${JSON.stringify(topic)}`),
     stop: () => send("stop"),
     setAutoGain: (on) => send(on ? "agc:1" : "agc:0"),
+    setMicToCall: (on, muted) => send(`micToCall:${JSON.stringify({ on, muted })}`),
     close() {
       closedByUser = true
       socket.close()

@@ -157,3 +157,67 @@ describe("CallInjector, per-utterance", () => {
     expect(transports).toHaveLength(1)
   })
 })
+
+describe("CallInjector with the microphone in the call", () => {
+  const micFramer: PacketFramer = { silence: SILENCE, encode: () => [Buffer.from("M")] }
+  const micInjector = (): CallInjector =>
+    new CallInjector(() => {
+      const transport = new FakeTransport()
+      transports.push(transport)
+      return transport
+    }, framer, micFramer)
+  const MIC_100_MS = Buffer.alloc(3200)
+  const sentText = () => transports[0].sent.map(String)
+
+  it("sends the microphone instead of silence when it is on and not muted", async () => {
+    const call = micInjector()
+    call.setActive(true)
+    call.setMic(true, false)
+    await vi.advanceTimersByTimeAsync(100)
+    call.pushMic(MIC_100_MS)
+    await vi.advanceTimersByTimeAsync(200)
+    expect(sentText().filter((packet) => packet === "M").length).toBeGreaterThanOrEqual(4)
+  })
+
+  it("sends silence only when the microphone is muted or off, or when no framer was given", async () => {
+    for (const [on, muted, withFramer] of [[true, true, true], [false, false, true], [true, false, false]] as const) {
+      transports = []
+      const call = withFramer ? micInjector() : injector()
+      call.setActive(true)
+      call.setMic(on, muted)
+      await vi.advanceTimersByTimeAsync(100)
+      call.pushMic(MIC_100_MS)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(sentText().every((packet) => packet === "S")).toBe(true)
+      call.setActive(false)
+    }
+  })
+
+  it("lets speech take precedence and drops the microphone while it is sent", async () => {
+    const call = micInjector()
+    call.setActive(true)
+    call.setMic(true, false)
+    await vi.advanceTimersByTimeAsync(50)
+    call.pushMic(MIC_100_MS)
+    const played = call.play(Buffer.from("ab"))
+    await vi.advanceTimersByTimeAsync(300)
+    await played
+    const sent = sentText()
+    const first = sent.indexOf("ab0")
+    expect(first).toBeGreaterThan(-1)
+    expect(sent.slice(first, first + 2)).toEqual(["ab0", "ab1"])
+    expect(sent.filter((packet) => packet === "M")).toHaveLength(3)
+  })
+
+  it("stops sending the microphone when it is switched off", async () => {
+    const call = micInjector()
+    call.setActive(true)
+    call.setMic(true, false)
+    await vi.advanceTimersByTimeAsync(50)
+    call.setMic(true, true)
+    call.pushMic(MIC_100_MS)
+    const before = sentText().length
+    await vi.advanceTimersByTimeAsync(200)
+    expect(sentText().slice(before).every((packet) => packet === "S")).toBe(true)
+  })
+})

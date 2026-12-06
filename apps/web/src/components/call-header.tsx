@@ -1,11 +1,12 @@
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
-import { Activity, History, LayoutDashboard, PinOff, Play, Settings, SlidersHorizontal, Square } from "lucide-react"
+import { Activity, History, Mic, MicOff, LayoutDashboard, PinOff, Play, Settings, SlidersHorizontal, Square } from "lucide-react"
 import type { ReactNode } from "react"
 import { MiniMeter } from "@/components/live-view"
 import type { CapturePhase } from "@/hooks/use-capture"
 import { formatClock } from "@/lib/format"
 import type { Health } from "@/lib/health"
+import { INJECTION_TEXT, type InjectionView } from "@/lib/injection-view"
 import type { LevelMeter } from "@/lib/level-meter"
 
 function describe(phase: CapturePhase, speaking: boolean): { text: string; dot: string } {
@@ -40,6 +41,40 @@ function StopButton({ onStop }: { onStop: () => void }) {
       <Square data-icon="inline-start" aria-hidden />
       停止
     </Button>
+  )
+}
+
+export interface MicCallProps {
+  muted: boolean
+  onToggle: () => void
+  injection: InjectionView
+}
+
+const INJECTION_DOT: Record<InjectionView["kind"], string> = { idle: "bg-muted-foreground/40", connecting: "bg-amber-500 animate-pulse", connected: "bg-emerald-500", error: "bg-destructive" }
+
+/** The Mac microphone in the phone call: one click mutes it, so the user can switch to 代我说 while stuck. */
+export function MicCallButton({ muted, onToggle, injection }: MicCallProps) {
+  const Icon = muted ? MicOff : Mic
+  const state = INJECTION_TEXT[injection.kind]
+  return (
+    <div className="flex shrink-0 items-center gap-1.5">
+      <Button
+        variant={muted ? "destructive" : "outline"}
+        size="sm"
+        className="gap-1.5"
+        aria-pressed={!muted}
+        aria-label={muted ? "已静音，点一下送入通话" : "送入通话中，点一下静音"}
+        title={muted ? "已静音：对方听不到你，点一下恢复" : "你的声音正送入通话，点一下静音"}
+        onClick={onToggle}
+      >
+        <Icon data-icon="inline-start" aria-hidden />
+        {muted ? "已静音" : "送入通话"}
+      </Button>
+      <span className="flex items-center gap-1 text-xs whitespace-nowrap text-muted-foreground" role="status" title={injection.kind === "error" ? injection.message : `通话接入：${state}`}>
+        <span className={cn("size-1.5 rounded-full", INJECTION_DOT[injection.kind])} aria-hidden />
+        {state}
+      </span>
+    </div>
   )
 }
 
@@ -111,6 +146,8 @@ interface HeaderProps extends CallStateProps {
   onOpenDetails: () => void
   onOpenRecordings: () => void
   onOpenSettings: () => void
+  /** The microphone into the call, when that is switched on. */
+  micCall?: MicCallProps
   /** Only where the panels can be rearranged. */
   onResetLayout?: () => void
 }
@@ -148,6 +185,8 @@ export function CallHeader(props: HeaderProps) {
         </div>
       )}
 
+      {props.micCall && <MicCallButton {...props.micCall} />}
+
       <div className="hidden min-w-0 flex-1 xl:block">{props.status}</div>
 
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
@@ -177,14 +216,16 @@ interface PinnedBarProps extends CallStateProps {
   recording: boolean
   onStop: () => void
   onUnpin: () => void
+  micCall?: MicCallProps
 }
 
 /** All that stays on screen while the conversation is pinned. */
-export function PinnedBar({ recording, phase, speaking, elapsedMs, onStop, onUnpin }: PinnedBarProps) {
+export function PinnedBar({ recording, phase, speaking, elapsedMs, onStop, onUnpin, micCall }: PinnedBarProps) {
   return (
     <div className="flex shrink-0 items-center gap-3 rounded-xl border bg-card px-3 py-1">
       {recording ? <CallState phase={phase} speaking={speaking} elapsedMs={elapsedMs} /> : <span className="text-sm text-muted-foreground">没有通话</span>}
       <span className="flex-1" />
+      {micCall && <MicCallButton {...micCall} />}
       {recording && <StopButton onStop={onStop} />}
       <Button variant="ghost" size="sm" className="gap-1.5" aria-label="取消固定" onClick={onUnpin}>
         <PinOff aria-hidden />

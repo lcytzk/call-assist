@@ -15,6 +15,7 @@ import { RecordingsPage } from "@/components/recordings-page"
 import { ReplyPanel } from "@/components/reply-panel"
 import { SpeakCard } from "@/components/speak-card"
 import { SettingsPage } from "@/components/settings-page"
+import { useInjectionState } from "@/hooks/use-injection-state"
 import { useCapture } from "@/hooks/use-capture"
 import { useDesktop } from "@/hooks/use-desktop"
 import { useDevices } from "@/hooks/use-devices"
@@ -100,6 +101,8 @@ export function App() {
   const [otherDraft, setOtherDraft] = useState("")
   const [mineDraft, setMineDraft] = useState("")
   const [micMode, setMicMode] = useState<"realtime" | "utterance">(() => (loadPreferences().micMode === "utterance" ? "utterance" : "realtime"))
+  const [micToCallChoice, setMicToCallChoice] = useState(() => loadPreferences().micToCall === true)
+  const [micMuted, setMicMuted] = useState(false)
   const [speakModel, setSpeakModel] = useState(() => savedSpeakModel(loadPreferences()))
   const [speakSettings, setSpeakSettings] = useState(() => savedSpeakSettings(loadPreferences()))
   const [micLanguageChoice, setMicLanguageChoice] = useState<"ja" | "zh">(() => (loadPreferences().micLanguage === "zh" ? "zh" : "ja"))
@@ -164,7 +167,16 @@ export function App() {
   )
   const { refresh: refreshSessions } = sessions
   const onRecorded = useCallback(() => void refreshSessions(), [refreshSessions])
-  const capture = useCapture(target, autoGain, onRecorded, conversation, getBeginConfig, micSettings)
+  const micToCallOn = micToCallChoice && !onMac
+  const micToCall = useMemo(() => ({ on: micToCallOn, muted: micMuted }), [micToCallOn, micMuted])
+  const capture = useCapture(target, autoGain, onRecorded, conversation, getBeginConfig, micSettings, micToCall)
+  const injection = useInjectionState(micToCallOn)
+  useEffect(() => {
+    if (capture.recording) setMicMuted(false)
+  }, [capture.recording])
+  useEffect(() => {
+    host.setMicInCall(micToCallOn && !micMuted)
+  }, [host, micToCallOn, micMuted])
   const { sendEntry } = capture
   useEffect(() => {
     host.attachSender(sendEntry)
@@ -208,10 +220,11 @@ export function App() {
       dockLayout,
       speakForMe,
       speakModel,
+      micToCall: micToCallChoice,
       speak: speakSettings,
       switchPanelOpen,
     })
-  }, [callMode, macAppChoice, virtualMicChoice, speakForMe, speakModel, speakSettings, switchPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, muteMicWhileOther, dropEchoLines, serialLocalChoice, micMode, micLanguageChoice, pinned, dockLayout])
+  }, [callMode, macAppChoice, virtualMicChoice, speakForMe, speakModel, micToCallChoice, speakSettings, switchPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, muteMicWhileOther, dropEchoLines, serialLocalChoice, micMode, micLanguageChoice, pinned, dockLayout])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -270,6 +283,7 @@ export function App() {
     />
   )
 
+  const micCallBar = micToCallOn ? { muted: micMuted, onToggle: () => setMicMuted((muted) => !muted), injection } : undefined
   const recognitionState = healthStatus(recognitionHealth(recognizer, providers.configured, keyChecks, localAsr.status))
   const replyState = replyHealth(replyProvider, providers.configured, snapshot, keyChecks)
   const speakProvider = cloudProvider(speakModel)
@@ -280,6 +294,7 @@ export function App() {
       callMode={{
         mode: callMode,
         onModeChange: setCallMode,
+        micToCall: { on: micToCallChoice, onChange: setMicToCallChoice, deviceName: capture.micState.kind === "live" ? capture.micState.label : undefined },
         mac: { apps: macApps.apps, selected: macApp, onSelect: setMacAppChoice, onRefresh: () => void macApps.refresh(), loading: macApps.loading, error: macApps.error, status: macStatus },
       }}
       virtualMic={{
@@ -401,6 +416,7 @@ export function App() {
               meter={capture.meter}
               switchesOpen={desktop ? switchPanelOpen : switchSheetOpen}
               onToggleSwitches={() => (desktop ? setSwitchPanelOpen((open) => !open) : setSwitchSheetOpen(true))}
+              micCall={micCallBar}
               status={<StatusLine recognition={recognitionPart} translation={translationPart} model={modelPart} onOpenSettings={openSettings} />}
               onOpenDetails={() => setDetailsOpen(true)}
               onOpenRecordings={() => navigate("/recordings")}
@@ -408,7 +424,7 @@ export function App() {
               onOpenSettings={openSettings}
             />
           }
-          pinnedBar={<PinnedBar recording={recording} phase={capture.phase} speaking={capture.speaking} elapsedMs={capture.stats.elapsedMs} onStop={capture.stop} onUnpin={() => setPinned(false)} />}
+          pinnedBar={<PinnedBar recording={recording} phase={capture.phase} speaking={capture.speaking} elapsedMs={capture.stats.elapsedMs} onStop={capture.stop} onUnpin={() => setPinned(false)} micCall={micCallBar} />}
           alerts={
             <>
               {onMac ? <MacAppAlert status={macStatus} /> : <PhoneAlerts devices={devices} fetchError={fetchError} serial={activeSerial} />}

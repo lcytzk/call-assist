@@ -6,6 +6,7 @@ import type { Conversation } from "@/lib/conversation"
 import { mayOpenLink, shouldRetakeLink, showReplacedError } from "@/lib/link-policy"
 import { LevelMeter } from "@/lib/level-meter"
 import { MicCapture, type MicState } from "@/lib/mic-capture"
+import { micModeMessage, micPlan } from "@/lib/mic-plan"
 import { PcmBus, SAMPLE_RATE } from "@/lib/pcm"
 import { SessionStats, type SessionStatsSnapshot } from "@/lib/session-stats"
 import { WaveformBuffer } from "@/lib/waveform"
@@ -55,6 +56,11 @@ export interface MicSettings {
   deviceId?: string
 }
 
+export interface MicToCallSettings {
+  on: boolean
+  muted: boolean
+}
+
 export function useCapture(
   target: CaptureTarget | undefined,
   autoGain: boolean,
@@ -62,6 +68,7 @@ export function useCapture(
   conversation: Conversation,
   getBeginConfig: () => BeginConfig,
   micSettings: MicSettings,
+  micToCall: MicToCallSettings = { on: false, muted: false },
 ) {
   const [linkState, setLinkState] = useState<StatusMessage["state"] | "none">("none")
   const [recording, setRecording] = useState(false)
@@ -87,6 +94,9 @@ export function useCapture(
   const link = useRef<LinkHandle>(undefined)
   const [mic] = useState(() => new MicCapture())
   const micSettingsRef = useRef(micSettings)
+  const micToCallRef = useRef(micToCall)
+  const micRunning = useRef<{ deviceId?: string }>(undefined)
+  const modeSent = useRef(false)
   const openRef = useRef<(record: boolean) => void>(() => {})
   const monitor = useRef<MonitorPlayer>(undefined)
   const recordingRef = useRef(false)
@@ -102,7 +112,35 @@ export function useCapture(
 
   useEffect(() => {
     micSettingsRef.current = micSettings
-  }, [micSettings])
+    micToCallRef.current = micToCall
+  }, [micSettings, micToCall])
+
+  const startMic = useCallback(
+    (deviceId?: string) => {
+      if (micRunning.current && micRunning.current.deviceId === deviceId) return
+      micRunning.current = { deviceId }
+      mic.start(deviceId)
+    },
+    [mic],
+  )
+  const stopMic = useCallback(() => {
+    micRunning.current = undefined
+    mic.stop()
+  }, [mic])
+
+  const linkStreaming = linkState === "streaming"
+  useEffect(() => {
+    const plan = micPlan({ micToCall: micToCall.on, linkStreaming, recording: recordingRef.current, recognition: micSettings.enabled, running: Boolean(micRunning.current) })
+    if (plan === "start") startMic(micSettings.deviceId)
+    else if (plan === "stop") stopMic()
+  }, [micToCall.on, linkStreaming, micSettings.deviceId, micSettings.enabled, startMic, stopMic])
+
+  useEffect(() => {
+    const message = micModeMessage({ ...micToCall, sentOn: modeSent.current, linkStreaming })
+    if (!message) return
+    modeSent.current = message.on
+    link.current?.setMicToCall(message.on, message.muted)
+  }, [micToCall.on, micToCall.muted, linkStreaming])
 
   useEffect(() => {
     mic.setCallbacks({
@@ -195,7 +233,8 @@ export function useCapture(
             link.current = undefined
             const wasRecording = recordingRef.current
             recordingRef.current = false
-            mic.stop()
+            modeSent.current = false
+            stopMic()
             setRecording(false)
             setLinkState("none")
             if (replaced) {
@@ -237,7 +276,7 @@ export function useCapture(
     }
     // the target is compared by value through targetKey
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetKey, parts, appendLog, conversation, mic])
+  }, [targetKey, parts, appendLog, conversation, stopMic])
 
   const begin = useCallback(() => {
     parts.bus.reset()
@@ -253,8 +292,8 @@ export function useCapture(
     if (link.current) link.current.begin(configRef.current())
     else openRef.current(true)
     const { enabled, deviceId } = micSettingsRef.current
-    if (enabled) mic.start(deviceId)
-  }, [parts, conversation, mic])
+    if (enabled) startMic(deviceId)
+  }, [parts, conversation, startMic])
 
   const sendEntry = useCallback((patch: Partial<TranscriptEntry> & { id: string }) => link.current?.sendEntry(patch), [])
 
@@ -263,9 +302,9 @@ export function useCapture(
   const stop = useCallback(() => {
     recordingRef.current = false
     setRecording(false)
-    mic.stop()
+    if (!(micToCallRef.current.on && link.current)) stopMic()
     link.current?.stop()
-  }, [mic])
+  }, [stopMic])
 
   useEffect(() => {
     if (!recording) return

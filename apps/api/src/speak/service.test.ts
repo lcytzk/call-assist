@@ -48,7 +48,7 @@ beforeEach(() => {
   engine = new FakeEngine()
   transports = []
   played = []
-  const injector = new CallInjector(() => service.createTransport(), framer)
+  const injector = new CallInjector(() => service.createTransport(), framer, framer)
   const player: MacPlayer = { play: async (wav) => (played.push(wav), { startMs: 3 }), killNow() {} }
   const adb = { path: "adb", run: async () => ({ stdout: dump, stderr: "" }) } as unknown as Adb
   service = new SpeakService({
@@ -169,5 +169,38 @@ describe("speak routes", () => {
     const both = await json("/", "POST", { text: "もう一度", output: "phone" })
     expect(both.status).toBe(409)
     expect(await both.json()).toMatchObject({ id: expect.any(String), play: { status: "not-in-call" } })
+  })
+})
+
+describe("SpeakService with the microphone in the call", () => {
+  it("watches the call and injects even with 代我说日语 off, and stops when the microphone mode ends", async () => {
+    service.setMicToCall(true, false, "PHONE1")
+    dump = CALL
+    await settle(1100)
+    expect(service.status.config.enabled).toBe(false)
+    expect(service.status.call.state).toBe("in-call")
+    expect(service.status.injection.state).toBe("registered")
+    service.setMicToCall(false, false)
+    await settle(100)
+    expect(service.status.call.state).toBe("off")
+    expect(service.status.injection.state).toBe("off")
+  })
+
+  it("keeps injecting when only 代我说日语 is turned off while the microphone is in the call", async () => {
+    service.configure({ enabled: true })
+    service.setMicToCall(true, false, "PHONE1")
+    dump = CALL
+    await settle(1100)
+    service.configure({ enabled: false })
+    expect(service.status.injection.state).toBe("registered")
+  })
+
+  it("uses the keep-open strategy while the microphone is in the call, whatever was chosen", async () => {
+    service.configure({ enabled: true, strategy: "per-utterance" })
+    service.setMicToCall(true, false, "PHONE1")
+    dump = CALL
+    await settle(1100)
+    await settle(1000)
+    expect(service.status.injection.state).toBe("registered")
   })
 })

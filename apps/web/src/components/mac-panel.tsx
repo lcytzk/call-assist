@@ -15,6 +15,8 @@ const BLACKHOLE_DEFAULT = ""
 export interface CallModeProps {
   mode: CallMode
   onModeChange: (mode: CallMode) => void
+  /** Phone mode only: the Mac microphone goes into the phone call. */
+  micToCall?: { on: boolean; onChange: (on: boolean) => void; deviceName?: string }
   mac: {
     apps: MacApp[]
     selected: string | undefined
@@ -44,6 +46,15 @@ export function CallModeGroup({ recording, value }: { recording: boolean; value:
         ]}
         onChange={value.onModeChange}
       />
+      {value.mode === "phone" && value.micToCall && (
+        <SwitchRow
+          label="Mac 麦克风送进通话"
+          hint="用这台 Mac 的麦克风当手机的话筒：你说的话直接进通话，卡住时在顶栏点静音，再用「代我说」"
+          note={`请戴耳机，免得对方听到回声${value.micToCall.deviceName ? ` · 当前输入：${value.micToCall.deviceName}` : ""}`}
+          checked={value.micToCall.on}
+          onChange={value.micToCall.onChange}
+        />
+      )}
       {value.mode === "mac" && (
         <>
           <SelectRow

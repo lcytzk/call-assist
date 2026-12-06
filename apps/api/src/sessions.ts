@@ -57,6 +57,13 @@ export interface LinkDependencies {
   gpuGate?: GpuGate
   /** The Core Audio helper for source `mac-app`. */
   macTapPath?: string
+  /** Where the page's microphone goes when it is wanted in the phone call, recording or not. */
+  micToCall?: MicToCall
+}
+
+export interface MicToCall {
+  setMode(on: boolean, muted: boolean, serial: string | undefined): void
+  push(pcm16k: Buffer): void
 }
 
 /** What a channel's recogniser must do, whether it streams or recognises one utterance at a time. */
@@ -153,6 +160,8 @@ export class CaptureLink {
     this.autoGain = options.autoGain
     if (options.record) this.begin(options.config)
   }
+
+  private micToCallOn = false
 
   get recording(): boolean {
     return Boolean(this.recorder)
@@ -347,6 +356,12 @@ export class CaptureLink {
     return [...otherEntries, ...meEntries].sort((a, b) => a.startMs - b.startMs)
   }
 
+  private releaseMicToCall(): void {
+    if (!this.micToCallOn) return
+    this.micToCallOn = false
+    this.dependencies.micToCall?.setMode(false, false, this.serial)
+  }
+
   private releaseGpuGate(): void {
     if (this.dependencies.gpuGate) this.dependencies.gpuGate.enabled = false
   }
@@ -362,8 +377,16 @@ export class CaptureLink {
     this.recorder?.updateTopic(topic)
   }
 
-  /** Receives 16 kHz mono s16le PCM from the browser microphone when dual-stream recognition is on. */
+  /** The page's microphone goes into the phone call, whether or not a recording runs; `muted` keeps it out while recognition goes on. */
+  setMicToCall(on: boolean, muted: boolean): void {
+    if (this.ended) return
+    this.micToCallOn = on
+    this.dependencies.micToCall?.setMode(on, muted, this.serial)
+  }
+
+  /** Receives 16 kHz mono s16le PCM from the browser microphone: into the call when asked, and to recognition when it is on. */
   pushMicPcm(pcm16k: Buffer): void {
+    if (this.micToCallOn && !this.ended) this.dependencies.micToCall?.push(pcm16k)
     if (!this.recorder || this.ended || !this.micStt) return
     const count = Math.floor(pcm16k.byteLength / 2)
     if (!count) return
@@ -447,6 +470,7 @@ export class CaptureLink {
   async close(reason: string): Promise<void> {
     if (this.ended) return
     this.ended = true
+    this.releaseMicToCall()
     clearInterval(this.statsTimer)
     clearInterval(this.levelsTimer)
     const recorder = this.recorder
@@ -460,6 +484,7 @@ export class CaptureLink {
 
   closeNow(): void {
     this.ended = true
+    this.releaseMicToCall()
     clearInterval(this.statsTimer)
     clearInterval(this.levelsTimer)
     this.capture?.stopNow()
