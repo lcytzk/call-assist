@@ -116,6 +116,16 @@ export async function requestReply(settings: ReplySettings, input: ReplyInput, m
   }
 }
 
+/** The local translator's Japanese checked and read by the backend, as the cloud models' answers are. */
+export async function finalizeLocalSpeak(raw: { ja: string; back_zh: string }, backTranslate: boolean): Promise<SpeakTranslation> {
+  try {
+    const { result } = await postJson<{ result: SpeakTranslation }>("/api/reply/speak/finalize", { raw, meta: { model: "PLaMo" }, backTranslate })
+    return result
+  } catch (error) {
+    throw fromLlmError(error)
+  }
+}
+
 /** The user's Chinese said in Japanese: one model call, by whichever model replies are chosen to use. */
 export async function requestSpeakTranslation(settings: ReplySettings, input: SpeakInput): Promise<{ result: SpeakTranslation; roundTripMs: number }> {
   const started = performance.now()

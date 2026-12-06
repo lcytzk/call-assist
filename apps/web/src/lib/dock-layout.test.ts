@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { PANEL_COMPONENT, PANEL_IDS, parseDockLayout } from "./dock-layout"
+import { ALWAYS_PANEL_IDS, PANEL_COMPONENT, PANEL_IDS, parseDockLayout } from "./dock-layout"
 import { savedDockLayout } from "./preferences"
 
 function layout(groups: string[][], overrides: Record<string, unknown> = {}) {
@@ -25,6 +25,14 @@ describe("parseDockLayout", () => {
   it("accepts every panel placed once, however they are grouped", () => {
     expect(parseDockLayout(layout([["conversation"], ["reply", "phrases"], ["topic", "opening", "words"]]))).toBeDefined()
     expect(parseDockLayout(layout([all]))).toBeDefined()
+  })
+
+  it("accepts a layout saved while 建议回复 was off, and rejects one whose panel table disagrees with its groups", () => {
+    const without = (ids: readonly string[]) => Object.fromEntries(ids.map((id) => [id, { id, contentComponent: PANEL_COMPONENT, title: id }]))
+    const quiet = [...ALWAYS_PANEL_IDS] as string[]
+    expect(parseDockLayout(layout([quiet], { panels: without(ALWAYS_PANEL_IDS) }))).toBeDefined()
+    expect(parseDockLayout(layout([quiet]))).toBeUndefined()
+    expect(parseDockLayout(layout([all], { panels: without(ALWAYS_PANEL_IDS) }))).toBeUndefined()
   })
 
   it("accepts nested splits", () => {

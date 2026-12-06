@@ -10,6 +10,7 @@ import { ChannelStatus, type MicView } from "@/components/channel-status"
 import { useDocked } from "@/hooks/use-docked"
 import type { Conversation, ConversationSnapshot } from "@/lib/conversation"
 import { formatEntryTime, formatSeconds } from "@/lib/format"
+import type { TypedMode } from "@/lib/reply-modes"
 import { SPEAKER_STYLE } from "@/lib/speaker-style"
 
 const INPUT_CLASS =
@@ -247,8 +248,8 @@ interface Props {
   onPin?: () => void
   /** Unsent text lives with the owner so it survives the panel being rebuilt (pinning, resetting the layout). */
   drafts: Drafts
-  /** With 代我说日语 on, the typed box can also have Chinese said in Japanese. */
-  speakInput?: { mode: "reply" | "speak"; onModeChange: (mode: "reply" | "speak") => void; onSubmit: (text: string) => void }
+  /** What the typed box does: suggest a reply or have the Chinese said in Japanese; without a mode the box is not shown. */
+  typedInput?: { mode: TypedMode; onSpeak: (text: string) => void }
   className?: string
 }
 
@@ -261,7 +262,7 @@ export interface Drafts {
 
 const AT_BOTTOM_PX = 24
 
-export function ConversationPanel({ snapshot, conversation, manualInput, mic, recording, dockedReply, onPin, drafts, speakInput, className }: Props) {
+export function ConversationPanel({ snapshot, conversation, manualInput, mic, recording, dockedReply, onPin, drafts, typedInput, className }: Props) {
   const docked = useDocked()
   const listRef = useRef<HTMLUListElement>(null)
   const stickToBottom = useRef(true)
@@ -312,9 +313,9 @@ export function ConversationPanel({ snapshot, conversation, manualInput, mic, re
     void conversation.addManual(otherText)
     setOtherText("")
   }
-  const saying = speakInput?.mode === "speak"
+  const saying = typedInput?.mode === "speak"
   const submitMine = () => {
-    if (saying) speakInput.onSubmit(mineText)
+    if (saying) typedInput.onSpeak(mineText)
     else conversation.submitIntent(mineText)
     setMineText("")
   }
@@ -417,47 +418,27 @@ export function ConversationPanel({ snapshot, conversation, manualInput, mic, re
         </form>
       )}
 
-      <form
-        className="flex shrink-0 items-center gap-1.5"
-        onSubmit={(event) => {
-          event.preventDefault()
-          submitMine()
-        }}
-      >
-        {speakInput && (
-          <div role="radiogroup" aria-label="输入的用途" className="flex h-8 shrink-0 rounded-lg bg-muted p-0.5 text-xs">
-            {(
-              [
-                ["reply", "生成回复", "中文关键词补全成意思，给出建议回复"],
-                ["speak", "代我说", "中文翻成日语，按开关念给对方听"],
-              ] as const
-            ).map(([value, label, title]) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={speakInput.mode === value}
-                title={title}
-                onClick={() => speakInput.onModeChange(value)}
-                className={cn("rounded-md px-2 whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring", speakInput.mode === value ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground")}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        )}
-        <input
-          ref={mineRef}
-          value={mineText}
-          onChange={(event) => setMineText(event.target.value)}
-          placeholder={saying ? "用中文说你想说的话…（回车翻成日语）" : "我想说…（按 / 聚焦，回车生成）"}
-          aria-label={saying ? "代我说" : "我想说"}
-          className={INPUT_CLASS}
-        />
-        <Button type="submit" variant="outline" size="icon" aria-label={saying ? "翻译并代说" : "生成回复"} disabled={!mineText.trim()}>
-          <CornerDownLeft aria-hidden />
-        </Button>
-      </form>
+      {typedInput && (
+        <form
+          className="flex shrink-0 items-center gap-1.5"
+          onSubmit={(event) => {
+            event.preventDefault()
+            submitMine()
+          }}
+        >
+          <input
+            ref={mineRef}
+            value={mineText}
+            onChange={(event) => setMineText(event.target.value)}
+            placeholder={saying ? "用中文说你想说的话…（回车翻成日语）" : "我想说…（按 / 聚焦，回车生成）"}
+            aria-label={saying ? "代我说" : "我想说"}
+            className={INPUT_CLASS}
+          />
+          <Button type="submit" variant="outline" size="icon" aria-label={saying ? "翻译并代说" : "生成回复"} disabled={!mineText.trim()}>
+            <CornerDownLeft aria-hidden />
+          </Button>
+        </form>
+      )}
     </section>
   )
 }

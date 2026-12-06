@@ -1,10 +1,12 @@
 import type { Reading } from "@api/kana/types"
+import type { SpeakInput } from "@api/reply/types"
 import type { TranscriptEntry } from "@api/types"
 import { Conversation, type ConversationContext } from "./conversation"
 import { LocalTranslator, type TranslatorSocket } from "./local-translator"
-import { type ReplySettings, requestReply, requestSpeakTranslation, requestTidy } from "./reply-client"
+import { finalizeLocalSpeak, type ReplySettings, requestReply, requestSpeakTranslation, requestTidy } from "./reply-client"
 import { speakClient } from "./speak-client"
 import { SpeakFlow, type SpeakFlowSettings } from "./speak-flow"
+import { cloudProvider, type SpeakModel, translateSpeakLocal } from "./speak-model"
 import { DEFAULT_REPLY_PAUSE_MS } from "./preferences"
 import { TopicTidy, type TidyInitial } from "./topic-tidy"
 
@@ -34,6 +36,7 @@ export class ConversationHost {
   private context: ConversationContext = { topic: "", keyterms: [], suggestReply: true, translateByModel: true, providerTranslates: false, replyPauseMs: DEFAULT_REPLY_PAUSE_MS }
   private reply: ReplySettings = { provider: "deepseek", deepseekModel: "", deepseekThinking: "" }
   private speakSettings: SpeakFlowSettings = { enabled: false, output: "phone", synthesize: true, synthTiming: "auto", playTiming: "manual", autoTranslate: true, backTranslate: true }
+  private speakModel: SpeakModel = "deepseek"
   private send: Sender = () => {}
 
   constructor(initialTidy?: TidyInitial) {
@@ -52,7 +55,7 @@ export class ConversationHost {
       settings: () => this.speakSettings,
       context: () => ({ topic: this.context.topic, keyterms: this.context.keyterms, difficulty: this.context.difficulty }),
       turns: (except) => this.conversation.turnsForSpeak(except),
-      translate: (input) => requestSpeakTranslation(this.reply, input),
+      translate: (input) => this.translateSpeak(input),
       readKana,
       synthesize: (text) => speakClient.synthesize(text),
       play: (id, output) => speakClient.play(id, output),
@@ -65,8 +68,17 @@ export class ConversationHost {
     this.reply = reply
   }
 
-  configureSpeak(settings: SpeakFlowSettings): void {
+  configureSpeak(settings: SpeakFlowSettings, model: SpeakModel): void {
     this.speakSettings = settings
+    this.speakModel = model
+  }
+
+  private async translateSpeak(input: SpeakInput) {
+    const provider = cloudProvider(this.speakModel)
+    if (provider) return requestSpeakTranslation({ ...this.reply, provider }, input)
+    const started = performance.now()
+    const result = await translateSpeakLocal(this.translator.translate, finalizeLocalSpeak, input)
+    return { result, roundTripMs: Math.round(performance.now() - started) }
   }
 
   attachSender(send: Sender): void {

@@ -31,15 +31,12 @@ function useElapsed(startedAt: number | undefined): number | undefined {
 interface ReplyPanelProps {
   snapshot: ConversationSnapshot
   conversation: Conversation
-  suggestReply: boolean
   className?: string
 }
 
-export function ReplyPanel({ snapshot, conversation, suggestReply, className }: ReplyPanelProps) {
+export function ReplyPanel({ snapshot, conversation, className }: ReplyPanelProps) {
   const docked = useDocked()
-  const newest = snapshot.entries.at(-1)
-  const current = currentReplyEntry(snapshot)
-  const entry = suggestReply || current?.id === newest?.id ? current : undefined
+  const entry = currentReplyEntry(snapshot)
   const startedAt = entry && snapshot.pendingMode[entry.id] === "reply" ? snapshot.pending[entry.id] : undefined
   const elapsed = useElapsed(startedAt)
   const [rescue, setRescue] = useState<number>()
@@ -47,16 +44,6 @@ export function ReplyPanel({ snapshot, conversation, suggestReply, className }: 
   const rescueCard = rescue === undefined ? undefined : RESCUE_CARDS[rescue]
   const retry = () => entry && conversation.regenerate(entry.id)
   const stale = entry ? isReplyStale(snapshot, entry) : false
-  const closed = !suggestReply && !reply && startedAt === undefined && !snapshot.blocked && !entry?.replyError
-
-  if (closed) {
-    return (
-      <section aria-label="建议回复" className={cn("flex items-center gap-2 text-sm text-muted-foreground", docked ? "h-full px-1" : "rounded-xl border bg-card px-3 py-2 shadow-sm", className)}>
-        {!docked && <h3 className="shrink-0 font-medium text-foreground">建议回复</h3>}
-        <p role="status">建议回复已关闭</p>
-      </section>
-    )
-  }
 
   return (
     <section
@@ -78,7 +65,7 @@ export function ReplyPanel({ snapshot, conversation, suggestReply, className }: 
             </Button>
           ) : (
             entry &&
-            (suggestReply || reply) && (
+            reply && (
               <Button variant="ghost" size="xs" onClick={retry} disabled={startedAt !== undefined}>
                 <RefreshCw data-icon="inline-start" aria-hidden />
                 重新生成

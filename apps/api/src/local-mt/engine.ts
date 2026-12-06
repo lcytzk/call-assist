@@ -1,6 +1,7 @@
 import { join } from "node:path"
 import { LocalWorker, type LocalWorkerCommand, type LocalWorkerOptions, type WorkerJob } from "../local-worker.ts"
 import { historyWindow, type Pair } from "./history.ts"
+import type { TranslationDirection } from "./types.ts"
 
 export const MT_MODEL = "pfnet/plamo-3-translate-2b-MLX-4bit"
 /** The model runs its own code (trust_remote_code), so the revision is pinned and never fetched at run time. */
@@ -12,6 +13,9 @@ export interface Sentence {
   conversation: string
   text: string
   context?: string
+  direction?: TranslationDirection
+  /** Not part of the running conversation: translated without its history and left out of it. */
+  standalone?: boolean
 }
 
 interface Job extends WorkerJob, Sentence {}
@@ -30,7 +34,7 @@ export function localMtCommand(appRoot: string, env: NodeJS.ProcessEnv = process
   }
 }
 
-/** Japanese to Chinese on this machine, in the order asked, each sentence seeing the ones before it. */
+/** Translation on this machine, in the order asked; the other party's sentences each see the ones before them, standalone ones see none. */
 export class LocalMtEngine extends LocalWorker<Job> {
   private conversation = ""
   private history: Pair[] = []
@@ -49,15 +53,16 @@ export class LocalMtEngine extends LocalWorker<Job> {
     }
   }
 
-  protected encode({ conversation, text, context }: Job) {
+  protected encode({ conversation, text, context, direction = "ja-zh", standalone }: Job) {
+    if (standalone) return { header: { text, context, direction, standalone: true, history: [] } }
     if (conversation !== this.conversation) {
       this.conversation = conversation
       this.history = []
     }
-    return { header: { text, context, history: historyWindow(this.history) } }
+    return { header: { text, context, direction, history: historyWindow(this.history) } }
   }
 
   protected completed(job: Job, translation: string): void {
-    if (translation && job.conversation === this.conversation) this.history.push([job.text, translation])
+    if (translation && !job.standalone && job.conversation === this.conversation) this.history.push([job.text, translation])
   }
 }

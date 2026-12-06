@@ -3,12 +3,14 @@ import { type AddPanelPositionOptions, DockviewDefaultTab, DockviewReact, type D
 import "dockview-react/dist/styles/dockview.css"
 import "@/dock.css"
 import { DockedContext } from "@/hooks/use-docked"
-import { PANEL_COMPONENT, PANEL_IDS, PANEL_MIN_HEIGHT_PX, PANEL_MIN_WIDTH_PX, PANEL_TITLES, type PanelId } from "@/lib/dock-layout"
+import { ALWAYS_PANEL_IDS, PANEL_COMPONENT, PANEL_MIN_HEIGHT_PX, PANEL_MIN_WIDTH_PX, PANEL_TITLES, type PanelId } from "@/lib/dock-layout"
 
 const SAVE_DELAY_MS = 250
 const NARROW_SIDE_PX = 400
 
-const DockNodes = createContext<Record<PanelId, ReactNode> | undefined>(undefined)
+type Nodes = Partial<Record<PanelId, ReactNode>>
+
+const DockNodes = createContext<Nodes | undefined>(undefined)
 
 function PanelBody({ api }: IDockviewPanelProps) {
   const nodes = useContext(DockNodes)
@@ -29,8 +31,8 @@ function panelOptions(id: PanelId) {
   return { id, title: PANEL_TITLES[id], component: PANEL_COMPONENT, minimumWidth: PANEL_MIN_WIDTH_PX, minimumHeight: PANEL_MIN_HEIGHT_PX }
 }
 
-/** Today's arrangement: three columns on a wide screen, two with the context as tabs on a narrower one. */
-function buildDefaultLayout(api: DockviewApi, wide: boolean) {
+/** Today's arrangement: three columns on a wide screen, two with the context as tabs on a narrower one; without 建议回复 常用句 takes its place. */
+function buildDefaultLayout(api: DockviewApi, wide: boolean, withReply: boolean) {
   api.clear()
   const add = (id: PanelId, position?: AddPanelPositionOptions) => api.addPanel({ ...panelOptions(id), ...(position && { position }) })
   const size = (id: PanelId, dimension: { width: number } | { height: number }) => api.getPanel(id)?.group.api.setSize(dimension)
@@ -38,42 +40,62 @@ function buildDefaultLayout(api: DockviewApi, wide: boolean) {
   if (wide) {
     add("conversation")
     add("topic", { direction: "right" })
-    add("reply", { referencePanel: "conversation", direction: "right" })
-    add("phrases", { referencePanel: "reply", direction: "below" })
+    if (withReply) {
+      add("reply", { referencePanel: "conversation", direction: "right" })
+      add("phrases", { referencePanel: "reply", direction: "below" })
+    } else {
+      add("phrases", { referencePanel: "conversation", direction: "right" })
+    }
     add("opening", { referencePanel: "topic", direction: "below" })
     add("words", { referencePanel: "opening", direction: "below" })
     const unit = width / 3
     size("conversation", { width: unit * 1.1 })
-    size("reply", { width: unit * 0.9 })
+    size(withReply ? "reply" : "phrases", { width: unit * 0.9 })
     size("topic", { width: unit })
-    size("reply", { height: height * 0.4 })
-    size("phrases", { height: height * 0.6 })
+    if (withReply) {
+      size("reply", { height: height * 0.4 })
+      size("phrases", { height: height * 0.6 })
+    }
     size("topic", { height: height * 0.4 })
     size("opening", { height: height * 0.35 })
     size("words", { height: height * 0.25 })
     return
   }
   add("conversation")
-  add("reply", { referencePanel: "conversation", direction: "right" })
-  add("topic", { referencePanel: "reply", direction: "below" })
+  if (withReply) {
+    add("reply", { referencePanel: "conversation", direction: "right" })
+    add("topic", { referencePanel: "reply", direction: "below" })
+  } else {
+    add("topic", { referencePanel: "conversation", direction: "right" })
+  }
   for (const id of ["phrases", "opening", "words"] as const) api.addPanel({ ...panelOptions(id), position: { referencePanel: "topic", direction: "within" }, inactive: true })
-  size("reply", { width: NARROW_SIDE_PX })
-  size("reply", { height: height * 0.5 })
-  size("topic", { height: height * 0.5 })
+  size(withReply ? "reply" : "topic", { width: NARROW_SIDE_PX })
+  if (withReply) {
+    size("reply", { height: height * 0.5 })
+    size("topic", { height: height * 0.5 })
+  }
   api.getPanel("topic")?.api.setActive()
+}
+
+/** 建议回复 comes back at its default place: above 常用句 on a wide screen, above the context tabs on a narrow one. */
+function syncReplyPanel(api: DockviewApi, withReply: boolean, wide: boolean) {
+  const present = api.getPanel("reply")
+  if (withReply && !present) api.addPanel({ ...panelOptions("reply"), position: { referencePanel: wide ? "phrases" : "topic", direction: "above" } })
+  else if (!withReply && present) api.removePanel(present)
 }
 
 function restoreLayout(api: DockviewApi, saved: SerializedDockview): boolean {
   try {
     api.fromJSON(saved)
-    return api.panels.length === PANEL_IDS.length
+    return ALWAYS_PANEL_IDS.every((id) => api.getPanel(id))
   } catch {
     return false
   }
 }
 
 interface Props {
-  nodes: Record<PanelId, ReactNode>
+  /** 建议回复 has a panel only while its node is given. */
+  nodes: Nodes
   wide: boolean
   saved: SerializedDockview | undefined
   /** `undefined` means the user went back to the default arrangement. */
@@ -87,12 +109,17 @@ export function DockArea({ nodes, wide, saved, onChange, resetCount }: Props) {
   const apiRef = useRef<DockviewApi>(undefined)
   const arranged = useRef(saved !== undefined)
   const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const latest = useRef({ wide, onChange })
+  const withReply = nodes.reply !== undefined
+  const latest = useRef({ wide, onChange, withReply })
   const handledReset = useRef(resetCount)
 
   useEffect(() => {
-    latest.current = { wide, onChange }
+    latest.current = { wide, onChange, withReply }
   })
+
+  useEffect(() => {
+    if (apiRef.current) syncReplyPanel(apiRef.current, withReply, latest.current.wide)
+  }, [withReply])
 
   useEffect(
     () => () => clearTimeout(saveTimer.current),
@@ -105,15 +132,16 @@ export function DockArea({ nodes, wide, saved, onChange, resetCount }: Props) {
     handledReset.current = resetCount
     clearTimeout(saveTimer.current)
     arranged.current = false
-    buildDefaultLayout(api, latest.current.wide)
+    buildDefaultLayout(api, latest.current.wide, latest.current.withReply)
     latest.current.onChange(undefined)
   }, [resetCount])
 
   const onReady = ({ api }: DockviewReadyEvent) => {
     apiRef.current = api
-    if (!saved || !restoreLayout(api, saved)) {
+    if (saved && restoreLayout(api, saved)) syncReplyPanel(api, withReply, wide)
+    else {
       arranged.current = false
-      buildDefaultLayout(api, wide)
+      buildDefaultLayout(api, wide, withReply)
     }
     api.onDidLayoutChange(() => {
       if (!arranged.current) return

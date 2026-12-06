@@ -36,6 +36,8 @@ import { MODEL_USE_LABEL, modelUse } from "@/lib/model-use"
 import { choiceKey, DEFAULT_RECOGNIZER, effectiveMicMode, parseChoice, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer, suppliesChinese, CHINESE_UNSUPPORTED, UTTERANCE_UNSUPPORTED } from "@/lib/recognizers"
 import { replyProviderLabel } from "@/lib/reply-providers"
 import { savedSpeakSettings } from "@/lib/speak-settings"
+import { cloudProvider, savedSpeakModel, speakModelLabel } from "@/lib/speak-model"
+import { savedReplyModes, typedMode as replyModeOf, withSpeakForMe, withSuggestReply } from "@/lib/reply-modes"
 import { captureTarget, savedCallMode, speakOutputFor } from "@/lib/call-mode"
 import { macAppStatus } from "@/lib/mac-app-status"
 import { macAppName, resolveMacApp } from "@/lib/mac-apps"
@@ -70,7 +72,8 @@ export function App() {
 
   const [recognizerChoice, setRecognizerChoice] = useState<RecognizerId | undefined>(() => resolveRecognizer(loadPreferences()))
   const [recognize, setRecognize] = useState(() => resolveRecognize(loadPreferences()))
-  const [suggestReply, setSuggestReply] = useState(() => loadPreferences().suggestReply ?? true)
+  const [replyModes, setReplyModes] = useState(() => savedReplyModes(loadPreferences()))
+  const { suggestReply, speakForMe } = replyModes
   const [translateByModel, setTranslateByModel] = useState(() => loadPreferences().translateByModel ?? true)
   const [translator, setTranslator] = useState<"model" | "plamo">(() => (loadPreferences().translator === "plamo" ? "plamo" : "model"))
   const localTranslation = translator === "plamo"
@@ -96,7 +99,7 @@ export function App() {
   const [otherDraft, setOtherDraft] = useState("")
   const [mineDraft, setMineDraft] = useState("")
   const [micMode, setMicMode] = useState<"realtime" | "utterance">(() => (loadPreferences().micMode === "utterance" ? "utterance" : "realtime"))
-  const [speakForMe, setSpeakForMe] = useState(() => loadPreferences().speakForMe === true)
+  const [speakModel, setSpeakModel] = useState(() => savedSpeakModel(loadPreferences()))
   const [speakSettings, setSpeakSettings] = useState(() => savedSpeakSettings(loadPreferences()))
   const [micLanguageChoice, setMicLanguageChoice] = useState<"ja" | "zh">(() => (loadPreferences().micLanguage === "zh" ? "zh" : "ja"))
   const [switchPanelOpen, setSwitchPanelOpen] = useState(() => savedSwitchPanelOpen(loadPreferences()))
@@ -117,7 +120,8 @@ export function App() {
   const { prep, opening, original: tidyOriginal } = useSyncExternalStore(host.topicTidy.subscribe, host.topicTidy.getSnapshot)
   const { conversation } = host
   const localMtWanted = localTranslation && translateByModel && !providerTranslates
-  const localMt = useLocalMt(host.translator, localMtWanted)
+  const speakLocalWanted = speakForMe && speakModel === "plamo"
+  const localMt = useLocalMt(host.translator, localMtWanted || speakLocalWanted)
   const serialLocalAvailable = recognize && recognizer.local === true && localMtWanted
   const serialLocal = serialLocalChoice && serialLocalAvailable
   const keyterms = useMemo(() => parseKeyterms(keytermsText), [keytermsText])
@@ -132,12 +136,13 @@ export function App() {
   const { synthesize, synthTiming, playTiming, autoTranslate, backTranslate } = speakSettings
   const output = speakOutputFor(callMode, speakSettings)
   useEffect(() => {
-    host.configureSpeak({ enabled: speakForMe, output, synthesize, synthTiming, playTiming, autoTranslate, backTranslate })
-  }, [host, speakForMe, output, synthesize, synthTiming, playTiming, autoTranslate, backTranslate])
+    host.configureSpeak({ enabled: speakForMe, output, synthesize, synthTiming, playTiming, autoTranslate, backTranslate }, speakModel)
+  }, [host, speakForMe, speakModel, output, synthesize, synthTiming, playTiming, autoTranslate, backTranslate])
 
+  const usesClaude = (suggestReply && replyProvider === "claude-os") || (speakForMe && speakModel === "claude")
   useEffect(() => {
-    if (replyProvider === "claude-os") void applyLatencyDefaults()
-  }, [replyProvider])
+    if (usesClaude) void applyLatencyDefaults()
+  }, [usesClaude])
 
   const getBeginConfig = useCallback(
     () => ({
@@ -201,10 +206,11 @@ export function App() {
       conversationPinned: pinned,
       dockLayout,
       speakForMe,
+      speakModel,
       speak: speakSettings,
       switchPanelOpen,
     })
-  }, [callMode, macAppChoice, virtualMicChoice, speakForMe, speakSettings, switchPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, muteMicWhileOther, dropEchoLines, serialLocalChoice, micMode, micLanguageChoice, pinned, dockLayout])
+  }, [callMode, macAppChoice, virtualMicChoice, speakForMe, speakModel, speakSettings, switchPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, muteMicWhileOther, dropEchoLines, serialLocalChoice, micMode, micLanguageChoice, pinned, dockLayout])
 
   const { recording, sendTopic } = capture
   useEffect(() => {
@@ -244,10 +250,10 @@ export function App() {
   const openSettings = () => navigate("/settings")
 
   const speakCard = speakForMe ? (
-    <SpeakCard snapshot={speakSnapshot} flow={host.speakFlow} synthesize={synthesize} backTranslate={backTranslate} modelLabel={replyProviderLabel(replyProvider)} className={desktop ? undefined : "max-h-[26svh] overflow-y-auto"} />
+    <SpeakCard snapshot={speakSnapshot} flow={host.speakFlow} synthesize={synthesize} backTranslate={backTranslate} modelLabel={speakModelLabel(speakModel)} className={desktop ? undefined : "max-h-[26svh] overflow-y-auto"} />
   ) : undefined
-  const replyPanel = <ReplyPanel snapshot={snapshot} conversation={conversation} suggestReply={suggestReply} className={speakCard && !desktop ? "max-h-[14svh]" : undefined} />
-  const reply = replyPanel
+  const reply = suggestReply ? <ReplyPanel snapshot={snapshot} conversation={conversation} className={speakCard && !desktop ? "max-h-[14svh]" : undefined} /> : undefined
+  const typedMode = replyModeOf(replyModes)
   const topicBlock = (
     <CallContext
       editing={topicEditing}
@@ -265,6 +271,8 @@ export function App() {
 
   const recognitionState = healthStatus(recognitionHealth(recognizer, providers.configured, keyChecks, localAsr.status))
   const replyState = replyHealth(replyProvider, providers.configured, snapshot, keyChecks)
+  const speakProvider = cloudProvider(speakModel)
+  const speakModelStatus = healthStatus(speakProvider ? replyHealth(speakProvider, providers.configured, snapshot, keyChecks) : localHealth(localMt.status))
   const switchBody = (
     <SwitchPanelBody
       recording={recording}
@@ -326,17 +334,18 @@ export function App() {
         serialLocal,
         serialLocalAvailable,
         onSerialLocalChange: setSerialLocal,
+        replyModel: suggestReply ? undefined : { provider: replyProvider, onProviderChange: setReplyProvider, status: healthStatus(replyState) },
       }}
       replies={{
         suggestReply,
-        onSuggestReplyChange: setSuggestReply,
+        onSuggestReplyChange: (on: boolean) => setReplyModes(withSuggestReply(on)),
         provider: replyProvider,
         onProviderChange: setReplyProvider,
         providerStatus: healthStatus(replyState),
         difficulty,
         onDifficultyChange: setDifficulty,
       }}
-      speak={{ enabled: speakForMe, onEnabledChange: setSpeakForMe, settings: speakSettings, onSettingsChange: setSpeakSettings, status: speakBackend.status, error: speakBackend.error, onStatus: speakBackend.setStatus, modelLabel: replyProviderLabel(replyProvider) }}
+      speak={{ enabled: speakForMe, onEnabledChange: (on) => setReplyModes((modes) => withSpeakForMe(modes, on)), settings: speakSettings, onSettingsChange: setSpeakSettings, status: speakBackend.status, error: speakBackend.error, onStatus: speakBackend.setStatus, model: speakModel, onModelChange: setSpeakModel, modelStatus: speakModelStatus }}
       experiments={{ ordinaryCall: source === ORDINARY_CALL, onOrdinaryCallChange: (on) => setSource(on ? ORDINARY_CALL : PHONE_SOUND) }}
     />
   )
@@ -418,10 +427,10 @@ export function App() {
               manualInput={!recognize}
               recording={recording}
               mic={{ enabled: micActive, state: capture.micState, level: capture.micLevel }}
-              dockedReply={desktop ? speakCard : <>{speakCard}{replyPanel}</>}
+              dockedReply={desktop ? speakCard : <>{speakCard}{reply}</>}
               className={desktop ? undefined : "flex-1"}
               onPin={pinned ? undefined : () => setPinned(true)}
-              speakInput={speakForMe ? { mode: speakSettings.typedMode, onModeChange: (typedMode) => setSpeakSettings({ ...speakSettings, typedMode }), onSubmit: (text) => host.speakFlow.submit(text) } : undefined}
+              typedInput={typedMode && { mode: typedMode, onSpeak: (text) => host.speakFlow.submit(text) }}
               drafts={{ other: otherDraft, mine: mineDraft, onOtherChange: setOtherDraft, onMineChange: setMineDraft }}
             />
           }

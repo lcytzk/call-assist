@@ -69,7 +69,7 @@ export class LocalTranslator {
   translate = (sentence: LocalSentence, onText: (zh: string) => void): Promise<string> => {
     if (!this.opened) return Promise.reject(new Error("本地翻译没有启动"))
     const id = String(++this.counter)
-    const request: LocalMtRequest = { type: "translate", id, conversation: String(sentence.conversation), text: sentence.text, context: sentence.context }
+    const request: LocalMtRequest = { type: "translate", id, conversation: String(sentence.conversation), text: sentence.text, context: sentence.context, direction: sentence.direction, standalone: sentence.standalone }
     return new Promise((resolve, reject) => {
       this.waiting.set(id, { onText, resolve, reject })
       this.send(JSON.stringify(request))

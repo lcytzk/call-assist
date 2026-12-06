@@ -61,6 +61,10 @@ export interface LocalSentence {
   context?: string
   /** Changes when the conversation starts over. */
   conversation: number
+  /** Which way; the other party's Japanese into Chinese when absent. */
+  direction?: "ja-zh" | "zh-ja"
+  /** Translated without the conversation's history and kept out of it. */
+  standalone?: boolean
 }
 
 export interface ConversationDeps {

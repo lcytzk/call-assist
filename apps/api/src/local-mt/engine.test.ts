@@ -81,6 +81,26 @@ describe("LocalMtEngine", () => {
     expect(await engine.translate({ ...say("新", "c2"), context: "予約" })).toBe("译:新|0|予約")
   })
 
+  it("translates Chinese to Japanese standalone: no history in, none left behind", async () => {
+    const engine = make()
+    engine.hold("page:a")
+    await engine.translate(say("一"))
+    expect(await engine.translate({ ...say("我想预约", "speak"), direction: "zh-ja", standalone: true, context: "予約" })).toBe("译:我想预约|0|予約|zh-ja")
+    expect(await engine.translate({ ...say("日本語", "speak"), standalone: true })).toBe("译:日本語|0|")
+    expect(await engine.translate(say("二"))).toBe("译:二|1:一|")
+  })
+
+  it("passes the direction and standalone flag from the page's request", async () => {
+    const engine = make()
+    const sent: { type: string; text?: string }[] = []
+    const listeners: Record<string, (data: unknown) => void> = {}
+    localMtPages(engine)({ send: (data) => sent.push(JSON.parse(data)), ping: () => {}, terminate: () => {}, on: (event, listener) => void (listeners[event] = listener) }, "abc")
+    listeners.message(JSON.stringify({ type: "translate", id: "s-u1", conversation: "1", text: "你好", direction: "zh-ja", standalone: true }))
+    await until(() => sent.some((message) => message.type === "done"))
+    expect(sent.find((message) => message.type === "done")?.text).toBe("译:你好|0||zh-ja")
+    listeners.close(undefined)
+  })
+
   it("drops one page's waiting sentences on reset, and failures do not enter the history", async () => {
     const engine = make()
     engine.hold("page:a")

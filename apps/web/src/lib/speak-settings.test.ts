@@ -7,10 +7,9 @@ describe("savedSpeakSettings", () => {
     expect(DEFAULT_SPEAK_SETTINGS).toMatchObject({ output: "phone", playTiming: "manual", synthTiming: "auto", strategy: "keep-open", autoInject: true, prewarm: true, synthesize: true })
   })
 
-  it("translates a finished Chinese line by itself, shows the back-translation, and types as 生成回复 until changed", () => {
-    expect(DEFAULT_SPEAK_SETTINGS).toMatchObject({ autoTranslate: true, backTranslate: true, typedMode: "reply" })
-    expect(savedSpeakSettings({ speak: { autoTranslate: false, typedMode: "speak" } })).toMatchObject({ autoTranslate: false, typedMode: "speak" })
-    expect(savedSpeakSettings({ speak: { typedMode: "other" as never } }).typedMode).toBe("reply")
+  it("translates a finished Chinese line by itself, shows the back-translation", () => {
+    expect(DEFAULT_SPEAK_SETTINGS).toMatchObject({ autoTranslate: true, backTranslate: true })
+    expect(savedSpeakSettings({ speak: { autoTranslate: false } })).toMatchObject({ autoTranslate: false })
   })
 
   it("keeps valid saved values and drops anything else", () => {

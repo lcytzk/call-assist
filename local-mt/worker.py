@@ -1,4 +1,6 @@
-"""PLaMo 3 Translate behind stdin/stdout: a JSON request line in; JSON lines out, the text so far and then the result."""
+"""PLaMo 3 Translate behind stdin/stdout: a JSON request line in; JSON lines out, the text so far and then the result.
+
+A request says its direction: ja-zh (default) or zh-ja. Each direction keeps its own prompt cache, and so do standalone requests (no history, not part of the conversation), so none evicts another."""
 
 import ctypes
 import json
@@ -15,6 +17,7 @@ CACHE_LIMIT = 256 << 20
 MAX_TOKENS = 512
 # what the benchmark did: always re-read at least this much of the prompt
 MIN_UNCACHED_TOKENS = 32
+LANGUAGES = {"ja-zh": ("ja", "zh-hans"), "zh-ja": ("zh-hans", "ja")}
 
 
 def send(message):
@@ -59,15 +62,20 @@ def main():
     for token in ("<|plamo:tag|>", "<|plamo:bos|>"):
         tokenizer.add_eos_token(token)
 
-    cache, held = make_prompt_cache(model), []
+    def fresh_caches():
+        return {(direction, standalone): (make_prompt_cache(model), []) for direction in LANGUAGES for standalone in (False, True)}
 
-    def translate(text, history, context, on_text):
-        nonlocal cache, held
+    caches = fresh_caches()
+
+    def translate(text, history, context, on_text, direction="ja-zh", standalone=False):
+        slot = (direction, standalone)
+        cache, held = caches[slot]
         messages = []
-        for source, translation in history:
-            messages += [{"role": "user", "content": plain(source)}, {"role": "assistant", "content": plain(translation)}]
+        for original, translation in history:
+            messages += [{"role": "user", "content": plain(original)}, {"role": "assistant", "content": plain(translation)}]
         messages.append({"role": "user", "content": plain(text)})
-        options = {"source_lang": "ja", "target_lang": "zh-hans"}
+        source, target = LANGUAGES[direction]
+        options = {"source_lang": source, "target_lang": target}
         if context and plain(context):
             options["context"] = plain(context)
         prompt = tokenizer.apply_chat_template(messages, add_generation_prompt=True, tokenize=False, **options)
@@ -79,7 +87,6 @@ def main():
                 break
             common += 1
         common = min(common, max(0, len(ids) - MIN_UNCACHED_TOKENS))
-        held = []
         if common and can_trim_prompt_cache(cache):
             trim_prompt_cache(cache, cache[0].offset - common)
         else:
@@ -94,7 +101,7 @@ def main():
             if response.text:
                 output += response.text
                 on_text(output)
-        held = (ids + generated)[: cache[0].offset]
+        caches[slot] = (cache, (ids + generated)[: cache[0].offset])
         return output.strip()
 
     translate("こんにちは。", [], None, lambda _: None)
@@ -106,11 +113,16 @@ def main():
         number = request["id"]
         try:
             text = translate(
-                request["text"], request.get("history", []), request.get("context"), lambda so_far: send({"id": number, "delta": so_far.strip()})
+                request["text"],
+                request.get("history", []),
+                request.get("context"),
+                lambda so_far: send({"id": number, "delta": so_far.strip()}),
+                request.get("direction", "ja-zh"),
+                request.get("standalone", False),
             )
             send({"id": number, "text": text, "peakGb": peak_footprint_gb()})
         except Exception as error:
-            cache, held = make_prompt_cache(model), []
+            caches = fresh_caches()
             send({"id": number, "error": str(error)})
 
 

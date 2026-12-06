@@ -1,6 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+
+vi.mock("@/hooks/use-desktop", () => ({ useWide: () => true, useDesktop: () => true }))
 import { SwitchPanelBody, type SwitchPanelProps } from "./switch-panel"
+import { CallLayout } from "./call-layout"
+import { ConversationPanel } from "./conversation-panel"
 import { ReplyPanel } from "./reply-panel"
 import { Conversation } from "@/lib/conversation"
 import { DEFAULT_SPEAK_SETTINGS } from "@/lib/speak-settings"
@@ -52,7 +56,7 @@ const baseProps: SwitchPanelProps = {
     onSerialLocalChange: noop,
   },
   replies: { suggestReply: true, onSuggestReplyChange: noop, provider: "deepseek", onProviderChange: noop, providerStatus: ok, difficulty: "n5", onDifficultyChange: noop },
-  speak: { enabled: true, onEnabledChange: noop, settings: DEFAULT_SPEAK_SETTINGS, onSettingsChange: noop, status: undefined, error: undefined, onStatus: noop, modelLabel: "DeepSeek" },
+  speak: { enabled: true, onEnabledChange: noop, settings: DEFAULT_SPEAK_SETTINGS, onSettingsChange: noop, status: undefined, error: undefined, onStatus: noop, model: "deepseek" as const, onModelChange: noop, modelStatus: { tone: "ok" as const, text: "可用" } },
   experiments: { ordinaryCall: false, onOrdinaryCallChange: noop },
 }
 
@@ -86,25 +90,92 @@ describe("SwitchPanelBody master switches", () => {
   })
 })
 
-describe("ReplyPanel when 建议回复 is off", () => {
-  const conversation = new Conversation({
-    requestReply: async () => ({ roundTripMs: 0, result: { their_zh: "" } }),
-    readKana: async () => undefined,
-    sendEntry: noop,
-    context: () => ({ topic: "", keyterms: [], suggestReply: false, translateByModel: false, providerTranslates: false, replyPauseMs: 0 }),
-  })
-  const panel = (suggestReply: boolean) => renderToStaticMarkup(<ReplyPanel snapshot={conversation.getSnapshot()} conversation={conversation} suggestReply={suggestReply} />)
+const conversation = new Conversation({
+  requestReply: async () => ({ roundTripMs: 0, result: { their_zh: "" } }),
+  readKana: async () => undefined,
+  sendEntry: noop,
+  context: () => ({ topic: "", keyterms: [], suggestReply: true, translateByModel: false, providerTranslates: false, replyPauseMs: 0 }),
+})
 
-  it("shows one line without generate button or rescue phrases", () => {
-    const html = panel(false)
-    expect(html).toContain("建议回复已关闭")
-    expect(html).not.toContain("为最新一句生成")
-    expect(html).not.toContain("すみません")
+describe("ReplyPanel", () => {
+  it("shows the rescue phrases", () => {
+    expect(renderToStaticMarkup(<ReplyPanel snapshot={conversation.getSnapshot()} conversation={conversation} />)).toContain("すみません")
+  })
+})
+
+const layoutProps = {
+  desktop: true,
+  pinned: true,
+  header: null,
+  pinnedBar: null,
+  alerts: null,
+  switches: null,
+  conversation: <p>对话区</p>,
+  opening: null,
+  phrases: <p>常用句区</p>,
+  topic: null,
+  words: null,
+  dockLayout: undefined,
+  onDockLayoutChange: noop,
+  dockResetCount: 0,
+}
+
+describe("CallLayout follows 建议回复", () => {
+  it("has no reply region when its panel is not given", () => {
+    const html = renderToStaticMarkup(<CallLayout {...layoutProps} reply={undefined} />)
+    expect(html).not.toContain("建议回复")
+    expect(html).toContain("常用句区")
   })
 
-  it("is unchanged when on", () => {
-    const html = panel(true)
-    expect(html).not.toContain("建议回复已关闭")
-    expect(html).toContain("すみません")
+  it("has the reply region when it is given", () => {
+    expect(renderToStaticMarkup(<CallLayout {...layoutProps} reply={<section aria-label="建议回复" />} />)).toContain("建议回复")
+  })
+})
+
+describe("ConversationPanel typed box", () => {
+  const panel = (typedInput?: { mode: "reply" | "speak"; onSpeak: () => void }) =>
+    renderToStaticMarkup(
+      <ConversationPanel
+        snapshot={conversation.getSnapshot()}
+        conversation={conversation}
+        manualInput={false}
+        recording={false}
+        mic={{ enabled: false, state: "idle", level: 0 } as never}
+        drafts={{ other: "", mine: "", onOtherChange: noop, onMineChange: noop }}
+        typedInput={typedInput}
+      />,
+    )
+
+  it("generates replies when only 建议回复 is on, with no mode toggle", () => {
+    const html = panel({ mode: "reply", onSpeak: noop })
+    expect(html).toContain('aria-label="我想说"')
+    expect(html).not.toContain("radiogroup")
+  })
+
+  it("says it in Japanese when only 代我说日语 is on, with no mode toggle", () => {
+    const html = panel({ mode: "speak", onSpeak: noop })
+    expect(html).toContain('aria-label="代我说"')
+    expect(html).not.toContain("生成回复")
+    expect(html).not.toContain("radiogroup")
+  })
+
+  it("has no typed box when neither is on", () => {
+    const html = panel(undefined)
+    expect(html).not.toContain('aria-label="我想说"')
+    expect(html).not.toContain('aria-label="代我说"')
+  })
+})
+
+describe("代我说日语 translation model", () => {
+  it("is chosen in its own group, apart from the reply model, and only when enabled", () => {
+    const on = section(render({}), "代我说日语")
+    expect(on).toContain("翻译模型")
+    expect(on).toContain("本地 PLaMo")
+    expect(section(render({ speak: { ...baseProps.speak, enabled: false } }), "代我说日语")).not.toContain("翻译模型")
+  })
+
+  it("shows the local engine's state under the row when PLaMo is chosen", () => {
+    const html = section(render({ speak: { ...baseProps.speak, model: "plamo" } }), "代我说日语")
+    expect(html).toContain("本地 PLaMo：可用")
   })
 })

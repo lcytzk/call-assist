@@ -9,6 +9,7 @@ import { SpeakSection } from "@/components/speak-panel"
 import { SegmentedRow, SelectRow, StatusDot, SwitchGroup, SwitchRow } from "@/components/switch-rows"
 import type { HealthStatus } from "@/lib/health"
 import { CHOICE_GROUPS, type ChoiceKey } from "@/lib/recognizers"
+import type { SpeakModel } from "@/lib/speak-model"
 import type { SpeakSettings } from "@/lib/speak-settings"
 
 const RECORDING_HINT = "录音中不能更改，停止后再改"
@@ -58,6 +59,8 @@ export interface SwitchPanelProps {
     serialLocal: boolean
     serialLocalAvailable: boolean
     onSerialLocalChange: (on: boolean) => void
+    /** The reply model, shown here only while 建议回复 is off and this group is the one using it. */
+    replyModel?: { provider: Provider; onProviderChange: (provider: Provider) => void; status: HealthStatus }
   }
   replies: {
     suggestReply: boolean
@@ -76,7 +79,9 @@ export interface SwitchPanelProps {
     status: SpeakStatus | undefined
     error: string | undefined
     onStatus: (status: SpeakStatus) => void
-    modelLabel: string
+    model: SpeakModel
+    onModelChange: (model: SpeakModel) => void
+    modelStatus: HealthStatus
   }
   experiments: { ordinaryCall: boolean; onOrdinaryCallChange: (on: boolean) => void }
 }
@@ -194,6 +199,9 @@ function TranslationGroup({ recording, value: t }: Part<"translation">) {
             ]}
             onChange={(value) => value !== "sim" && t.onSourceChange(value)}
           />
+          {t.source === "model" && !t.providerTranslates && t.replyModel && (
+            <ProviderRow provider={t.replyModel.provider} onChange={t.replyModel.onProviderChange} status={t.replyModel.status} label="云端模型" />
+          )}
           {t.source === "plamo" && !t.providerTranslates && (
             <p className="-mt-1 flex items-center gap-2 pb-1 text-xs text-muted-foreground">
               <StatusDot tone={t.localStatus.tone} />
@@ -210,6 +218,22 @@ function TranslationGroup({ recording, value: t }: Part<"translation">) {
         </>
       )}
     </SwitchGroup>
+  )
+}
+
+function ProviderRow({ provider, onChange, status, label }: { provider: Provider; onChange: (provider: Provider) => void; status: HealthStatus; label: string }) {
+  return (
+    <SegmentedRow<Provider>
+      label={label}
+      hint="翻译对方的话用的模型，和「建议回复」的回复模型是同一个"
+      value={provider}
+      note={status.tone === "bad" ? status.text : undefined}
+      options={[
+        { value: "deepseek", label: "DeepSeek", title: "需要 API key，回复快" },
+        { value: "claude-os", label: "Claude", title: "走 OS 里的 Claude 订阅，不需要 key" },
+      ]}
+      onChange={onChange}
+    />
   )
 }
 

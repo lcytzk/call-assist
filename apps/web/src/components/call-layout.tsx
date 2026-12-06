@@ -12,7 +12,7 @@ interface Props {
   alerts: ReactNode
   switches: ReactNode
   conversation: ReactNode
-  reply: ReactNode
+  reply: ReactNode | undefined
   opening: ReactNode
   phrases: ReactNode
   topic: ReactNode
@@ -48,7 +48,7 @@ export function CallLayout({ desktop, pinned, header, pinnedBar, alerts, switche
           <div className="flex h-full min-h-0 gap-2">
             <div className="min-w-0 flex-1">
               <DockArea
-                nodes={{ conversation, reply, phrases, topic, opening, words }}
+                nodes={{ conversation, ...(reply && { reply }), phrases, topic, opening, words }}
                 wide={wide}
                 saved={dockLayout}
                 onChange={onDockLayoutChange}
@@ -72,7 +72,7 @@ export function CallLayout({ desktop, pinned, header, pinnedBar, alerts, switche
             {conversation}
             {desktop && (
               <aside className="flex min-h-0 flex-col gap-2">
-                <div className="flex min-h-0 shrink-0 flex-col">{reply}</div>
+                {reply && <div className="flex min-h-0 shrink-0 flex-col">{reply}</div>}
                 <div className="flex min-h-0 flex-col">{phrases}</div>
               </aside>
             )}

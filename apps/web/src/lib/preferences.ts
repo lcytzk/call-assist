@@ -54,6 +54,8 @@ export interface Preferences {
   micLanguage?: "ja" | "zh"
   /** Having Japanese spoken into the call: the master switch, and the debug switches. */
   speakForMe?: boolean
+  /** The model that translates the user's Chinese for 代我说日语; unset follows the reply model. */
+  speakModel?: "deepseek" | "claude" | "plamo"
   speak?: Partial<SpeakSettings>
   /** Where the call happens: on the phone over USB (default) or in an app on this Mac. */
   callMode?: "phone" | "mac"

@@ -5,7 +5,9 @@ import { cn } from "@workspace/ui/lib/utils"
 import { type ReactNode, useState } from "react"
 import { SegmentedRow, SwitchGroup, SwitchRow } from "@/components/switch-rows"
 import { type CallMode, MAC_OUTPUT_OPTIONS } from "@/lib/call-mode"
+import type { HealthStatus } from "@/lib/health"
 import { speakClient } from "@/lib/speak-client"
+import { SPEAK_MODELS, type SpeakModel } from "@/lib/speak-model"
 import type { SpeakSettings } from "@/lib/speak-settings"
 
 type Tone = "ok" | "busy" | "bad" | "idle"
@@ -125,11 +127,13 @@ interface Props {
   status: SpeakStatus | undefined
   error: string | undefined
   onStatus: (status: SpeakStatus) => void
-  modelLabel: string
+  model: SpeakModel
+  onModelChange: (model: SpeakModel) => void
+  modelStatus: HealthStatus
   mode: CallMode
 }
 
-export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsChange, status, error, onStatus, modelLabel, mode }: Props) {
+export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsChange, status, error, onStatus, model, onModelChange, modelStatus, mode }: Props) {
   const set = <K extends keyof SpeakSettings>(key: K, value: SpeakSettings[K]) => onSettingsChange({ ...settings, [key]: value })
   const onMac = mode === "mac"
 
@@ -154,10 +158,14 @@ export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsCha
           <SwitchRow label="生成语音" checked={settings.synthesize} onChange={(value) => set("synthesize", value)} />
           <SwitchRow label="说完自动翻译" hint="用中文说完一句马上翻成日语；关了就先放成草稿，点「翻译」才翻" checked={settings.autoTranslate} onChange={(value) => set("autoTranslate", value)} />
           <SwitchRow label="回译中文" hint="在日语下面显示它的中文意思，用来核对" checked={settings.backTranslate} onChange={(value) => set("backTranslate", value)} />
-          <div className="flex min-h-8 items-center justify-between gap-3 text-sm" title="翻译用的模型跟着「建议回复」组里的「回复模型」">
-            <span>翻译模型</span>
-            <span className="text-xs text-muted-foreground">{modelLabel}（同回复模型）</span>
-          </div>
+          <SegmentedRow<SpeakModel>
+            label="翻译模型"
+            hint="把你说的中文翻成日语用的模型，和「建议回复」的回复模型各选各的"
+            value={model}
+            note={model === "plamo" ? `本地 PLaMo：${modelStatus.text}` : modelStatus.tone === "bad" ? modelStatus.text : undefined}
+            options={SPEAK_MODELS.map(({ id, label, title }) => ({ value: id, label, title }))}
+            onChange={onModelChange}
+          />
           <SwitchRow label="预热引擎" checked={settings.prewarm} onChange={(value) => set("prewarm", value)} />
           <SegmentedRow
             label="生成时机"
