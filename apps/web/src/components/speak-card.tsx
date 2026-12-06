@@ -159,13 +159,15 @@ interface Props {
   flow: SpeakFlow
   synthesize: boolean
   backTranslate: boolean
+  /** The microphone is listening for Chinese, so the hint can mention speaking. */
+  byMic: boolean
   /** The model that translates, shown so a wrong choice is visible. */
   modelLabel: string
   className?: string
 }
 
 /** The user's own outgoing line: the newest one in full, the few before it as one-line rows to say again. */
-export function SpeakCard({ snapshot, flow, synthesize, backTranslate, modelLabel, className }: Props) {
+export function SpeakCard({ snapshot, flow, synthesize, backTranslate, byMic, modelLabel, className }: Props) {
   const docked = useDocked()
   const [showEarlier, setShowEarlier] = useState(false)
   const { lines } = snapshot
@@ -189,7 +191,7 @@ export function SpeakCard({ snapshot, flow, synthesize, backTranslate, modelLabe
       {newest ? (
         <LineCard key={newest.id} line={newest} flow={flow} synthesize={synthesize} backTranslate={backTranslate} />
       ) : (
-        <p className="text-sm text-muted-foreground">用中文说（对着麦克风，或在对话下面切到「代我说」输入），译成日语后在这里念出来。</p>
+        <p className="text-sm text-muted-foreground">{byMic ? "对着麦克风说中文，或在下面输入，译成日语后在这里念出来。" : "在下面输入中文，译成日语后在这里念出来。"}</p>
       )}
 
       {showEarlier && (

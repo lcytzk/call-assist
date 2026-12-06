@@ -64,13 +64,21 @@ export function Card({ label, summary, open, onToggle, action, className, childr
   )
 }
 
+export function ClearButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button variant="ghost" size="sm" onClick={onClick}>
+      清除
+    </Button>
+  )
+}
+
 /** What might be read out during a call, so it stays open and sits where the reply is. */
-export function PhrasesCard({ phrases, className }: { phrases: PrepPhrase[]; className?: string }) {
+export function PhrasesCard({ phrases, onClear, className }: { phrases: PrepPhrase[]; onClear: () => void; className?: string }) {
   const [open, setOpen] = useState(true)
   const docked = useDocked()
   if (!phrases.length) return docked ? <EmptyPanel>整理通话主题时会生成常用句。</EmptyPanel> : null
   return (
-    <Card label="常用句" summary={`${phrases.length} 句`} open={open} onToggle={() => setOpen(!open)} className={className}>
+    <Card label="常用句" summary={`${phrases.length} 句`} open={open} onToggle={() => setOpen(!open)} action={<ClearButton onClick={onClear} />} className={className}>
       <ul className="flex flex-col gap-1.5">
         {phrases.map((phrase) => (
           <li key={phrase.ja} className="min-w-0">
@@ -96,17 +104,11 @@ interface WordsProps {
 export function WordsCard({ prep, recording, onClear }: WordsProps) {
   const [choice, setChoice] = useState<{ recording: boolean; open: boolean }>()
   const docked = useDocked()
-  if (!prep) return docked ? <EmptyPanel>整理通话主题时会生成预习单词。</EmptyPanel> : null
-  const clear = (
-    <Button variant="ghost" size="sm" onClick={onClear}>
-      清除预习
-    </Button>
-  )
-  if (!prep.words.length) return <div className="flex justify-end">{clear}</div>
+  if (!prep?.words.length) return docked ? <EmptyPanel>整理通话主题时会生成预习单词。</EmptyPanel> : null
   const open = choice?.recording === recording ? choice.open : !recording
 
   return (
-    <Card label="预习单词" summary={`${prep.words.length} 词`} open={open} onToggle={() => setChoice({ recording, open: !open })} action={clear}>
+    <Card label="预习单词" summary={`${prep.words.length} 词`} open={open} onToggle={() => setChoice({ recording, open: !open })} action={<ClearButton onClick={onClear} />}>
       <ul className="grid grid-cols-2 gap-x-3 gap-y-1">
         {prep.words.map((word) => (
           <li key={word.ja} className="min-w-0">

@@ -90,8 +90,33 @@ export class TopicTidy {
     this.set({ name: "idle" })
   }
 
-  clearPrep(): void {
+  clearWords(): void {
+    this.keepPrep({ words: [], phrases: this.prep?.phrases ?? [] })
+  }
+
+  clearPhrases(): void {
+    this.keepPrep({ words: this.prep?.words ?? [], phrases: [] })
+  }
+
+  clearOpening(): void {
+    this.opening = undefined
+    this.publish()
+  }
+
+  /** Everything a tidy produced, and a tidy still running; the topic text itself is the caller's. */
+  clearAll(): void {
+    this.running?.abort()
+    this.running = undefined
+    this.phase = { name: "idle" }
     this.prep = undefined
+    this.opening = undefined
+    this.undoText = undefined
+    this.invented = []
+    this.publish()
+  }
+
+  private keepPrep(prep: TidyPrep): void {
+    this.prep = prep.words.length || prep.phrases.length ? prep : undefined
     this.publish()
   }
 

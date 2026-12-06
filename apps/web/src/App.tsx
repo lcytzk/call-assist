@@ -250,7 +250,7 @@ export function App() {
   const openSettings = () => navigate("/settings")
 
   const speakCard = speakForMe ? (
-    <SpeakCard snapshot={speakSnapshot} flow={host.speakFlow} synthesize={synthesize} backTranslate={backTranslate} modelLabel={speakModelLabel(speakModel)} className={desktop ? undefined : "max-h-[26svh] overflow-y-auto"} />
+    <SpeakCard snapshot={speakSnapshot} flow={host.speakFlow} synthesize={synthesize} backTranslate={backTranslate} byMic={micActive && micLanguage === "zh"} modelLabel={speakModelLabel(speakModel)} className={desktop ? undefined : "max-h-[26svh] overflow-y-auto"} />
   ) : undefined
   const reply = suggestReply ? <ReplyPanel snapshot={snapshot} conversation={conversation} className={speakCard && !desktop ? "max-h-[14svh]" : undefined} /> : undefined
   const typedMode = replyModeOf(replyModes)
@@ -435,10 +435,10 @@ export function App() {
             />
           }
           reply={reply}
-          opening={<OpeningCard opening={opening} collapsed={openingCollapsed} onCollapsedChange={setOpeningCollapsed} recording={recording} conversationEpoch={snapshot.epoch} />}
-          phrases={<PhrasesCard phrases={prep?.phrases ?? []} className={desktop ? "rounded-xl bg-card shadow-sm" : undefined} />}
+          opening={<OpeningCard opening={opening} onClear={() => host.topicTidy.clearOpening()} collapsed={openingCollapsed} onCollapsedChange={setOpeningCollapsed} recording={recording} conversationEpoch={snapshot.epoch} />}
+          phrases={<PhrasesCard phrases={prep?.phrases ?? []} onClear={() => host.topicTidy.clearPhrases()} className={desktop ? "rounded-xl bg-card shadow-sm" : undefined} />}
           topic={topicBlock}
-          words={<WordsCard prep={prep} recording={recording} onClear={() => host.topicTidy.clearPrep()} />}
+          words={<WordsCard prep={prep} recording={recording} onClear={() => host.topicTidy.clearWords()} />}
           dockLayout={dockLayout}
           onDockLayoutChange={setDockLayout}
           dockResetCount={dockResetCount}

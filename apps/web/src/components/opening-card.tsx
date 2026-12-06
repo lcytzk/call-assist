@@ -1,13 +1,14 @@
 import type { TidyOpening } from "@api/reply/types"
 import { cn } from "@workspace/ui/lib/utils"
 import { useEffect, useState } from "react"
-import { Card, EmptyPanel } from "@/components/prep-card"
+import { Card, ClearButton, EmptyPanel } from "@/components/prep-card"
 import { RubyLine } from "@/components/reading-line"
 import { useDocked } from "@/hooks/use-docked"
 
 interface Props {
   opening: TidyOpening | undefined
   collapsed: boolean
+  onClear: () => void
   onCollapsedChange: (collapsed: boolean) => void
   /** A new call, or a restarted conversation, starts with every sentence unread again. */
   recording: boolean
@@ -17,7 +18,7 @@ interface Props {
 }
 
 /** What to say first when the other side must be told the situation; stays on screen and is read a sentence at a time. */
-export function OpeningCard({ opening, collapsed, onCollapsedChange, recording, conversationEpoch, className }: Props) {
+export function OpeningCard({ opening, collapsed, onClear, onCollapsedChange, recording, conversationEpoch, className }: Props) {
   const [read, setRead] = useState<ReadonlySet<number>>(new Set())
   const docked = useDocked()
   useEffect(() => setRead(new Set()), [opening, recording, conversationEpoch])
@@ -34,6 +35,7 @@ export function OpeningCard({ opening, collapsed, onCollapsedChange, recording, 
       summary={collapsed ? opening.sentences[0].ja : `${opening.sentences.length} 句，点一句标为已读`}
       open={!collapsed}
       onToggle={() => onCollapsedChange(!collapsed)}
+      action={<ClearButton onClick={onClear} />}
       className={cn("rounded-xl bg-card shadow-sm", className)}
     >
       <ol className="flex flex-col gap-1">

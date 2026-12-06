@@ -1,11 +1,13 @@
 import { Button } from "@workspace/ui/components/button"
 import { ChevronDown, ChevronRight, Loader2, Pencil, WandSparkles } from "lucide-react"
-import { useState, useSyncExternalStore } from "react"
+import { type ReactNode, useState, useSyncExternalStore } from "react"
+import { ConfirmButton } from "@/components/confirm-button"
 import { KeytermsRow } from "@/components/keyterms-row"
 import { TopicField } from "@/components/topic-field"
 import { TopicOutlineView } from "@/components/topic-outline"
 import { useDocked } from "@/hooks/use-docked"
 import { useQuestionChecks } from "@/hooks/use-question-checks"
+import { clearChecked } from "@/lib/question-checks"
 import type { RecognizerId } from "@/lib/recognizers"
 import type { TopicTidy } from "@/lib/topic-tidy"
 import { parseTopicOutline, questionItems, topicMode } from "@/lib/topic-outline"
@@ -40,7 +42,7 @@ function OriginalFold({ text }: { text: string }) {
   )
 }
 
-function ReadView({ topic, recording, original, undoable, onEdit, onUndo }: { topic: string; recording: boolean; original?: string; undoable: boolean; onEdit: () => void; onUndo: () => void }) {
+function ReadView({ topic, recording, original, undoable, onEdit, onUndo, clear }: { topic: string; recording: boolean; original?: string; undoable: boolean; onEdit: () => void; onUndo: () => void; clear: ReactNode }) {
   const outline = parseTopicOutline(topic)
   const checks = useQuestionChecks(questionItems(outline), recording)
   const docked = useDocked()
@@ -58,6 +60,7 @@ function ReadView({ topic, recording, original, undoable, onEdit, onUndo }: { to
           <Pencil data-icon="inline-start" aria-hidden />
           编辑
         </Button>
+        {clear}
       </div>
       <TopicOutlineView outline={outline} checks={checks} />
       {undoable && (
@@ -84,7 +87,9 @@ function InventedNumbers({ numbers, onDismiss }: { numbers: string[]; onDismiss:
 }
 
 export function CallContext({ topic, onTopicChange, topicPlaceholder, keytermsText, onKeytermsChange, recording, recognizer, tidy, editing, onEditingChange }: Props) {
-  const { phase, undoable, original, invented } = useSyncExternalStore(tidy.subscribe, tidy.getSnapshot)
+  const { phase, undoable, original, invented, prep, opening } = useSyncExternalStore(tidy.subscribe, tidy.getSnapshot)
+  const working = phase.name === "working"
+  const hasContent = Boolean(topic.trim() || prep || opening || undoable)
   const reading = topicMode(editing, topic) === "read" && phase.name === "idle"
 
   const runTidy = async () => {
@@ -93,6 +98,20 @@ export function CallContext({ topic, onTopicChange, topicPlaceholder, keytermsTe
     onTopicChange(tidied)
     onEditingChange(false)
   }
+
+  const clearAll = () => {
+    tidy.clearAll()
+    try {
+      clearChecked(localStorage)
+    } catch {
+      // blocked storage has no ticks to clear
+    }
+    onTopicChange("")
+    onEditingChange(true)
+  }
+  const clear = hasContent ? (
+    <ConfirmButton label="清空" confirmLabel="确认清空" title={working ? "整理中，先取消整理" : "清空主题、原文、开场白、常用句和预习单词（关键词保留）"} disabled={working} onConfirm={clearAll} />
+  ) : undefined
 
   return (
     <div className="flex flex-col gap-2">
@@ -105,6 +124,7 @@ export function CallContext({ topic, onTopicChange, topicPlaceholder, keytermsTe
           undoable={undoable}
           onEdit={() => onEditingChange(true)}
           onUndo={() => onTopicChange(tidy.undo() ?? topic)}
+          clear={clear}
         />
       ) : (
         <>
@@ -140,6 +160,7 @@ export function CallContext({ topic, onTopicChange, topicPlaceholder, keytermsTe
                     整理
                   </Button>
                 )}
+                {clear}
                 {topic.trim() && phase.name !== "working" && (
                   <Button size="sm" onClick={() => onEditingChange(false)}>
                     完成

@@ -22,6 +22,10 @@ export function saveChecked(storage: CheckStorage, checked: ReadonlySet<string>)
   }
 }
 
+export function clearChecked(storage: CheckStorage): void {
+  saveChecked(storage, new Set())
+}
+
 export function toggleChecked(checked: ReadonlySet<string>, question: string): Set<string> {
   const next = new Set(checked)
   if (!next.delete(question)) next.add(question)
