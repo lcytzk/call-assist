@@ -1,5 +1,6 @@
 import type { LocalTtsStatus } from "../local-tts/types.ts"
 
+/** `phone` means "to the other party": into the call, with a copy on the Mac for the user, or on the Mac alone when no call is on. */
 export type SpeakOutput = "phone" | "mac" | "mac-virtual-mic"
 export type InjectStrategy = "keep-open" | "per-utterance"
 export type InjectionState = "off" | "ready" | "registered" | "sending" | "error"
@@ -36,6 +37,8 @@ export interface PlayResult {
   durationMs?: number
   startMs?: number
   message?: string
+  /** `phone`: the other party hears it (the Mac plays a copy for the user); `mac-only`: no call was on, so only the Mac played it. */
+  to?: "phone" | "mac-only"
 }
 
 export interface Synthesized {

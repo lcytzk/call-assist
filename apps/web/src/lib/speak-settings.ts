@@ -4,9 +4,10 @@ import { DEFAULT_PLAMO_SPEAK, type PlamoSpeakSettings, savedPlamoSpeak } from ".
 export type LeadIn = 0.1 | 0.3 | 0.5
 
 export interface SpeakSettings {
-  output: "phone" | "mac"
   /** Where the speech goes when calling on the Mac: into the virtual microphone, or out of this Mac's speaker. */
   macOutput: "mac-virtual-mic" | "mac"
+  /** Phone mode: the line also goes to the other party; the Mac always plays it. */
+  toPhone: boolean
   synthesize: boolean
   synthTiming: "auto" | "manual"
   playTiming: "auto" | "manual"
@@ -23,8 +24,8 @@ export interface SpeakSettings {
 }
 
 export const DEFAULT_SPEAK_SETTINGS: SpeakSettings = {
-  output: "phone",
   macOutput: "mac-virtual-mic",
+  toPhone: true,
   synthesize: true,
   synthTiming: "auto",
   playTiming: "manual",
@@ -42,8 +43,8 @@ export function savedSpeakSettings(preferences: Preferences): SpeakSettings {
   const pick = <K extends keyof SpeakSettings>(key: K, allowed: readonly SpeakSettings[K][]): SpeakSettings[K] =>
     allowed.includes(saved[key] as SpeakSettings[K]) ? (saved[key] as SpeakSettings[K]) : DEFAULT_SPEAK_SETTINGS[key]
   return {
-    output: pick("output", ["phone", "mac"]),
     macOutput: pick("macOutput", ["mac-virtual-mic", "mac"]),
+    toPhone: typeof saved.toPhone === "boolean" ? saved.toPhone : (saved as { output?: string }).output !== "mac",
     synthesize: pick("synthesize", [true, false]),
     synthTiming: pick("synthTiming", ["auto", "manual"]),
     playTiming: pick("playTiming", ["auto", "manual"]),

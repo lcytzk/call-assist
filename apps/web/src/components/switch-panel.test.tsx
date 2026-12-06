@@ -69,7 +69,7 @@ const dependents: { group: string; master: string; dependents: string[]; off: Pa
   { group: "我的识别", master: "我的麦克风", dependents: ["识别方式", "对方说话时屏蔽我的麦克风", "丢弃和对方重复的句子"], off: { mine: { ...baseProps.mine, enabled: false } } },
   { group: "对方翻译", master: "翻译", dependents: ["来源", "识别和翻译排队", "本地 PLaMo：可用"], off: { translation: { ...baseProps.translation, translates: false } } },
   { group: "建议回复", master: "建议回复", dependents: ["回复模型", "回复难度"], off: { replies: { ...baseProps.replies, suggestReply: false } } },
-  { group: "代我说日语", master: "启用", dependents: ["输出到", "生成语音", "试一句", "检测到通话自动开始", "引擎"], off: { speak: { ...baseProps.speak, enabled: false } } },
+  { group: "代我说日语", master: "启用", dependents: ["生成语音", "试一句", "检测到通话自动开始", "引擎"], off: { speak: { ...baseProps.speak, enabled: false } } },
 ]
 
 describe("SwitchPanelBody master switches", () => {

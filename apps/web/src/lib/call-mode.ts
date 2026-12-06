@@ -17,8 +17,10 @@ export function savedCallMode(preferences: Preferences): CallMode {
   return preferences.callMode === "mac" ? "mac" : "phone"
 }
 
-export function speakOutputFor(mode: CallMode, settings: Pick<SpeakSettings, "output" | "macOutput">): SpeakOutput {
-  return mode === "mac" ? settings.macOutput : settings.output
+/** On the phone the line always goes to the other party; the Mac copy is the backend's business. */
+export function speakOutputFor(mode: CallMode, settings: Pick<SpeakSettings, "macOutput" | "toPhone">): SpeakOutput {
+  if (mode === "mac") return settings.macOutput
+  return settings.toPhone ? "phone" : "mac"
 }
 
 export function captureTarget(input: { mode: CallMode; phoneSerial: string | undefined; phoneSource: SourceId; macApp: string | undefined }): CaptureTarget | undefined {

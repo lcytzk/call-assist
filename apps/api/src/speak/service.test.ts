@@ -108,14 +108,15 @@ describe("SpeakService", () => {
     expect(engine.leadIns).toEqual([0.5, 0.3, 1])
   })
 
-  it("refuses the phone when no call is on, and never plays on the Mac instead", async () => {
+  it("plays on the Mac alone, and says so, when no call is on", async () => {
     service.configure({ enabled: true })
     await settle(1100)
     const { id } = await service.synthesize("もしもし")
-    expect(await service.play(id, "phone")).toMatchObject({ status: "not-in-call" })
-    expect(played).toEqual([])
-    expect(await service.play(id, "mac")).toMatchObject({ status: "playing", startMs: 3 })
+    expect(await service.play(id, "phone")).toMatchObject({ status: "playing", to: "mac-only", startMs: 3 })
     expect(played).toHaveLength(1)
+    expect(transports).toEqual([])
+    expect(await service.play(id, "mac")).toMatchObject({ status: "playing", startMs: 3 })
+    expect(played).toHaveLength(2)
   })
 
   it("injects into the call once the call recording shows, and stops when it ends", async () => {
@@ -127,7 +128,8 @@ describe("SpeakService", () => {
     const speaking = service.speak("もしもし", "phone")
     await settle(50)
     const spoken = await speaking
-    expect(spoken.play).toMatchObject({ status: "playing", durationMs: 100 })
+    expect(spoken.play).toMatchObject({ status: "playing", durationMs: 100, to: "phone" })
+    expect(played).toHaveLength(1)
     await settle(500)
     expect(transports[0].sent.filter((data) => String(data) === "P")).toHaveLength(5)
     dump = NO_CALL
@@ -142,13 +144,15 @@ describe("SpeakService", () => {
     await settle(1100)
     expect(service.status.injection.state).toBe("off")
     const { id } = await service.synthesize("もしもし")
-    expect(await service.play(id, "phone")).toMatchObject({ status: "injection-off" })
+    expect(await service.play(id, "phone")).toMatchObject({ status: "playing", to: "mac-only" })
+    expect(played).toHaveLength(1)
     service.setInjection(true)
     await settle(100)
     expect(service.status.injection.state).toBe("registered")
     const playing = service.play(id, "phone")
     await settle(50)
-    expect(await playing).toMatchObject({ status: "playing" })
+    expect(await playing).toMatchObject({ status: "playing", to: "phone" })
+    expect(played).toHaveLength(2)
     service.setInjection(false)
     expect(service.status.injection.state).toBe("off")
   })
@@ -173,13 +177,13 @@ describe("speak routes", () => {
     const audio = await app.request(`/audio/${made.id}`)
     expect(audio.headers.get("content-type")).toBe("audio/wav")
     expect(Buffer.from(await audio.arrayBuffer())).toEqual(SENTENCE_WAV)
-    const refused = await json("/play", "POST", { id: made.id, output: "phone" })
-    expect(refused.status).toBe(409)
-    expect(await refused.json()).toMatchObject({ status: "not-in-call" })
+    const macOnly = await json("/play", "POST", { id: made.id, output: "phone" })
+    expect(macOnly.status).toBe(200)
+    expect(await macOnly.json()).toMatchObject({ status: "playing", to: "mac-only" })
     expect((await json("/play", "POST", { id: made.id, output: "mac" })).status).toBe(200)
     const both = await json("/", "POST", { text: "もう一度", output: "phone" })
-    expect(both.status).toBe(409)
-    expect(await both.json()).toMatchObject({ id: expect.any(String), play: { status: "not-in-call" } })
+    expect(both.status).toBe(200)
+    expect(await both.json()).toMatchObject({ id: expect.any(String), play: { status: "playing", to: "mac-only" } })
   })
 })
 
@@ -213,5 +217,19 @@ describe("SpeakService with the microphone in the call", () => {
     await settle(1100)
     await settle(1000)
     expect(service.status.injection.state).toBe("registered")
+  })
+})
+
+describe("SpeakService playing to the other party", () => {
+  it("starts the Mac copy and the injection together, and the result is the phone's even if the copy fails", async () => {
+    service.configure({ enabled: true })
+    dump = CALL
+    await settle(1100)
+    const { id } = await service.synthesize("もしもし")
+    const playing = service.play(id, "phone")
+    await settle(50)
+    expect(played).toHaveLength(1)
+    expect(await playing).toMatchObject({ status: "playing", to: "phone" })
+    expect(played[0]).toEqual(SENTENCE_WAV)
   })
 })

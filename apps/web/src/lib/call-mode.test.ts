@@ -26,9 +26,10 @@ describe("captureTarget", () => {
 describe("speakOutputFor", () => {
   it("uses the phone-side choice on the phone and the Mac-side choice on the Mac", () => {
     expect(speakOutputFor("phone", DEFAULT_SPEAK_SETTINGS)).toBe("phone")
-    expect(speakOutputFor("phone", { output: "mac", macOutput: "mac-virtual-mic" })).toBe("mac")
+    expect(speakOutputFor("phone", { macOutput: "mac", toPhone: true })).toBe("phone")
+    expect(speakOutputFor("phone", { macOutput: "mac-virtual-mic", toPhone: false })).toBe("mac")
     expect(speakOutputFor("mac", DEFAULT_SPEAK_SETTINGS)).toBe("mac-virtual-mic")
-    expect(speakOutputFor("mac", { output: "phone", macOutput: "mac" })).toBe("mac")
+    expect(speakOutputFor("mac", { macOutput: "mac", toPhone: true })).toBe("mac")
   })
 
   it("defaults the Mac output to the virtual microphone and drops unknown saved values", () => {

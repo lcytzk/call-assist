@@ -65,3 +65,15 @@ describe("SpeakCard mute button", () => {
     expect(html).toContain("已接入")
   })
 })
+
+describe("SpeakCard played text", () => {
+  const played = (extra: object) => card(false, [{ id: "1", zh: "你好", ja: "こんにちは", state: "played", said: true, output: "phone", ...extra } as never])
+
+  it("says it was said to the other party, or only played on the Mac when no call was on", () => {
+    expect(played({})).toContain("已念给对方")
+    expect(played({ output: "mac" })).toContain("已在 Mac 上放")
+    const macOnly = played({ said: false, macOnly: true })
+    expect(macOnly).toContain("未在通话，只在 Mac 上放了")
+    expect(macOnly).not.toContain("已念给对方")
+  })
+})

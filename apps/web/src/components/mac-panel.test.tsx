@@ -52,10 +52,14 @@ describe("SpeakSection by call mode", () => {
     expect(html).toContain("注入方式")
     expect(html).toContain("检测到通话自动开始")
     expect(html).not.toContain("Mac 虚拟麦克风")
+    expect(html).not.toContain("输出到")
+    expect(html).toContain("发给对方（手机）")
   })
 
   it("offers the virtual microphone and hides injection on the Mac", () => {
     const html = renderToStaticMarkup(<SpeakSection {...speakProps} mode="mac" />)
+    expect(html).toContain("输出到")
+    expect(html).not.toContain("发给对方")
     expect(html).toContain("Mac 虚拟麦克风")
     expect(html).toContain("Mac 本机播放")
     expect(html).not.toContain("注入方式")

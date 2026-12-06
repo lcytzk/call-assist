@@ -93,6 +93,15 @@ describe("a line the user has said for them", () => {
     expect(calls).toEqual([])
   })
 
+  it("says it was only played on the Mac when no call was on, and does not count it as said", async () => {
+    const { flow, line, recorded } = setup({}, { status: "playing", to: "mac-only" })
+    flow.submit("两位")
+    await vi.waitFor(() => expect(line().state).toBe("ready"))
+    await flow.play(line().id)
+    expect(line()).toMatchObject({ state: "played", said: false, macOnly: true })
+    expect(recorded.at(-1)).toMatchObject({ said: false })
+  })
+
   it("says so when the phone is not in a call, and plays again on a retry", async () => {
     const { flow, line } = setup({}, { status: "not-in-call", message: "手机上没有在通话" })
     flow.submit("两位")

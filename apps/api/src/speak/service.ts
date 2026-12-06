@@ -130,15 +130,26 @@ export class SpeakService {
     try {
       if (output === "mac-virtual-mic") return await this.playIntoVirtualMic(audio)
       if (output === "mac") return { status: "playing", durationMs: audio.durationMs, ...(await this.deps.player.play(audio.wav)) }
-      if (this.deps.injector.status.state === "off") {
-        return this.config.autoInject
-          ? { status: "not-in-call", message: "手机上没有在通话" }
-          : { status: "injection-off", message: "注入还没有开始" }
-      }
-      return { status: "playing", ...(await this.deps.injector.play(audio.pcm)) }
+      return await this.playToOtherParty(audio)
     } catch (error) {
-      if (error instanceof NotActiveError) return { status: this.config.autoInject ? "not-in-call" : "injection-off", message: error.message }
       return { status: "error", message: (error as Error).message }
+    }
+  }
+
+  /** The Mac copy starts together with the injection, so the user hears what the other party hears; it never decides the result. */
+  private async playToOtherParty(audio: { pcm: Buffer; wav: Buffer; durationMs: number }): Promise<PlayResult> {
+    const macOnly = async (): Promise<PlayResult> => ({ status: "playing", durationMs: audio.durationMs, to: "mac-only", ...(await this.deps.player.play(audio.wav)) })
+    if (this.deps.injector.status.state === "off") return macOnly()
+    const copy = this.deps.player.play(audio.wav).catch(() => undefined)
+    try {
+      const injected = await this.deps.injector.play(audio.pcm)
+      return { status: "playing", to: "phone", ...injected }
+    } catch (error) {
+      if (error instanceof NotActiveError) {
+        const started = await copy
+        return started ? { status: "playing", durationMs: audio.durationMs, to: "mac-only", ...started } : { status: "error", message: error.message }
+      }
+      throw error
     }
   }
 

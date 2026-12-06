@@ -5,7 +5,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { ChevronDown } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { SegmentedRow, SwitchGroup, SwitchRow } from "@/components/switch-rows"
-import { type CallMode, MAC_OUTPUT_OPTIONS } from "@/lib/call-mode"
+import { type CallMode, MAC_OUTPUT_OPTIONS, speakOutputFor } from "@/lib/call-mode"
 import type { HealthStatus } from "@/lib/health"
 import { speakClient } from "@/lib/speak-client"
 import { EXAMPLES_PLACEHOLDER, parseExamples, type PlamoSpeakSettings } from "@/lib/plamo-speak"
@@ -206,15 +206,7 @@ export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsCha
           {onMac ? (
             <SegmentedRow label="输出到" value={settings.macOutput} options={MAC_OUTPUT_OPTIONS} onChange={(value) => set("macOutput", value)} />
           ) : (
-            <SegmentedRow
-              label="输出到"
-              value={settings.output}
-              options={[
-                { value: "phone", label: "手机", title: "发给手机（注入通话）" },
-                { value: "mac", label: "Mac", title: "Mac 本机播放" },
-              ]}
-              onChange={(value) => set("output", value)}
-            />
+            <SwitchRow label="发给对方（手机）" hint="念的时候 Mac 一定会放；打开时同时注入手机通话，对方也听得到。没在通话就只在 Mac 上放" checked={settings.toPhone} onChange={(value) => set("toPhone", value)} />
           )}
           <SwitchRow label="生成语音" checked={settings.synthesize} onChange={(value) => set("synthesize", value)} />
           <SwitchRow label="说完自动翻译" hint="用中文说完一句马上翻成日语；关了就先放成草稿，点「翻译」才翻" checked={settings.autoTranslate} onChange={(value) => set("autoTranslate", value)} />
@@ -306,7 +298,7 @@ export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsCha
               <p className={cn(ROW, error ? "text-destructive" : "text-muted-foreground")}>{error ?? "连接中…"}</p>
             )}
           </div>
-          <TryRow settings={settings} output={onMac ? settings.macOutput : settings.output} onStatus={onStatus} />
+          <TryRow settings={settings} output={speakOutputFor(mode, settings)} onStatus={onStatus} />
         </>
       )}
     </SwitchGroup>

@@ -20,6 +20,8 @@ export interface SpeakLine {
   audioId?: string
   durationMs?: number
   output?: SpeakOutput
+  /** Played on the Mac alone because no call was on, so the other party did not hear it. */
+  macOnly?: boolean
   message?: string
   failedStep?: FailedStep
   /** The Japanese was changed by hand, so the back-translation no longer describes it. */
@@ -174,7 +176,7 @@ export class SpeakFlow {
     if (!line.audioId) return this.synthesize(id, true)
     const { output } = this.deps.settings()
     const audioId = line.audioId
-    this.update(id, { state: "playing", message: undefined, failedStep: undefined, output })
+    this.update(id, { state: "playing", message: undefined, failedStep: undefined, output, macOnly: false })
     let result: PlayResult
     try {
       result = await this.deps.play(audioId, output)
@@ -182,8 +184,9 @@ export class SpeakFlow {
       return this.fail(id, "play", error)
     }
     if (result.status === "playing") {
-      this.update(id, { state: "played", said: true })
-      this.deps.record({ id, ja: line.ja, reading: line.reading, zh: line.back, fromZh: line.zh, said: true, engine: line.engine })
+      const said = result.to !== "mac-only"
+      this.update(id, { state: "played", said, macOnly: !said })
+      this.deps.record({ id, ja: line.ja, reading: line.reading, zh: line.back, fromZh: line.zh, said, engine: line.engine })
     } else if (result.status === "not-in-call" || result.status === "injection-off") this.update(id, { state: "not-in-call", message: result.message })
     else if (result.status === "not-found") this.update(id, { state: "translated", audioId: undefined, message: result.message })
     else this.update(id, { state: "error", failedStep: "play", message: result.message ?? "播放失败" })
