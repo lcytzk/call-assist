@@ -97,22 +97,26 @@ function OtherGroup({ recording, value: o }: Part<"other">) {
   return (
     <SwitchGroup title="对方识别">
       <SwitchRow label="识别" hint={locked} disabled={recording} checked={o.recognize} onChange={o.onRecognizeChange} />
-      <SelectRow
-        label="识别服务"
-        hint={locked}
-        disabled={recording || !o.recognize}
-        value={o.choice}
-        groups={CHOICE_GROUPS.map((group) => ({ label: group.label, options: group.options.map((option) => ({ value: option.key, label: option.label })) }))}
-        status={o.recognize ? o.status : undefined}
-        onChange={o.onChoiceChange}
-      />
-      <SwitchRow
-        label="没说话时不上传"
-        hint={o.localRecognizer ? "本地识别不上传声音" : (locked ?? "省识别费用，默认关")}
-        disabled={recording || o.localRecognizer || !o.recognize}
-        checked={o.gate}
-        onChange={o.onGateChange}
-      />
+      {o.recognize && (
+        <>
+          <SelectRow
+            label="识别服务"
+            hint={locked}
+            disabled={recording}
+            value={o.choice}
+            groups={CHOICE_GROUPS.map((group) => ({ label: group.label, options: group.options.map((option) => ({ value: option.key, label: option.label })) }))}
+            status={o.status}
+            onChange={o.onChoiceChange}
+          />
+          <SwitchRow
+            label="没说话时不上传"
+            hint={o.localRecognizer ? "本地识别不上传声音" : (locked ?? "省识别费用，默认关")}
+            disabled={recording || o.localRecognizer}
+            checked={o.gate}
+            onChange={o.onGateChange}
+          />
+        </>
+      )}
     </SwitchGroup>
   )
 }
@@ -123,52 +127,44 @@ function MineGroup({ recording, value: m }: Part<"mine">) {
   return (
     <SwitchGroup title="我的识别">
       <SwitchRow label="我的麦克风" hint={locked ?? "识别你说的日语，让建议回复知道你实际说了什么"} disabled={recording} checked={m.enabled} onChange={m.onEnabledChange} />
-      <SegmentedRow
-        label="识别方式"
-        hint={!m.enabled ? "先打开「我的麦克风」" : (locked ?? (m.localRecognizer ? "本地识别只有逐句，声音不发给云端" : m.utteranceUnsupported ? m.utteranceUnsupportedHint : undefined))}
-        disabled={recording || !m.enabled || m.localRecognizer}
-        value={m.mode}
-        options={[
-          { value: "realtime", label: "实时", title: "边说边出字" },
-          { value: "utterance", label: "逐句", title: m.utteranceUnsupported ? m.utteranceUnsupportedHint : "说完一句再识别，结果晚一点出现", disabled: m.utteranceUnsupported },
-        ]}
-        onChange={m.onModeChange}
-      />
-      {m.language && (
-        <SegmentedRow
-          label="识别语言"
-          hint={!m.enabled ? "先打开「我的麦克风」" : (locked ?? "中文：你说中文，由「代我说日语」翻成日语念给对方")}
-          disabled={recording || !m.enabled}
-          value={m.language.value}
-          options={[
-            { value: "ja", label: "日语", title: "识别你说的日语" },
-            { value: "zh", label: "中文", title: m.language.unsupportedHint ?? "识别你说的中文，交给「代我说日语」", disabled: Boolean(m.language.unsupportedHint) },
-          ]}
-          note={m.language.unsupportedHint}
-          onChange={m.language.onChange}
-        />
+      {m.enabled && (
+        <>
+          <SegmentedRow
+            label="识别方式"
+            hint={locked ?? (m.localRecognizer ? "本地识别只有逐句，声音不发给云端" : m.utteranceUnsupported ? m.utteranceUnsupportedHint : undefined)}
+            disabled={recording || m.localRecognizer}
+            value={m.mode}
+            options={[
+              { value: "realtime", label: "实时", title: "边说边出字" },
+              { value: "utterance", label: "逐句", title: m.utteranceUnsupported ? m.utteranceUnsupportedHint : "说完一句再识别，结果晚一点出现", disabled: m.utteranceUnsupported },
+            ]}
+            onChange={m.onModeChange}
+          />
+          {m.language && (
+            <SegmentedRow
+              label="识别语言"
+              hint={locked ?? "中文：你说中文，由「代我说日语」翻成日语念给对方"}
+              disabled={recording}
+              value={m.language.value}
+              options={[
+                { value: "ja", label: "日语", title: "识别你说的日语" },
+                { value: "zh", label: "中文", title: m.language.unsupportedHint ?? "识别你说的中文，交给「代我说日语」", disabled: Boolean(m.language.unsupportedHint) },
+              ]}
+              note={m.language.unsupportedHint}
+              onChange={m.language.onChange}
+            />
+          )}
+          <SwitchRow label="没说话时不上传" hint={!realtime ? "只在实时识别时有用" : (locked ?? "省识别费用，默认关")} disabled={recording || !realtime} checked={m.gate} onChange={m.onGateChange} />
+          <SwitchRow
+            label="对方说话时屏蔽我的麦克风"
+            hint={locked ?? "手机外放对方的声音时，不让麦克风把它当成你说的；两人同时说话时你的话会丢，默认关"}
+            disabled={recording}
+            checked={m.muteWhileOther}
+            onChange={m.onMuteWhileOtherChange}
+          />
+          <SwitchRow label="丢弃和对方重复的句子" hint={locked ?? "我这路识别出的句子和对方几秒内说的几乎一样时丢掉，默认关"} disabled={recording} checked={m.dropEcho} onChange={m.onDropEchoChange} />
+        </>
       )}
-      <SwitchRow
-        label="没说话时不上传"
-        hint={!m.enabled ? "先打开「我的麦克风」" : !realtime ? "只在实时识别时有用" : (locked ?? "省识别费用，默认关")}
-        disabled={recording || !m.enabled || !realtime}
-        checked={m.gate}
-        onChange={m.onGateChange}
-      />
-      <SwitchRow
-        label="对方说话时屏蔽我的麦克风"
-        hint={!m.enabled ? "先打开「我的麦克风」" : (locked ?? "手机外放对方的声音时，不让麦克风把它当成你说的；两人同时说话时你的话会丢，默认关")}
-        disabled={recording || !m.enabled}
-        checked={m.muteWhileOther}
-        onChange={m.onMuteWhileOtherChange}
-      />
-      <SwitchRow
-        label="丢弃和对方重复的句子"
-        hint={!m.enabled ? "先打开「我的麦克风」" : (locked ?? "我这路识别出的句子和对方几秒内说的几乎一样时丢掉，默认关")}
-        disabled={recording || !m.enabled}
-        checked={m.dropEcho}
-        onChange={m.onDropEchoChange}
-      />
     </SwitchGroup>
   )
 }
@@ -185,31 +181,34 @@ function TranslationGroup({ recording, value: t }: Part<"translation">) {
         checked={t.translates}
         onChange={t.onTranslatesChange}
       />
-      <SegmentedRow<TranslationSource>
-        label="来源"
-        hint={t.providerTranslates ? "同传：中文由识别服务给" : !t.translates ? "先打开「翻译」" : undefined}
-        disabled={!t.providerTranslates && !t.translates}
-        value={source}
-        options={[
-          { value: "sim", label: "同传自带", title: "识别服务同时给出中文", disabled: !t.providerTranslates },
-          { value: "model", label: "云端模型", title: "用「建议回复」的模型翻译", disabled: modelLocked },
-          { value: "plamo", label: "本地 PLaMo", title: `这台 Mac 上翻译（${t.localStatus.text}）`, disabled: modelLocked },
-        ]}
-        onChange={(value) => value !== "sim" && t.onSourceChange(value)}
-      />
-      {t.source === "plamo" && !t.providerTranslates && t.translates && (
-        <p className="-mt-1 flex items-center gap-2 pb-1 text-xs text-muted-foreground">
-          <StatusDot tone={t.localStatus.tone} />
-          本地 PLaMo：{t.localStatus.text}
-        </p>
+      {(t.translates || t.providerTranslates) && (
+        <>
+          <SegmentedRow<TranslationSource>
+            label="来源"
+            hint={t.providerTranslates ? "同传：中文由识别服务给" : undefined}
+            value={source}
+            options={[
+              { value: "sim", label: "同传自带", title: "识别服务同时给出中文", disabled: !t.providerTranslates },
+              { value: "model", label: "云端模型", title: "用「建议回复」的模型翻译", disabled: modelLocked },
+              { value: "plamo", label: "本地 PLaMo", title: `这台 Mac 上翻译（${t.localStatus.text}）`, disabled: modelLocked },
+            ]}
+            onChange={(value) => value !== "sim" && t.onSourceChange(value)}
+          />
+          {t.source === "plamo" && !t.providerTranslates && (
+            <p className="-mt-1 flex items-center gap-2 pb-1 text-xs text-muted-foreground">
+              <StatusDot tone={t.localStatus.tone} />
+              本地 PLaMo：{t.localStatus.text}
+            </p>
+          )}
+          <SwitchRow
+            label="识别和翻译排队"
+            hint={recording ? RECORDING_HINT : t.serialLocalAvailable ? "一次只跑一个，翻译优先，避免抢 GPU" : "需要识别用本地 Qwen3-ASR、翻译用本地 PLaMo"}
+            disabled={recording || !t.serialLocalAvailable}
+            checked={t.serialLocal && t.serialLocalAvailable}
+            onChange={t.onSerialLocalChange}
+          />
+        </>
       )}
-      <SwitchRow
-        label="识别和翻译排队"
-        hint={recording ? RECORDING_HINT : t.serialLocalAvailable ? "一次只跑一个，翻译优先，避免抢 GPU" : "需要识别用本地 Qwen3-ASR、翻译用本地 PLaMo"}
-        disabled={recording || !t.serialLocalAvailable}
-        checked={t.serialLocal && t.serialLocalAvailable}
-        onChange={t.onSerialLocalChange}
-      />
     </SwitchGroup>
   )
 }
@@ -219,28 +218,30 @@ function RepliesGroup({ value: r }: Part<"replies">) {
   return (
     <SwitchGroup title="建议回复">
       <SwitchRow label="建议回复" checked={r.suggestReply} onChange={r.onSuggestReplyChange} />
-      <SegmentedRow<Provider>
-        label="回复模型"
-        hint="翻译用模型时也是它"
-        value={r.provider}
-        note={notFine ? r.providerStatus.text : undefined}
-        options={[
-          { value: "deepseek", label: "DeepSeek", title: "需要 API key，回复快" },
-          { value: "claude-os", label: "Claude", title: "走 OS 里的 Claude 订阅，不需要 key" },
-        ]}
-        onChange={r.onProviderChange}
-      />
-      <SegmentedRow
-        label="回复难度"
-        hint={r.suggestReply ? undefined : "先打开「建议回复」"}
-        disabled={!r.suggestReply}
-        value={r.difficulty}
-        options={[
-          { value: "n5", label: "N5", title: "最简单" },
-          { value: "n4", label: "N4", title: "简单" },
-        ]}
-        onChange={r.onDifficultyChange}
-      />
+      {r.suggestReply && (
+        <>
+          <SegmentedRow<Provider>
+            label="回复模型"
+            hint="翻译用模型时也是它"
+            value={r.provider}
+            note={notFine ? r.providerStatus.text : undefined}
+            options={[
+              { value: "deepseek", label: "DeepSeek", title: "需要 API key，回复快" },
+              { value: "claude-os", label: "Claude", title: "走 OS 里的 Claude 订阅，不需要 key" },
+            ]}
+            onChange={r.onProviderChange}
+          />
+          <SegmentedRow
+            label="回复难度"
+            value={r.difficulty}
+            options={[
+              { value: "n5", label: "N5", title: "最简单" },
+              { value: "n4", label: "N4", title: "简单" },
+            ]}
+            onChange={r.onDifficultyChange}
+          />
+        </>
+      )}
     </SwitchGroup>
   )
 }

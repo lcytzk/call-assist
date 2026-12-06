@@ -46,7 +46,7 @@ function StatusRow({ name, state, message, children }: { name: string; state: [s
   )
 }
 
-function TryRow({ settings, output, disabled, onStatus }: { settings: SpeakSettings; output: SpeakOutput; disabled: boolean; onStatus: (status: SpeakStatus) => void }) {
+function TryRow({ settings, output, onStatus }: { settings: SpeakSettings; output: SpeakOutput; onStatus: (status: SpeakStatus) => void }) {
   const [text, setText] = useState(TRY_SENTENCE)
   const [busy, setBusy] = useState(false)
   const [made, setMade] = useState<{ id: string; durationMs: number; synthMs: number }>()
@@ -80,10 +80,16 @@ function TryRow({ settings, output, disabled, onStatus }: { settings: SpeakSetti
   }
 
   return (
-    <fieldset disabled={disabled} className={cn("flex min-w-0 flex-col gap-1 py-1", disabled && "opacity-50")}>
+    <fieldset className="flex min-w-0 flex-col gap-1 py-1">
       <legend className="mb-0.5 px-0 text-xs text-muted-foreground">试一句</legend>
       <div className="flex items-center gap-1.5">
-        <input lang="ja" value={text} onChange={(event) => setText(event.target.value)} aria-label="试一句的日语" className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+        <input
+          lang="ja"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          aria-label="试一句的日语"
+          className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        />
         <Button size="sm" disabled={busy || !text.trim() || !settings.synthesize} onClick={() => void generate()}>
           {settings.playTiming === "auto" ? "生成并播放" : "生成"}
         </Button>
@@ -95,10 +101,15 @@ function TryRow({ settings, output, disabled, onStatus }: { settings: SpeakSetti
       </div>
       {!settings.synthesize && <p className="text-xs text-muted-foreground">生成语音已关闭，只出日语文字。</p>}
       {(made || played || error) && (
-        <p className="text-xs tabular-nums text-muted-foreground" aria-live="polite">
+        <p className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
           {made && `合成 ${made.synthMs} ms · 时长 ${made.durationMs} ms`}
           {played?.startMs !== undefined && ` · 发送 ${played.startMs} ms`}
-          {played && <span className={played.status === "playing" ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}> · {played.status === "playing" ? "已发出" : (played.message ?? played.status)}</span>}
+          {played && (
+            <span className={played.status === "playing" ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}>
+              {" "}
+              · {played.status === "playing" ? "已发出" : (played.message ?? played.status)}
+            </span>
+          )}
           {error && <span className="text-destructive">{error}</span>}
         </p>
       )}
@@ -118,103 +129,95 @@ interface Props {
   mode: CallMode
 }
 
-const OFF_HINT = "先打开「代我说日语」"
-
 export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsChange, status, error, onStatus, modelLabel, mode }: Props) {
   const set = <K extends keyof SpeakSettings>(key: K, value: SpeakSettings[K]) => onSettingsChange({ ...settings, [key]: value })
-  const off = !enabled
-  const rowHint = off ? OFF_HINT : undefined
   const onMac = mode === "mac"
 
   return (
     <SwitchGroup title="代我说日语">
       <SwitchRow label="启用" checked={enabled} onChange={onEnabledChange} />
-      {onMac ? (
-        <SegmentedRow label="输出到" hint={rowHint} disabled={off} value={settings.macOutput} options={MAC_OUTPUT_OPTIONS} onChange={(value) => set("macOutput", value)} />
-      ) : (
-        <SegmentedRow
-          label="输出到"
-          hint={rowHint}
-          disabled={off}
-          value={settings.output}
-          options={[
-            { value: "phone", label: "手机", title: "发给手机（注入通话）" },
-            { value: "mac", label: "Mac", title: "Mac 本机播放" },
-          ]}
-          onChange={(value) => set("output", value)}
-        />
-      )}
-      <SwitchRow label="生成语音" hint={rowHint} disabled={off} checked={settings.synthesize} onChange={(value) => set("synthesize", value)} />
-      <SwitchRow label="说完自动翻译" hint={off ? OFF_HINT : "用中文说完一句马上翻成日语；关了就先放成草稿，点「翻译」才翻"} disabled={off} checked={settings.autoTranslate} onChange={(value) => set("autoTranslate", value)} />
-      <SwitchRow label="回译中文" hint={off ? OFF_HINT : "在日语下面显示它的中文意思，用来核对"} disabled={off} checked={settings.backTranslate} onChange={(value) => set("backTranslate", value)} />
-      <div className={cn("flex min-h-8 items-center justify-between gap-3 text-sm", off && "opacity-50")} title="翻译用的模型跟着「建议回复」组里的「回复模型」">
-        <span>翻译模型</span>
-        <span className="text-xs text-muted-foreground">{modelLabel}（同回复模型）</span>
-      </div>
-      <SwitchRow label="预热引擎" hint={rowHint} disabled={off} checked={settings.prewarm} onChange={(value) => set("prewarm", value)} />
-      <SegmentedRow
-        label="生成时机"
-        hint={rowHint}
-        disabled={off}
-        value={settings.synthTiming}
-        options={[
-          { value: "auto", label: "自动", title: "翻译完马上生成" },
-          { value: "manual", label: "手动", title: "我看过再生成" },
-        ]}
-        onChange={(value) => set("synthTiming", value)}
-      />
-      <SegmentedRow
-        label="播放时机"
-        hint={rowHint}
-        disabled={off}
-        value={settings.playTiming}
-        options={[
-          { value: "auto", label: "自动", title: "生成后立即播放" },
-          { value: "manual", label: "手动", title: "我点了才播放" },
-        ]}
-        onChange={(value) => set("playTiming", value)}
-      />
-      {onMac ? (
-        <p className="py-1 text-xs text-muted-foreground">在 Mac 上通话不经手机，语音直接进虚拟麦克风。</p>
-      ) : (
+      {enabled && (
         <>
+          {onMac ? (
+            <SegmentedRow label="输出到" value={settings.macOutput} options={MAC_OUTPUT_OPTIONS} onChange={(value) => set("macOutput", value)} />
+          ) : (
+            <SegmentedRow
+              label="输出到"
+              value={settings.output}
+              options={[
+                { value: "phone", label: "手机", title: "发给手机（注入通话）" },
+                { value: "mac", label: "Mac", title: "Mac 本机播放" },
+              ]}
+              onChange={(value) => set("output", value)}
+            />
+          )}
+          <SwitchRow label="生成语音" checked={settings.synthesize} onChange={(value) => set("synthesize", value)} />
+          <SwitchRow label="说完自动翻译" hint="用中文说完一句马上翻成日语；关了就先放成草稿，点「翻译」才翻" checked={settings.autoTranslate} onChange={(value) => set("autoTranslate", value)} />
+          <SwitchRow label="回译中文" hint="在日语下面显示它的中文意思，用来核对" checked={settings.backTranslate} onChange={(value) => set("backTranslate", value)} />
+          <div className="flex min-h-8 items-center justify-between gap-3 text-sm" title="翻译用的模型跟着「建议回复」组里的「回复模型」">
+            <span>翻译模型</span>
+            <span className="text-xs text-muted-foreground">{modelLabel}（同回复模型）</span>
+          </div>
+          <SwitchRow label="预热引擎" checked={settings.prewarm} onChange={(value) => set("prewarm", value)} />
           <SegmentedRow
-            label="注入方式"
-            hint={rowHint}
-            disabled={off}
-            value={settings.strategy}
+            label="生成时机"
+            value={settings.synthTiming}
             options={[
-              { value: "keep-open", label: "整通", title: "整通电话保持" },
-              { value: "per-utterance", label: "按句", title: "只在念的时候打开" },
+              { value: "auto", label: "自动", title: "翻译完马上生成" },
+              { value: "manual", label: "手动", title: "我看过再生成" },
             ]}
-            onChange={(value) => set("strategy", value)}
+            onChange={(value) => set("synthTiming", value)}
           />
-          <SwitchRow label="检测到通话自动开始" hint={rowHint} disabled={off} checked={settings.autoInject} onChange={(value) => set("autoInject", value)} />
+          <SegmentedRow
+            label="播放时机"
+            value={settings.playTiming}
+            options={[
+              { value: "auto", label: "自动", title: "生成后立即播放" },
+              { value: "manual", label: "手动", title: "我点了才播放" },
+            ]}
+            onChange={(value) => set("playTiming", value)}
+          />
+          {onMac ? (
+            <p className="py-1 text-xs text-muted-foreground">在 Mac 上通话不经手机，语音直接进虚拟麦克风。</p>
+          ) : (
+            <>
+              <SegmentedRow
+                label="注入方式"
+                value={settings.strategy}
+                options={[
+                  { value: "keep-open", label: "整通", title: "整通电话保持" },
+                  { value: "per-utterance", label: "按句", title: "只在念的时候打开" },
+                ]}
+                onChange={(value) => set("strategy", value)}
+              />
+              <SwitchRow label="检测到通话自动开始" checked={settings.autoInject} onChange={(value) => set("autoInject", value)} />
+            </>
+          )}
+
+          <div className="mt-1 flex flex-col border-t pt-1">
+            {status ? (
+              <>
+                <StatusRow name="引擎" state={ENGINE[status.engine.state]} message={status.engine.message} />
+                {!onMac && (
+                  <>
+                    <StatusRow name="通话" state={CALL[status.call.state]} message={status.call.message} />
+                    <StatusRow name="注入" state={INJECTION[status.injection.state]} message={status.injection.message}>
+                      {!settings.autoInject && (
+                        <Button size="xs" variant="outline" onClick={() => void speakClient.setInjection(status.injection.state === "off").then(onStatus)}>
+                          {status.injection.state === "off" ? "开始注入" : "停止注入"}
+                        </Button>
+                      )}
+                    </StatusRow>
+                  </>
+                )}
+              </>
+            ) : (
+              <p className={cn(ROW, error ? "text-destructive" : "text-muted-foreground")}>{error ?? "连接中…"}</p>
+            )}
+          </div>
+          <TryRow settings={settings} output={onMac ? settings.macOutput : settings.output} onStatus={onStatus} />
         </>
       )}
-
-      <div className={cn("mt-1 flex flex-col border-t pt-1", off && "opacity-50")} title={rowHint}>
-        {enabled && status ? (
-          <>
-            <StatusRow name="引擎" state={ENGINE[status.engine.state]} message={status.engine.message} />
-            {!onMac && (
-              <>
-                <StatusRow name="通话" state={CALL[status.call.state]} message={status.call.message} />
-                <StatusRow name="注入" state={INJECTION[status.injection.state]} message={status.injection.message}>
-                  {!settings.autoInject && (
-                    <Button size="xs" variant="outline" onClick={() => void speakClient.setInjection(status.injection.state === "off").then(onStatus)}>
-                      {status.injection.state === "off" ? "开始注入" : "停止注入"}
-                    </Button>
-                  )}
-                </StatusRow>
-              </>
-            )}
-          </>
-        ) : (
-          <p className={cn(ROW, enabled && error ? "text-destructive" : "text-muted-foreground")}>{enabled ? (error ?? "连接中…") : "未开启"}</p>
-        )}
-      </div>
-      <TryRow settings={settings} output={onMac ? settings.macOutput : settings.output} disabled={off} onStatus={onStatus} />
     </SwitchGroup>
   )
 }

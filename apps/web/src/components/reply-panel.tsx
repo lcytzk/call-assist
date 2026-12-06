@@ -41,23 +41,27 @@ export function ReplyPanel({ snapshot, conversation, suggestReply, className }: 
   const current = currentReplyEntry(snapshot)
   const entry = suggestReply || current?.id === newest?.id ? current : undefined
   const startedAt = entry && snapshot.pendingMode[entry.id] === "reply" ? snapshot.pending[entry.id] : undefined
-  const latest = snapshot.entries.findLast((candidate) => candidate.speaker === "other")
-  const latestBusy = latest ? snapshot.pending[latest.id] !== undefined : false
   const elapsed = useElapsed(startedAt)
   const [rescue, setRescue] = useState<number>()
   const reply = entry?.reply
   const rescueCard = rescue === undefined ? undefined : RESCUE_CARDS[rescue]
   const retry = () => entry && conversation.regenerate(entry.id)
   const stale = entry ? isReplyStale(snapshot, entry) : false
+  const closed = !suggestReply && !reply && startedAt === undefined && !snapshot.blocked && !entry?.replyError
+
+  if (closed) {
+    return (
+      <section aria-label="建议回复" className={cn("flex items-center gap-2 text-sm text-muted-foreground", docked ? "h-full px-1" : "rounded-xl border bg-card px-3 py-2 shadow-sm", className)}>
+        {!docked && <h3 className="shrink-0 font-medium text-foreground">建议回复</h3>}
+        <p role="status">建议回复已关闭</p>
+      </section>
+    )
+  }
 
   return (
     <section
       aria-label="建议回复"
-      className={cn(
-        "flex min-h-0 flex-col gap-1 lg:gap-1.5",
-        docked ? "h-full" : "max-h-[40svh] shrink-0 rounded-xl border bg-card p-2 shadow-sm lg:max-h-[55dvh] lg:p-3 xl:max-h-[60dvh]",
-        className,
-      )}
+      className={cn("flex min-h-0 flex-col gap-1 lg:gap-1.5", docked ? "h-full" : "max-h-[40svh] shrink-0 rounded-xl border bg-card p-2 shadow-sm lg:max-h-[55dvh] lg:p-3 xl:max-h-[60dvh]", className)}
     >
       <div className={cn("flex min-h-0 min-w-0 flex-auto flex-col gap-1 overflow-y-auto transition-opacity lg:min-h-36 lg:gap-1.5", stale && !rescueCard && "opacity-60")}>
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -98,15 +102,6 @@ export function ReplyPanel({ snapshot, conversation, suggestReply, className }: 
             <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span className="min-w-0 break-words">{snapshot.blocked.message}</span>
           </div>
-        ) : !suggestReply && !reply && startedAt === undefined ? (
-          <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground" role="status">
-            建议回复已关闭
-            {latest && (
-              <Button variant="ghost" size="xs" onClick={() => conversation.regenerate(latest.id)} disabled={latestBusy}>
-                为最新一句生成
-              </Button>
-            )}
-          </p>
         ) : startedAt !== undefined ? (
           <p className="flex items-center gap-2 text-base text-muted-foreground" role="status">
             <Loader2 className="size-4 animate-spin" aria-hidden />
@@ -142,7 +137,7 @@ export function ReplyPanel({ snapshot, conversation, suggestReply, className }: 
             onClick={() => setRescue(rescue === index ? undefined : index)}
             className={cn(
               "flex min-h-9 min-w-0 flex-col justify-center rounded-lg border px-2 py-1 text-left transition-colors hover:bg-muted lg:px-2.5 lg:py-1.5",
-              rescue === index && "border-primary bg-primary/5",
+              rescue === index && "border-primary bg-primary/5"
             )}
           >
             <span className="text-sm leading-tight font-medium" lang="ja">
