@@ -11,6 +11,8 @@ import type { MacPlayer } from "./mac-player.ts"
 import type { PlayResult, SpeakConfig, SpeakOutput, SpeakStatus, Synthesized } from "./types.ts"
 import { durationMs, stereoToWav, wavToStereo48k } from "./wav-pcm.ts"
 
+const ENGINE_IDLE_MS = 20_000
+
 export const DEFAULT_CONFIG: SpeakConfig = { enabled: false, synthesize: true, prewarm: true, strategy: "keep-open", autoInject: true }
 
 export type { PlayResult, PlayStatus, SpeakConfig, SpeakOutput, SpeakStatus, Synthesized } from "./types.ts"
@@ -38,6 +40,7 @@ export class SpeakService {
   private manualInject = false
   private micToCall?: { serial?: string }
   private adbPath?: Adb
+  private engineIdle?: NodeJS.Timeout
 
   constructor(private readonly deps: SpeakDeps) {
     this.cache = deps.cache ?? new AudioCache()
@@ -60,12 +63,14 @@ export class SpeakService {
   configure(change: Partial<SpeakConfig>): SpeakStatus {
     const before = this.config
     this.config = { ...before, ...change }
-    const { enabled, synthesize, prewarm } = this.config
+    const { enabled, synthesize, prewarm, hold } = this.config
+    clearTimeout(this.engineIdle)
     if (!enabled) {
       this.deps.engine.stop()
       this.deps.virtualMic?.stop()
     } else if (!synthesize) this.deps.engine.stop()
-    else if (prewarm) this.deps.engine.start()
+    else if (hold ?? prewarm) this.deps.engine.start()
+    else if (hold === false) this.deps.engine.stop()
     if (before.autoInject !== this.config.autoInject) this.manualInject = false
     this.applyActivity()
     return this.status
@@ -114,10 +119,19 @@ export class SpeakService {
     const startedAt = Date.now()
     this.deps.engine.start()
     const wav = await this.deps.engine.synthesize(text, leadInSec)
+    this.letEngineGoWhenIdle()
     const pcm = wavToStereo48k(wav)
     const synthMs = Date.now() - startedAt
     const audio = { text, pcm, wav: stereoToWav(pcm), durationMs: durationMs(pcm) }
     return { id: this.cache.put(audio), durationMs: audio.durationMs, synthMs }
+  }
+
+  /** On-demand mode: a sentence made outside a call (试一句) must not keep the engine loaded. */
+  private letEngineGoWhenIdle(): void {
+    clearTimeout(this.engineIdle)
+    if (this.config.hold !== false) return
+    this.engineIdle = setTimeout(() => this.deps.engine.stop(), ENGINE_IDLE_MS)
+    this.engineIdle.unref()
   }
 
   audio(id: string): Buffer | undefined {

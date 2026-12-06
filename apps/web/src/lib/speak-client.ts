@@ -13,7 +13,7 @@ async function call<T>(path: string, method: string, body?: object): Promise<T> 
 
 export const speakClient = {
   status: () => call<SpeakStatus>("/status", "GET"),
-  configure: (config: Partial<SpeakConfig>) => call<SpeakStatus>("/config", "PUT", config),
+  configure: (config: Partial<Omit<SpeakConfig, "hold">> & { hold?: boolean | null }) => call<SpeakStatus>("/config", "PUT", config),
   setInjection: (active: boolean) => call<SpeakStatus>("/injection", "PUT", { active }),
   synthesize: (text: string, leadIn?: number) => call<Synthesized>("/synthesize", "POST", { text, leadIn }),
   play: (id: string, output: SpeakOutput) => call<PlayResult>("/play", "POST", { id, output }),

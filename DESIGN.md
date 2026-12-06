@@ -304,6 +304,14 @@ CA-15 的发现：注入要在通话 App 已开始录音**之后**注册才进�
 - **注入要先登记**：`SpeakService` 在「代我说日语开着」或「麦克风送进通话」任一为真时就监视通话并注入（`applyActivity`；之前只看前者），所以代我说关着也能用；麦克风开着时注入策略一律按 keep-open（per-utterance 会关会话，麦克风就断了）。手机序列号取代我说配置里的，没有就用链路带的。
 - **要在真实通话里确认的**：对方能不能听清你、延迟是否可接受、静音后对方是否真的听不到、念语音时没有叠音、挂电话后接入状态回到「未在通话」。
 
+## 本地模型只在通话时载入（`localOnDemand`）
+
+- 之前：页面选了本地识别 / 翻译就持有它（WebSocket 保持打开，`LocalWorker.hold`），选了本地语音且「预热引擎」开着就一直启动引擎，全天约 6–8 GB。
+- 开关在开关面板顶部的「内存」组（`MemoryGroup`）。开着时由页面决定持有与否：`localHold = !localOnDemand || callLingering`，`callLingering = useLinger(录音中 || 后端报告通话中, 20 s)`（`lib/linger.ts` 的 `Linger`：变真立即持有，变假后过 20 s 才放）。`useLocalAsr` / `useLocalMt` 的 `selected` 再乘上 `localHold`，所以持有和释放走原来的 WebSocket 路径，后端不用改。通话中来自 `/api/speak/status` 的 `call.state`（只在手机模式且代我说启用时有轮询）。
+- 语音引擎在后端：页面在 `PUT /api/speak/config` 里多带 `hold`（开关开时是 `localHold`，关时发 `null` = 不设）。`SpeakService.configure` 里 `hold ?? prewarm` 为真就启动引擎，`hold === false` 就停掉，所以按需模式下「预热引擎」被忽略；未设 `hold` 时代码路径和以前一样。`synthesize()` 本来就会按需启动引擎，`hold === false` 时在每次合成后设 20 s 空闲计时，到点停掉（所以「试一句」不会让引擎一直占着）。
+- 状态文字（`lib/on-demand.ts` 的 `onDemandStatus`）：未持有时「未载入（通话时自动载入）」，载入时「载入中…」，好了「可用」；关着时原样。语音引擎行同理（`engineText`）。
+- 实测载入时间（`loadMs`）：识别 4848 ms（峰值内存 3.5 GB）、翻译 8537 ms（2.9 GB）、语音引擎 8784 ms。
+
 ## 在 Mac 上通话（楽天 Link 桌面版）
 
 不用手机，在这台 Mac 上用楽天 Link 桌面版（或任何 Mac 通话 app）打电话。后端和开关面板都已做。

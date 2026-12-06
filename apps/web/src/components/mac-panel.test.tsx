@@ -6,6 +6,7 @@ import { DEFAULT_SPEAK_SETTINGS } from "@/lib/speak-settings"
 
 const noop = () => {}
 const mac = { apps: [], selected: undefined, onSelect: noop, onRefresh: noop, loading: false, error: undefined, status: { tone: "idle" as const, text: "" } }
+const engineStatus = (state: string) => ({ config: {}, engine: { state }, call: { state: "idle" }, injection: { state: "off" } }) as never
 const speakProps = { enabled: true, onEnabledChange: noop, settings: DEFAULT_SPEAK_SETTINGS, onSettingsChange: noop, status: undefined, error: undefined, onStatus: noop, model: "deepseek" as const, onModelChange: noop, modelStatus: { tone: "ok" as const, text: "可用" }, glossaryCount: 0 }
 
 describe("CallModeGroup", () => {
@@ -43,6 +44,18 @@ describe("SpeakSection 里的 Mac 麦克风提示", () => {
   it("has no Mac microphone switch in 通话方式 any more, and shows nothing about it on the Mac", () => {
     expect(renderToStaticMarkup(<CallModeGroup recording={false} value={{ mode: "phone", onModeChange: noop, mac }} />)).not.toContain("送进通话")
     expect(renderToStaticMarkup(<SpeakSection {...speakProps} mode="mac" />)).not.toContain("Mac 麦克风")
+  })
+})
+
+describe("SpeakSection 的按需载入", () => {
+  it("ignores 预热引擎 and shows the engine as not loaded while on, and changes nothing while off", () => {
+    const on = renderToStaticMarkup(<SpeakSection {...speakProps} onDemand mode="phone" status={engineStatus("stopped")} />)
+    expect(on).toContain("不起作用")
+    expect(on).toContain("未载入（通话时自动载入）")
+    expect(renderToStaticMarkup(<SpeakSection {...speakProps} onDemand mode="phone" status={engineStatus("starting")} />)).toContain("载入中…")
+    const off = renderToStaticMarkup(<SpeakSection {...speakProps} mode="phone" status={engineStatus("stopped")} />)
+    expect(off).not.toContain("不起作用")
+    expect(off).toContain("未启动")
   })
 })
 

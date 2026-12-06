@@ -5,6 +5,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { ChevronDown } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { SegmentedRow, SwitchGroup, SwitchRow } from "@/components/switch-rows"
+import { LOADING_TEXT, NOT_LOADED_TEXT } from "@/lib/on-demand"
 import { type CallMode, MAC_OUTPUT_OPTIONS, speakOutputFor } from "@/lib/call-mode"
 import type { HealthStatus } from "@/lib/health"
 import { speakClient } from "@/lib/speak-client"
@@ -20,6 +21,11 @@ const ENGINE: Record<LocalTtsState, [string, Tone]> = {
   starting: ["启动中", "busy"],
   ready: ["就绪", "ok"],
   error: ["出错", "bad"],
+}
+function engineText(state: LocalTtsState, onDemand: boolean | undefined): [string, Tone] {
+  if (onDemand && state === "stopped") return [NOT_LOADED_TEXT, "idle"]
+  if (onDemand && state === "starting") return [LOADING_TEXT, "busy"]
+  return ENGINE[state]
 }
 const INJECTION: Record<InjectionState, [string, Tone]> = {
   off: ["未开始", "idle"],
@@ -192,9 +198,10 @@ interface Props {
   glossaryCount: number
   mode: CallMode
   micDeviceName?: string
+  onDemand?: boolean
 }
 
-export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsChange, status, error, onStatus, model, onModelChange, modelStatus, glossaryCount, mode, micDeviceName }: Props) {
+export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsChange, status, error, onStatus, model, onModelChange, modelStatus, glossaryCount, mode, micDeviceName, onDemand }: Props) {
   const set = <K extends keyof SpeakSettings>(key: K, value: SpeakSettings[K]) => onSettingsChange({ ...settings, [key]: value })
   const onMac = mode === "mac"
 
@@ -233,7 +240,7 @@ export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsCha
               onChange={(value) => set("leadIn", Number(value) as LeadIn)}
             />
           )}
-          <SwitchRow label="预热引擎" checked={settings.prewarm} onChange={(value) => set("prewarm", value)} />
+          <SwitchRow label="预热引擎" hint={onDemand ? "「本地模型只在通话时载入」开着，引擎随通话载入，这一项不起作用" : undefined} disabled={onDemand} checked={settings.prewarm} onChange={(value) => set("prewarm", value)} />
           <SegmentedRow
             label="生成时机"
             value={settings.synthTiming}
@@ -280,7 +287,7 @@ export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsCha
           <div className="mt-1 flex flex-col border-t pt-1">
             {status ? (
               <>
-                <StatusRow name="引擎" state={ENGINE[status.engine.state]} message={status.engine.message} />
+                <StatusRow name="引擎" state={engineText(status.engine.state, onDemand)} message={status.engine.message} />
                 {!onMac && (
                   <>
                     <StatusRow name="通话" state={CALL[status.call.state]} message={status.call.message} />

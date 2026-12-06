@@ -19,6 +19,7 @@ type TranslationSource = "sim" | "model" | "plamo"
 
 export interface SwitchPanelProps {
   recording: boolean
+  memory: { onDemand: boolean; onChange: (on: boolean) => void }
   callMode: CallModeProps
   virtualMic: VirtualMicProps
   capture: { autoGain: boolean; onAutoGainChange: (on: boolean) => void; monitoring: boolean; onMonitoringChange: (on: boolean) => void }
@@ -73,6 +74,7 @@ export interface SwitchPanelProps {
   }
   speak: {
     micDeviceName?: string
+    onDemand?: boolean
     enabled: boolean
     onEnabledChange: (enabled: boolean) => void
     settings: SpeakSettings
@@ -288,12 +290,26 @@ function ExperimentGroup({ recording, value }: Part<"experiments">) {
   )
 }
 
+export function MemoryGroup({ value }: { value: SwitchPanelProps["memory"] }) {
+  return (
+    <SwitchGroup title="内存">
+      <SwitchRow
+        label="本地模型只在通话时载入"
+        hint="没打电话时不占本地内存：开始录音或检测到通话才载入识别、翻译、语音三个本地模型，停止且没有通话 20 秒后释放。第一句要等模型载入"
+        checked={value.onDemand}
+        onChange={value.onChange}
+      />
+    </SwitchGroup>
+  )
+}
+
 /** The groups follow the pipeline, from capture to the last stage. */
 export function SwitchPanelBody(props: SwitchPanelProps) {
   const { recording } = props
   return (
     <div className="flex flex-col">
       {recording && <p className="pb-1 text-xs text-muted-foreground">录音中，灰色的开关停止后才能改。</p>}
+      <MemoryGroup value={props.memory} />
       <CallModeGroup recording={recording} value={props.callMode} />
       <CaptureGroup recording={recording} value={props.capture} />
       <OtherGroup recording={recording} value={props.other} />

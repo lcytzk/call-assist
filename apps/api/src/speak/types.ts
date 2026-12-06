@@ -19,6 +19,8 @@ export interface SpeakConfig {
   strategy: InjectStrategy
   /** Injection starts and stops with the call recording; off means the user does it. */
   autoInject: boolean
+  /** Set only by a page whose 「本地模型只在通话时载入」 is on: true loads the engine now, false lets it go; absent keeps the engine as 预热引擎 says. */
+  hold?: boolean
   serial?: string
 }
 

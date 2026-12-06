@@ -233,3 +233,39 @@ describe("SpeakService playing to the other party", () => {
     expect(played[0]).toEqual(SENTENCE_WAV)
   })
 })
+
+describe("SpeakService with the engine loaded on demand", () => {
+  it("keeps today's behaviour without a hold: 预热引擎 decides", () => {
+    service.configure({ enabled: true, prewarm: false })
+    expect(engine.starts).toBe(0)
+    service.configure({ prewarm: true })
+    expect(engine.starts).toBe(1)
+  })
+
+  it("loads the engine when held and lets it go when not, whatever 预热引擎 says", () => {
+    service.configure({ enabled: true, prewarm: false, hold: true })
+    expect(engine.state).toBe("ready")
+    service.configure({ prewarm: true, hold: false })
+    expect(engine.state).toBe("stopped")
+    service.configure({ hold: undefined })
+    expect(engine.state).toBe("ready")
+  })
+
+  it("lets the engine go 20 s after a sentence made outside a call", async () => {
+    service.configure({ enabled: true, hold: false })
+    await service.synthesize("こんにちは")
+    expect(engine.state).toBe("ready")
+    await settle(19_000)
+    expect(engine.state).toBe("ready")
+    await settle(1500)
+    expect(engine.state).toBe("stopped")
+  })
+
+  it("accepts hold over HTTP, and null to go back to the old behaviour", async () => {
+    const put = (body: object) => speakRoutes(service).request("/config", { method: "PUT", body: JSON.stringify(body) })
+    await put({ enabled: true, hold: true })
+    expect(service.status.config.hold).toBe(true)
+    await put({ hold: null })
+    expect(service.status.config.hold).toBeUndefined()
+  })
+})

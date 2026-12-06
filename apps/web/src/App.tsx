@@ -19,6 +19,8 @@ import { useInjectionState } from "@/hooks/use-injection-state"
 import { useCapture } from "@/hooks/use-capture"
 import { useDesktop } from "@/hooks/use-desktop"
 import { useDevices } from "@/hooks/use-devices"
+import { onDemandStatus } from "@/lib/on-demand"
+import { useLinger } from "@/hooks/use-linger"
 import { usePhoneLossStop } from "@/hooks/use-phone-loss-stop"
 import { useLocalAsr } from "@/hooks/use-local-asr"
 import { useLocalMt } from "@/hooks/use-local-mt"
@@ -33,7 +35,7 @@ import { savedOpening, savedPrep } from "@/lib/prep"
 import { loadPreferences, parseKeyterms, savedDockLayout, savedPinned, savedReplyPauseMs, savedSource, savedSwitchPanelOpen, savedTidyOriginal, savePreferences } from "@/lib/preferences"
 import type { ReplyProvider } from "@/lib/reply-client"
 import { useKeyChecks } from "@/lib/key-check-store"
-import { healthStatus, localHealth, recognitionHealth, replyHealth } from "@/lib/health"
+import { type HealthStatus, healthStatus, localHealth, recognitionHealth, replyHealth } from "@/lib/health"
 import { MODEL_USE_LABEL, modelUse } from "@/lib/model-use"
 import { choiceKey, DEFAULT_RECOGNIZER, effectiveMicMode, parseChoice, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer, suppliesChinese, CHINESE_UNSUPPORTED, UTTERANCE_UNSUPPORTED } from "@/lib/recognizers"
 import { replyProviderLabel } from "@/lib/reply-providers"
@@ -47,6 +49,8 @@ import { macAppName, resolveMacApp } from "@/lib/mac-apps"
 import { ORDINARY_CALL, PHONE_SOUND } from "@/lib/sources"
 
 const TOPIC_SYNC_DELAY_MS = 600
+/** The same moment the backend gives a page that vanished before it lets go of a model. */
+const LOCAL_RELEASE_GRACE_MS = 20_000
 const TOPIC_PLACEHOLDER = "想预约明天晚上 7 点 2 个人，问需不需要订金，有没有包间"
 
 export function App() {
@@ -101,6 +105,11 @@ export function App() {
   const [dockResetCount, setDockResetCount] = useState(0)
   const [otherDraft, setOtherDraft] = useState("")
   const [mineDraft, setMineDraft] = useState("")
+  const [localOnDemand, setLocalOnDemand] = useState(() => loadPreferences().localOnDemand === true)
+  const [recordingNow, setRecordingNow] = useState(false)
+  const [inCall, setInCall] = useState(false)
+  const callLingering = useLinger(recordingNow || inCall, LOCAL_RELEASE_GRACE_MS)
+  const localHold = !localOnDemand || callLingering
   const [micMode, setMicMode] = useState<"realtime" | "utterance">(() => (loadPreferences().micMode === "utterance" ? "utterance" : "realtime"))
   const [micMuted, setMicMuted] = useState(false)
   const [speakModel, setSpeakModel] = useState(() => savedSpeakModel(loadPreferences()))
@@ -108,11 +117,12 @@ export function App() {
   const [micLanguageChoice, setMicLanguageChoice] = useState<"ja" | "zh">(() => (loadPreferences().micLanguage === "zh" ? "zh" : "ja"))
   const [switchPanelOpen, setSwitchPanelOpen] = useState(() => savedSwitchPanelOpen(loadPreferences()))
   const [switchSheetOpen, setSwitchSheetOpen] = useState(false)
-  const speakBackend = useSpeak(speakForMe, speakSettings, onMac ? undefined : activeSerial)
+  const speakBackend = useSpeak(speakForMe, speakSettings, onMac ? undefined : activeSerial, localOnDemand ? localHold : undefined)
   const virtualMic = useVirtualMic(onMac, virtualMicChoice, setVirtualMicChoice)
   const providers = useProviders()
   const recognizer = recognizerById(recognizerChoice ?? DEFAULT_RECOGNIZER)
-  const localAsr = useLocalAsr(recognize && recognizer.local === true)
+  const withOnDemand = (isLocal: boolean, status: HealthStatus) => (isLocal ? onDemandStatus(localOnDemand, status) : status)
+  const localAsr = useLocalAsr(recognize && recognizer.local === true && localHold)
   const providerTranslates = recognize && suppliesChinese(recognizer, translate)
   const usedMicMode = effectiveMicMode(micMode, recognizer)
   const micActive = micEnabled && recognize
@@ -125,7 +135,7 @@ export function App() {
   const { conversation } = host
   const localMtWanted = localTranslation && translateByModel && !providerTranslates
   const speakLocalWanted = speakForMe && speakModel === "plamo"
-  const localMt = useLocalMt(host.translator, localMtWanted || speakLocalWanted)
+  const localMt = useLocalMt(host.translator, (localMtWanted || speakLocalWanted) && localHold)
   const serialLocalAvailable = recognize && recognizer.local === true && localMtWanted
   const serialLocal = serialLocalChoice && serialLocalAvailable
   const keyterms = useMemo(() => parseKeyterms(keytermsText), [keytermsText])
@@ -223,10 +233,16 @@ export function App() {
       speakModel,
       speak: speakSettings,
       switchPanelOpen,
+      localOnDemand,
     })
-  }, [callMode, macAppChoice, virtualMicChoice, speakForMe, speakModel, speakSettings, switchPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, muteMicWhileOther, dropEchoLines, serialLocalChoice, micMode, micLanguageChoice, pinned, dockLayout])
+  }, [callMode, macAppChoice, virtualMicChoice, speakForMe, speakModel, speakSettings, switchPanelOpen, localOnDemand, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, muteMicWhileOther, dropEchoLines, serialLocalChoice, micMode, micLanguageChoice, pinned, dockLayout])
 
   const { recording, sendTopic } = capture
+  const backendInCall = speakBackend.status?.call.state === "in-call"
+  useEffect(() => {
+    setRecordingNow(recording)
+    setInCall(backendInCall)
+  }, [recording, backendInCall])
   const phoneLost = usePhoneLossStop({ recording, active: !onMac, devices, serial: activeSerial, stop: capture.stop })
   useEffect(() => {
     recordingRef.current = recording
@@ -284,13 +300,14 @@ export function App() {
     />
   )
 
-  const recognitionState = healthStatus(recognitionHealth(recognizer, providers.configured, keyChecks, localAsr.status))
+  const recognitionState = withOnDemand(recognizer.local === true, healthStatus(recognitionHealth(recognizer, providers.configured, keyChecks, localAsr.status)))
   const replyState = replyHealth(replyProvider, providers.configured, snapshot, keyChecks)
   const speakProvider = cloudProvider(speakModel)
-  const speakModelStatus = healthStatus(speakProvider ? replyHealth(speakProvider, providers.configured, snapshot, keyChecks) : localHealth(localMt.status))
+  const speakModelStatus = speakProvider ? healthStatus(replyHealth(speakProvider, providers.configured, snapshot, keyChecks)) : withOnDemand(true, healthStatus(localHealth(localMt.status)))
   const switchBody = (
     <SwitchPanelBody
       recording={recording}
+      memory={{ onDemand: localOnDemand, onChange: setLocalOnDemand }}
       callMode={{
         mode: callMode,
         onModeChange: setCallMode,
@@ -345,7 +362,7 @@ export function App() {
         providerTranslates,
         source: translator,
         onSourceChange: setTranslator,
-        localStatus: healthStatus(localHealth(localMt.status)),
+        localStatus: withOnDemand(true, healthStatus(localHealth(localMt.status))),
         serialLocal,
         serialLocalAvailable,
         onSerialLocalChange: setSerialLocal,
@@ -360,7 +377,7 @@ export function App() {
         difficulty,
         onDifficultyChange: setDifficulty,
       }}
-      speak={{ enabled: speakForMe, onEnabledChange: (on) => setReplyModes((modes) => withSpeakForMe(modes, on)), settings: speakSettings, onSettingsChange: setSpeakSettings, status: speakBackend.status, error: speakBackend.error, onStatus: speakBackend.setStatus, model: speakModel, onModelChange: setSpeakModel, modelStatus: speakModelStatus, glossaryCount: glossaryFromWords(prep?.words).length, micDeviceName: capture.micState.kind === "live" ? capture.micState.label : undefined }}
+      speak={{ enabled: speakForMe, onEnabledChange: (on) => setReplyModes((modes) => withSpeakForMe(modes, on)), settings: speakSettings, onSettingsChange: setSpeakSettings, status: speakBackend.status, error: speakBackend.error, onStatus: speakBackend.setStatus, model: speakModel, onModelChange: setSpeakModel, modelStatus: speakModelStatus, glossaryCount: glossaryFromWords(prep?.words).length, micDeviceName: capture.micState.kind === "live" ? capture.micState.label : undefined, onDemand: localOnDemand }}
       experiments={{ ordinaryCall: source === ORDINARY_CALL, onOrdinaryCallChange: (on) => setSource(on ? ORDINARY_CALL : PHONE_SOUND) }}
     />
   )

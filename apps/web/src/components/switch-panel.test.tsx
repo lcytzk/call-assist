@@ -14,6 +14,7 @@ const ok = { tone: "ok" as const, text: "可用" }
 
 const baseProps: SwitchPanelProps = {
   recording: false,
+  memory: { onDemand: false, onChange: noop },
   callMode: { mode: "phone", onModeChange: noop, mac: { apps: [], selected: undefined, onSelect: noop, onRefresh: noop, loading: false, error: undefined, status: ok } },
   virtualMic: {
     devices: undefined,
@@ -191,5 +192,14 @@ describe("代我说日语 translation model", () => {
   it("shows the local engine's state under the row when PLaMo is chosen", () => {
     const html = section(render({ speak: { ...baseProps.speak, model: "plamo" } }), "代我说日语")
     expect(html).toContain("本地 PLaMo：可用")
+  })
+})
+
+describe("内存 group", () => {
+  it("is a switch at the top of the panel, off by default", () => {
+    const html = renderToStaticMarkup(<SwitchPanelBody {...baseProps} />)
+    expect(html).toContain("本地模型只在通话时载入")
+    expect(html.indexOf("内存")).toBeGreaterThan(-1)
+    expect(html.indexOf("内存")).toBeLessThan(html.indexOf("通话方式"))
   })
 })

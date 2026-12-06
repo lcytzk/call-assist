@@ -9,7 +9,7 @@ const POLL_MS = 1500
  * Keeps the backend in step with the switches and reports its status while the feature is on.
  * A page that has it off does not turn it off on load: another page may have it on.
  */
-export function useSpeak(enabled: boolean, settings: SpeakSettings, serial: string | undefined) {
+export function useSpeak(enabled: boolean, settings: SpeakSettings, serial: string | undefined, hold?: boolean) {
   const [status, setStatus] = useState<SpeakStatus>()
   const [error, setError] = useState<string>()
   const wasEnabled = useRef(false)
@@ -19,10 +19,10 @@ export function useSpeak(enabled: boolean, settings: SpeakSettings, serial: stri
     if (!enabled && !wasEnabled.current) return
     wasEnabled.current = enabled
     speakClient
-      .configure({ enabled, synthesize, prewarm, strategy, autoInject, serial })
+      .configure({ enabled, synthesize, prewarm, strategy, autoInject, serial, hold: hold ?? null })
       .then((next) => (setStatus(next), setError(undefined)))
       .catch((failure: Error) => setError(failure.message))
-  }, [enabled, synthesize, prewarm, strategy, autoInject, serial])
+  }, [enabled, synthesize, prewarm, strategy, autoInject, serial, hold])
 
   useEffect(() => {
     if (!enabled) return

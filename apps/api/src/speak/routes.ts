@@ -9,6 +9,8 @@ const leadInOf = (body: Record<string, unknown>) => clampLeadIn(body.leadIn)
 function parseConfig(body: Record<string, unknown>): Partial<SpeakConfig> {
   const change: Partial<SpeakConfig> = {}
   for (const key of ["enabled", "synthesize", "prewarm", "autoInject"] as const) if (typeof body[key] === "boolean") change[key] = body[key]
+  if (typeof body.hold === "boolean") change.hold = body.hold
+  else if (body.hold === null) change.hold = undefined
   if (body.strategy === "keep-open" || body.strategy === "per-utterance") change.strategy = body.strategy
   if (typeof body.serial === "string") change.serial = body.serial || undefined
   return change
