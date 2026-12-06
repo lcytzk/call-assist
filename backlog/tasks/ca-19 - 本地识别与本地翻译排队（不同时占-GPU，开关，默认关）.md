@@ -4,6 +4,7 @@ title: 本地识别与本地翻译排队（不同时占 GPU，开关，默认关
 status: In Progress
 assignee: []
 created_date: '2026-12-06 01:38'
+updated_date: '2026-12-06 01:41'
 labels: []
 dependencies: []
 type: enhancement
@@ -18,8 +19,14 @@ ordinal: 19000
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 开关面板有「识别和翻译排队」开关，默认关；关时行为与现在完全一致（有测试守着）
-- [ ] #2 开时本地识别与本地翻译任一时刻最多一个在跑；锁空出来时等着的翻译先于识别
-- [ ] #3 录音中开关灰掉，随 begin 配置生效；只在识别=本地 Qwen 且翻译=本地 PLaMo 时可用
-- [ ] #4 单元测试通过，verify_launch 通过，DESIGN.md 写明
+- [x] #1 开关面板有「识别和翻译排队」开关，默认关；关时行为与现在完全一致（有测试守着）
+- [x] #2 开时本地识别与本地翻译任一时刻最多一个在跑；锁空出来时等着的翻译先于识别
+- [x] #3 录音中开关灰掉，随 begin 配置生效；只在识别=本地 Qwen 且翻译=本地 PLaMo 时可用
+- [x] #4 单元测试通过，verify_launch 通过，DESIGN.md 写明
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+已上线（1bcaab1 / 0c1a767）。效果待用户真实通话对比：开关开/关各一通，看「定稿 / 翻译」耗时。开头两句 10–14 s 的原因未查清，待离线回放实测。
+<!-- SECTION:NOTES:END -->
