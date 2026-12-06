@@ -228,16 +228,16 @@ export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsCha
           />
           {model === "plamo" && <PlamoRows settings={settings.plamo} onChange={(plamo) => set("plamo", plamo)} glossaryCount={glossaryCount} />}
           {settings.synthesize && (
-            <SegmentedRow<LeadIn>
+            <SegmentedRow<`${LeadIn}`>
               label="开头留白"
               hint="语音前先留一段静音；蓝牙耳机醒得慢，开头几个音会被吞掉时调大"
-              value={settings.leadIn}
+              value={`${settings.leadIn}` as `${LeadIn}`}
               options={[
-                { value: 0.1, label: "0.1 秒" },
-                { value: 0.3, label: "0.3 秒" },
-                { value: 0.5, label: "0.5 秒" },
+                { value: "0.1", label: "0.1 秒" },
+                { value: "0.3", label: "0.3 秒" },
+                { value: "0.5", label: "0.5 秒" },
               ]}
-              onChange={(value) => set("leadIn", value)}
+              onChange={(value) => set("leadIn", Number(value) as LeadIn)}
             />
           )}
           <SwitchRow label="预热引擎" checked={settings.prewarm} onChange={(value) => set("prewarm", value)} />

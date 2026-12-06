@@ -153,7 +153,7 @@ describe("a line the user has said for them", () => {
 
 describe("correcting the recognised Chinese", () => {
   it("translates the same line again with the new text, replacing the Japanese and the sound, then follows the timings", async () => {
-    const { flow, current, calls, inputs, line, recorded } = setup({ playTiming: "auto" })
+    const { flow, current, inputs, line, recorded } = setup({ playTiming: "auto" })
     flow.submit("两位")
     await vi.waitFor(() => expect(line().state).toBe("played"))
     const id = line().id
