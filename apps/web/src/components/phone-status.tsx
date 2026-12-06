@@ -1,7 +1,7 @@
 import type { AdbDevice, DevicesResponse } from "@api/types"
 import { Button } from "@workspace/ui/components/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@workspace/ui/components/select"
-import { RefreshCw, Smartphone, TriangleAlert } from "lucide-react"
+import { RefreshCw, Smartphone, TriangleAlert, X } from "lucide-react"
 
 interface Props {
   devices?: DevicesResponse
@@ -104,6 +104,19 @@ export function PhoneAlerts({ devices, fetchError, serial }: Pick<Props, "device
           这台手机是 Android {current?.androidVersion}，scrcpy 的音频采集需要 Android 11 以上。
         </p>
       )}
+    </div>
+  )
+}
+
+/** Shown after the recording stopped by itself because the phone went away. */
+export function PhoneLostNotice({ onDismiss }: { onDismiss: () => void }) {
+  return (
+    <div role="status" className="flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs leading-snug text-amber-800 dark:text-amber-200">
+      <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1">手机已断开，已自动停止录音</span>
+      <Button variant="ghost" size="icon-xs" aria-label="关闭提示" onClick={onDismiss}>
+        <X aria-hidden />
+      </Button>
     </div>
   )
 }

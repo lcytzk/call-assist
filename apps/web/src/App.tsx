@@ -7,7 +7,7 @@ import { ConversationPanel } from "@/components/conversation-panel"
 import { DetailsDialog } from "@/components/details-dialog"
 import { CaptureErrorAlert } from "@/components/meters-card"
 import { MacAppAlert, MacAppBadge } from "@/components/mac-status"
-import { PhoneAlerts, PhoneBadge } from "@/components/phone-status"
+import { PhoneAlerts, PhoneBadge, PhoneLostNotice } from "@/components/phone-status"
 import { OpeningCard } from "@/components/opening-card"
 import { PhrasesCard, WordsCard } from "@/components/prep-card"
 import { SwitchDock, SwitchPanelBody, SwitchSheet } from "@/components/switch-panel"
@@ -19,6 +19,7 @@ import { useInjectionState } from "@/hooks/use-injection-state"
 import { useCapture } from "@/hooks/use-capture"
 import { useDesktop } from "@/hooks/use-desktop"
 import { useDevices } from "@/hooks/use-devices"
+import { usePhoneLossStop } from "@/hooks/use-phone-loss-stop"
 import { useLocalAsr } from "@/hooks/use-local-asr"
 import { useLocalMt } from "@/hooks/use-local-mt"
 import { useMacApps, useVirtualMic } from "@/hooks/use-mac"
@@ -226,6 +227,7 @@ export function App() {
   }, [callMode, macAppChoice, virtualMicChoice, speakForMe, speakModel, speakSettings, switchPanelOpen, source, activeSerial, autoGain, recognizerChoice, recognize, suggestReply, translateByModel, translator, translate, topic, prep, opening, openingCollapsed, tidyOriginal, keytermsText, replyProvider, deepseekModel, deepseekThinking, difficulty, replyPauseMs, micEnabled, micDeviceId, micGate, otherGate, muteMicWhileOther, dropEchoLines, serialLocalChoice, micMode, micLanguageChoice, pinned, dockLayout])
 
   const { recording, sendTopic } = capture
+  const phoneLost = usePhoneLossStop({ recording, active: !onMac, devices, serial: activeSerial, stop: capture.stop })
   useEffect(() => {
     recordingRef.current = recording
   }, [recording])
@@ -425,6 +427,7 @@ export function App() {
           alerts={
             <>
               {onMac ? <MacAppAlert status={macStatus} /> : <PhoneAlerts devices={devices} fetchError={fetchError} serial={activeSerial} />}
+              {phoneLost.lost && <PhoneLostNotice onDismiss={phoneLost.dismiss} />}
               <CaptureErrorAlert error={capture.error} />
               {capture.monitorError && (
                 <p role="alert" className="text-xs text-destructive">

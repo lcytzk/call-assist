@@ -129,6 +129,7 @@
 
 - `DeviceWatcher` 长期运行一个 `adb track-devices -l`（退出了 1 秒后重启），解析长度前缀帧，维护设备状态；model / Android 版本每台新手机只读一次。变化通过 `GET /api/devices/events`（SSE）推给页面，页面另外每 5 秒轮询 `/api/devices` 并在标签页重新可见时刷新；手动刷新按钮保留（`?refresh=1` 直接问 adb）。
 - `ResilientCapture` 包着 `AndroidCapture`：手机从 watcher 看不到 / 变成 offline 时立刻停掉当前采集，等 watcher 报告手机回来，再用新的 scid 重新采集同一来源，直到用户停止。socket 意外结束同样重来。停不掉的东西（手机离线时 `forward --remove`、`pkill`）记下来，手机回来后补做。
+- **手机断开自动停止录音**（手机 USB 模式，Mac 模式不变）：后端的重连逻辑不变（socket 意外结束而手机还在时照旧重连）。但页面（`hooks/use-phone-loss-stop.ts`、`lib/phone-loss.ts`）在录音中看到开始录音时用的那台手机从设备列表里消失或变成 offline / unauthorized，且 3 秒内（`PHONE_LOSS_GRACE_MS`，用来忽略 adb 抖动）没回来，就调用和「停止」按钮同一个 `capture.stop`：保存、裁剪、存对话、释放本地 worker、停掉代我说注入和麦克风送进通话，全都和手动停止一样。状态区出一条「手机已断开，已自动停止录音」（`PhoneLostNotice`，可关闭，下次开始录音时自动消失）。手机回来后照旧预热，但不会自己开始录音。设备列表还没加载或取不到时不算断开。
 - **静音不是断流**：判断断了只看手机是否在、server 是否关了 socket、手机是否拒绝，不看有没有声音。
 - 手机明确拒绝这个来源（流头 codec id 0 / 1，例如普通电话来源不被允许）且从没成功过时不重试，直接报错；手机在、但连续 5 次启动都没成功时也报错，避免无限空转。
 
