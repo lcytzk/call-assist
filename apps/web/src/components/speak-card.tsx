@@ -69,6 +69,50 @@ function Editor({ line, flow, onClose }: { line: SpeakLine; flow: SpeakFlow; onC
   )
 }
 
+/** What the user said in Chinese, kept beside the translation because the recognition can be wrong; the pencil corrects it and translates the same line again. */
+function OriginalRow({ line, flow, busy }: { line: SpeakLine; flow: SpeakFlow; busy: boolean }) {
+  const [text, setText] = useState<string>()
+  const close = () => setText(undefined)
+  if (text === undefined) {
+    return (
+      <div className="flex min-w-0 flex-1 items-center gap-1">
+        <p className="min-w-0 truncate text-xs text-muted-foreground" title={line.zh}>
+          <SourceTag kind="original" />
+          {line.zh}
+        </p>
+        <Button variant="ghost" size="icon-xs" aria-label="编辑原话" title={busy ? "处理中，稍后再改" : "编辑原话：识别错了就改，改完重新翻译"} disabled={busy} onClick={() => setText(line.zh)}>
+          <Pencil aria-hidden />
+        </Button>
+      </div>
+    )
+  }
+  return (
+    <form
+      className="flex min-w-0 flex-1 items-center gap-1.5"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void flow.editOriginal(line.id, text)
+        close()
+      }}
+    >
+      <input
+        autoFocus
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => event.key === "Escape" && close()}
+        aria-label="编辑原话"
+        className="h-7 min-w-0 flex-1 rounded-lg border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+      <Button type="submit" size="xs" disabled={!text.trim()}>
+        重新翻译
+      </Button>
+      <Button type="button" size="xs" variant="ghost" onClick={close}>
+        取消
+      </Button>
+    </form>
+  )
+}
+
 interface CardProps {
   line: SpeakLine
   flow: SpeakFlow
@@ -84,10 +128,7 @@ function LineCard({ line, flow, synthesize, backTranslate }: CardProps) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-center gap-2">
-        <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={line.zh}>
-          <SourceTag kind="original" />
-          {line.zh}
-        </p>
+        <OriginalRow key={line.zh} line={line} flow={flow} busy={busy} />
         <EngineTag engine={line.engine} />
         <StateLabel line={line} />
         <Button variant="ghost" size="icon-xs" aria-label="删除这句" title="从卡片上去掉" onClick={() => flow.dismiss(line.id)}>

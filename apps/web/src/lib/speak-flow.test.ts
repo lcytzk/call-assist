@@ -150,3 +150,57 @@ describe("a line the user has said for them", () => {
     expect(inputs[0].backTranslate).toBe(false)
   })
 })
+
+describe("correcting the recognised Chinese", () => {
+  it("translates the same line again with the new text, replacing the Japanese and the sound, then follows the timings", async () => {
+    const { flow, current, calls, inputs, line, recorded } = setup({ playTiming: "auto" })
+    flow.submit("两位")
+    await vi.waitFor(() => expect(line().state).toBe("played"))
+    const id = line().id
+    const first = line().audioId
+    current.engine = "deepseek"
+    await flow.editOriginal(id, "三位")
+    expect(inputs.at(-1)).toMatchObject({ text: "三位" })
+    expect(flow.getSnapshot().lines).toHaveLength(1)
+    expect(line()).toMatchObject({ id, zh: "三位", engine: "deepseek" })
+    expect(line().audioId).not.toBe(first)
+    expect(recorded.at(-1)).toMatchObject({ engine: "deepseek", said: false })
+  })
+
+  it("does nothing for unchanged or empty text", async () => {
+    const { flow, calls, line } = setup()
+    flow.submit("两位")
+    await vi.waitFor(() => expect(line().state).toBe("ready"))
+    const before = calls.length
+    await flow.editOriginal(line().id, " 两位 ")
+    await flow.editOriginal(line().id, "  ")
+    expect(calls).toHaveLength(before)
+  })
+
+  it("makes the sound again for a line that was already said but does not play it by itself", async () => {
+    const { flow, calls, line } = setup({ playTiming: "auto" })
+    flow.submit("两位")
+    await vi.waitFor(() => expect(line().state).toBe("played"))
+    const before = calls.length
+    await flow.editOriginal(line().id, "三位")
+    expect(calls.slice(before)).toEqual(["translate", "synthesize"])
+    expect(line()).toMatchObject({ state: "ready", said: false })
+  })
+
+  it("plays by itself after a correction when the line was never said", async () => {
+    const { flow, calls, line, settings } = setup({ synthTiming: "manual", playTiming: "auto" })
+    flow.submit("两位")
+    await vi.waitFor(() => expect(line().state).toBe("translated"))
+    settings.synthTiming = "auto"
+    await flow.editOriginal(line().id, "三位")
+    expect(calls.at(-1)).toBe("play:phone")
+  })
+
+  it("only changes the text of a draft, and not while the line is busy", async () => {
+    const { flow, calls, line } = setup({ autoTranslate: false })
+    flow.hear("两位")
+    await flow.editOriginal(line().id, "三位")
+    expect(line()).toMatchObject({ state: "draft", zh: "三位" })
+    expect(calls).toEqual([])
+  })
+})

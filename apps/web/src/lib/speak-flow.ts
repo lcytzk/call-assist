@@ -115,11 +115,20 @@ export class SpeakFlow {
     return id
   }
 
-  async translate(id: string): Promise<void> {
+  /** The recognised Chinese corrected by hand: the same line is translated again (a draft still waits for 翻译); one that was already said is not played again by itself. */
+  async editOriginal(id: string, zh: string): Promise<void> {
+    const line = this.find(id)
+    const text = zh.trim()
+    if (!line || !text || text === line.zh || BUSY.includes(line.state)) return
+    this.update(id, { zh: text })
+    if (line.state !== "draft") await this.translate(id, !line.said)
+  }
+
+  async translate(id: string, playAfter = true): Promise<void> {
     const line = this.find(id)
     if (!line || BUSY.includes(line.state)) return
     const { backTranslate } = this.deps.settings()
-    this.update(id, { state: "translating", message: undefined, failedStep: undefined, audioId: undefined })
+    this.update(id, { state: "translating", message: undefined, failedStep: undefined, audioId: undefined, said: false })
     try {
       const { topic, keyterms, difficulty } = this.deps.context()
       const { result, roundTripMs, engine } = await this.deps.translate({ text: line.zh, topic, keyterms, difficulty, turns: this.deps.turns(id), backTranslate })
@@ -129,7 +138,7 @@ export class SpeakFlow {
       return this.fail(id, "translate", error)
     }
     const { synthesize, synthTiming } = this.deps.settings()
-    if (synthesize && synthTiming === "auto") await this.synthesize(id)
+    if (synthesize && synthTiming === "auto") await this.synthesize(id, playAfter ? undefined : false)
   }
 
   /** The Japanese edited by hand: the sound made from the old text is dropped. */

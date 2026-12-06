@@ -38,3 +38,18 @@ describe("SpeakCard line sources", () => {
     expect(html).toContain("把译出的日语再翻回中文，用来核对意思有没有偏")
   })
 })
+
+describe("SpeakCard original line", () => {
+  const line = { id: "a", zh: "两位", state: "played" as const, ja: "ふたりです。", reading: { chunks: [], kana: "ふたりです。" }, said: true }
+
+  it("keeps the Chinese with a pencil beside it, even after the line was said", () => {
+    const html = card(true, [line])
+    expect(html).toContain("两位")
+    expect(html).toContain('aria-label="编辑原话"')
+    expect(html).not.toContain("<input")
+  })
+
+  it("greys the pencil while the line is being worked on", () => {
+    expect(card(true, [{ ...line, state: "translating" as const }])).toMatch(/aria-label="编辑原话"[^>]*disabled|disabled[^>]*aria-label="编辑原话"/)
+  })
+})

@@ -994,6 +994,16 @@ describe("lines said for the user (代我说日语)", () => {
     expect(sent[1]).toMatchObject({ id: "sp1", kind: "speak", said: true })
   })
 
+  it("is changed in place, not repeated, when the Chinese is corrected and the line translated again", () => {
+    const { conversation, sent } = build()
+    conversation.recordSpeakLine({ id: "sp1", ja: "ふたりです。", zh: "两位。", fromZh: "两个人", said: true, engine: "deepseek" })
+    conversation.recordSpeakLine({ id: "sp1", ja: "さんにんです。", zh: "三位。", fromZh: "三个人", said: false, engine: "plamo" })
+    const entries = conversation.getSnapshot().entries
+    expect(entries).toHaveLength(1)
+    expect(entries[0]).toMatchObject({ id: "sp1", text: "さんにんです。", zh: "三位。", fromZh: "三个人", said: false, engine: "plamo" })
+    expect(sent.at(-1)).toMatchObject({ id: "sp1", kind: "speak", text: "さんにんです。", fromZh: "三个人", said: false, engine: "plamo" })
+  })
+
   it("is part of what the suggested reply sees only once it was really said", async () => {
     const { conversation, inputs } = build()
     conversation.recordSpeakLine({ id: "sp1", ja: "ふたりです。", zh: "两位。", fromZh: "两个人", said: true })
