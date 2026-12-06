@@ -56,6 +56,8 @@ export interface ConversationContext extends ModelSwitches {
   localTranslation?: boolean
 }
 
+import type { PlamoSpeakRequest } from "./plamo-speak"
+
 export interface LocalSentence {
   text: string
   context?: string
@@ -65,6 +67,8 @@ export interface LocalSentence {
   direction?: "ja-zh" | "zh-ja"
   /** Translated without the conversation's history and kept out of it. */
   standalone?: boolean
+  /** Chinese into Japanese: the model's own parameters for it. */
+  speak?: PlamoSpeakRequest
 }
 
 export interface ConversationDeps {
@@ -297,9 +301,9 @@ export class Conversation {
   }
 
   /** A line said for the user: its Japanese is what the other party hears, so it counts as the user's turn once it has been said. */
-  recordSpeakLine(line: { id: string; ja: string; reading?: Reading; zh?: string; fromZh: string; said: boolean }): void {
+  recordSpeakLine(line: { id: string; ja: string; reading?: Reading; zh?: string; fromZh: string; said: boolean; engine?: TranscriptEntry["engine"] }): void {
     const known = this.entries.some((entry) => entry.id === line.id)
-    const fields = { text: line.ja, reading: line.reading, zh: line.zh, fromZh: line.fromZh, said: line.said }
+    const fields = { text: line.ja, reading: line.reading, zh: line.zh, fromZh: line.fromZh, said: line.said, engine: line.engine }
     if (known) this.patchLocal(line.id, fields)
     else {
       const at = this.now()

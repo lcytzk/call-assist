@@ -11,6 +11,7 @@ import { useDocked } from "@/hooks/use-docked"
 import type { Conversation, ConversationSnapshot } from "@/lib/conversation"
 import { formatEntryTime, formatSeconds } from "@/lib/format"
 import type { TypedMode } from "@/lib/reply-modes"
+import { EngineTag, SourceTag } from "@/components/source-tag"
 import { SPEAKER_STYLE } from "@/lib/speaker-style"
 
 const INPUT_CLASS =
@@ -115,12 +116,23 @@ function SpeakEntry({ entry }: { entry: TranscriptEntry }) {
       <div className={cn(BUBBLE, "rounded-tr-sm", SPEAKER_STYLE.me.bubble, !entry.said && "border-dashed")}>
         <BubbleHeader entry={entry} name="我（代说）" tone={SPEAKER_STYLE.me.label}>
           <Badge variant={entry.said ? "secondary" : "outline"}>{entry.said ? "已念" : "未念"}</Badge>
+          <EngineTag engine={entry.engine} />
         </BubbleHeader>
         <p className="text-base leading-relaxed font-medium break-words" lang="ja">
           {entry.text}
         </p>
-        {entry.zh && <p className="text-xs break-words text-muted-foreground">{entry.zh}</p>}
-        {entry.fromZh && <p className="text-xs break-words text-muted-foreground/70">你说：{entry.fromZh}</p>}
+        {entry.zh && (
+          <p className="text-xs break-words text-muted-foreground">
+            <SourceTag kind="back" engine={entry.engine} />
+            {entry.zh}
+          </p>
+        )}
+        {entry.fromZh && (
+          <p className="text-xs break-words text-muted-foreground/70">
+            <SourceTag kind="original" />
+            {entry.fromZh}
+          </p>
+        )}
       </div>
     </li>
   )

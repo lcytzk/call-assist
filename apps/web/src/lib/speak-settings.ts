@@ -1,4 +1,5 @@
 import type { Preferences } from "./preferences"
+import { DEFAULT_PLAMO_SPEAK, type PlamoSpeakSettings, savedPlamoSpeak } from "./plamo-speak"
 
 export interface SpeakSettings {
   output: "phone" | "mac"
@@ -13,6 +14,8 @@ export interface SpeakSettings {
   /** A Chinese line from the microphone is translated when it is finished, instead of waiting for 翻译. */
   autoTranslate: boolean
   backTranslate: boolean
+  /** Only used with the local PLaMo as the translation model. */
+  plamo: PlamoSpeakSettings
 }
 
 export const DEFAULT_SPEAK_SETTINGS: SpeakSettings = {
@@ -26,6 +29,7 @@ export const DEFAULT_SPEAK_SETTINGS: SpeakSettings = {
   prewarm: true,
   autoTranslate: true,
   backTranslate: true,
+  plamo: DEFAULT_PLAMO_SPEAK,
 }
 
 export function savedSpeakSettings(preferences: Preferences): SpeakSettings {
@@ -43,5 +47,6 @@ export function savedSpeakSettings(preferences: Preferences): SpeakSettings {
     prewarm: pick("prewarm", [true, false]),
     autoTranslate: pick("autoTranslate", [true, false]),
     backTranslate: pick("backTranslate", [true, false]),
+    plamo: savedPlamoSpeak(saved.plamo),
   }
 }

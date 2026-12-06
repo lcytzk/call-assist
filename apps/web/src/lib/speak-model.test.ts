@@ -1,6 +1,7 @@
 import type { SpeakTranslation } from "@api/reply/types"
 import { describe, expect, it } from "vitest"
 import type { LocalSentence } from "./conversation"
+import { DEFAULT_PLAMO_SPEAK } from "./plamo-speak"
 import { cloudProvider, savedSpeakModel, translateSpeakLocal } from "./speak-model"
 
 describe("savedSpeakModel", () => {
@@ -30,18 +31,30 @@ describe("translateSpeakLocal", () => {
       finalized.push({ raw, backTranslate })
       return { ja: raw.ja, zh: raw.back_zh } as SpeakTranslation
     }
-    return { sent, finalized, run: (input: Parameters<typeof translateSpeakLocal>[2]) => translateSpeakLocal(translate, finalize, input) }
+    return { sent, finalized, run: (input: Parameters<typeof translateSpeakLocal>[2], settings = DEFAULT_PLAMO_SPEAK, words?: { ja: string; zh: string }[]) => translateSpeakLocal(translate, finalize, input, settings, words) }
   }
 
   it("asks zh to ja without history, with the topic as context, then back-translates standalone", async () => {
     const { sent, finalized, run } = setup()
     const result = await run({ text: " 我们两个人 ", topic: " 预约晚餐 ", turns: [{ speaker: "other", text: "何名様ですか" }] })
     expect(sent).toEqual([
-      { conversation: 0, text: "我们两个人", context: "预约晚餐", direction: "zh-ja", standalone: true },
+      { conversation: 0, text: "我们两个人", context: "预约晚餐", direction: "zh-ja", standalone: true, speak: { form: "polite" } },
       { conversation: 0, text: "ふたりです。", context: undefined, direction: "ja-zh", standalone: true },
     ])
     expect(finalized).toEqual([{ raw: { ja: "ふたりです。", back_zh: "两位。" }, backTranslate: true }])
     expect(result.zh).toBe("两位。")
+  })
+
+  it("sends the topic only when it is a background, and the glossary from the prepared words", async () => {
+    const { sent, run } = setup()
+    await run({ text: "预约", topic: "餐厅", turns: [], backTranslate: false }, { ...DEFAULT_PLAMO_SPEAK, useTopic: false, easy: true }, [{ ja: "予約", zh: "预约" }])
+    expect(sent[0]).toMatchObject({ context: undefined, speak: { easy: true, glossary: [{ source: "预约", target: "予約" }] } })
+  })
+
+  it("keeps the back-translation free of the zh-ja parameters", async () => {
+    const { sent, run } = setup()
+    await run({ text: "两个人", turns: [] }, { ...DEFAULT_PLAMO_SPEAK, examples: "a = b" })
+    expect(sent[1].speak).toBeUndefined()
   })
 
   it("makes the second call only when 回译中文 is on", async () => {

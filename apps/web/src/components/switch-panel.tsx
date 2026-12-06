@@ -82,6 +82,8 @@ export interface SwitchPanelProps {
     model: SpeakModel
     onModelChange: (model: SpeakModel) => void
     modelStatus: HealthStatus
+    /** How many entries the prepared words give the local translator's glossary. */
+    glossaryCount: number
   }
   experiments: { ordinaryCall: boolean; onOrdinaryCallChange: (on: boolean) => void }
 }

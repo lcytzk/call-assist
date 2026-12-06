@@ -6,6 +6,7 @@ import { LocalTranslator, type TranslatorSocket } from "./local-translator"
 import { finalizeLocalSpeak, type ReplySettings, requestReply, requestSpeakTranslation, requestTidy } from "./reply-client"
 import { speakClient } from "./speak-client"
 import { SpeakFlow, type SpeakFlowSettings } from "./speak-flow"
+import { DEFAULT_PLAMO_SPEAK, type PlamoSpeakSettings } from "./plamo-speak"
 import { cloudProvider, type SpeakModel, translateSpeakLocal } from "./speak-model"
 import { DEFAULT_REPLY_PAUSE_MS } from "./preferences"
 import { TopicTidy, type TidyInitial } from "./topic-tidy"
@@ -37,6 +38,7 @@ export class ConversationHost {
   private reply: ReplySettings = { provider: "deepseek", deepseekModel: "", deepseekThinking: "" }
   private speakSettings: SpeakFlowSettings = { enabled: false, output: "phone", synthesize: true, synthTiming: "auto", playTiming: "manual", autoTranslate: true, backTranslate: true }
   private speakModel: SpeakModel = "deepseek"
+  private plamoSpeak: PlamoSpeakSettings = DEFAULT_PLAMO_SPEAK
   private send: Sender = () => {}
 
   constructor(initialTidy?: TidyInitial) {
@@ -68,17 +70,19 @@ export class ConversationHost {
     this.reply = reply
   }
 
-  configureSpeak(settings: SpeakFlowSettings, model: SpeakModel): void {
+  configureSpeak(settings: SpeakFlowSettings, model: SpeakModel, plamo: PlamoSpeakSettings): void {
     this.speakSettings = settings
     this.speakModel = model
+    this.plamoSpeak = plamo
   }
 
   private async translateSpeak(input: SpeakInput) {
     const provider = cloudProvider(this.speakModel)
-    if (provider) return requestSpeakTranslation({ ...this.reply, provider }, input)
+    const engine = this.speakModel
+    if (provider) return { ...(await requestSpeakTranslation({ ...this.reply, provider }, input)), engine }
     const started = performance.now()
-    const result = await translateSpeakLocal(this.translator.translate, finalizeLocalSpeak, input)
-    return { result, roundTripMs: Math.round(performance.now() - started) }
+    const result = await translateSpeakLocal(this.translator.translate, finalizeLocalSpeak, input, this.plamoSpeak, this.topicTidy.getSnapshot().prep?.words)
+    return { result, roundTripMs: Math.round(performance.now() - started), engine }
   }
 
   attachSender(send: Sender): void {

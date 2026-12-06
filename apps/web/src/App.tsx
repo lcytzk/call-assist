@@ -36,6 +36,7 @@ import { MODEL_USE_LABEL, modelUse } from "@/lib/model-use"
 import { choiceKey, DEFAULT_RECOGNIZER, effectiveMicMode, parseChoice, recognizerById, type RecognizerId, resolveRecognize, resolveRecognizer, suppliesChinese, CHINESE_UNSUPPORTED, UTTERANCE_UNSUPPORTED } from "@/lib/recognizers"
 import { replyProviderLabel } from "@/lib/reply-providers"
 import { savedSpeakSettings } from "@/lib/speak-settings"
+import { glossaryFromWords } from "@/lib/plamo-speak"
 import { cloudProvider, savedSpeakModel, speakModelLabel } from "@/lib/speak-model"
 import { savedReplyModes, typedMode as replyModeOf, withSpeakForMe, withSuggestReply } from "@/lib/reply-modes"
 import { captureTarget, savedCallMode, speakOutputFor } from "@/lib/call-mode"
@@ -136,8 +137,8 @@ export function App() {
   const { synthesize, synthTiming, playTiming, autoTranslate, backTranslate } = speakSettings
   const output = speakOutputFor(callMode, speakSettings)
   useEffect(() => {
-    host.configureSpeak({ enabled: speakForMe, output, synthesize, synthTiming, playTiming, autoTranslate, backTranslate }, speakModel)
-  }, [host, speakForMe, speakModel, output, synthesize, synthTiming, playTiming, autoTranslate, backTranslate])
+    host.configureSpeak({ enabled: speakForMe, output, synthesize, synthTiming, playTiming, autoTranslate, backTranslate }, speakModel, speakSettings.plamo)
+  }, [host, speakForMe, speakModel, speakSettings.plamo, output, synthesize, synthTiming, playTiming, autoTranslate, backTranslate])
 
   const usesClaude = (suggestReply && replyProvider === "claude-os") || (speakForMe && speakModel === "claude")
   useEffect(() => {
@@ -345,7 +346,7 @@ export function App() {
         difficulty,
         onDifficultyChange: setDifficulty,
       }}
-      speak={{ enabled: speakForMe, onEnabledChange: (on) => setReplyModes((modes) => withSpeakForMe(modes, on)), settings: speakSettings, onSettingsChange: setSpeakSettings, status: speakBackend.status, error: speakBackend.error, onStatus: speakBackend.setStatus, model: speakModel, onModelChange: setSpeakModel, modelStatus: speakModelStatus }}
+      speak={{ enabled: speakForMe, onEnabledChange: (on) => setReplyModes((modes) => withSpeakForMe(modes, on)), settings: speakSettings, onSettingsChange: setSpeakSettings, status: speakBackend.status, error: speakBackend.error, onStatus: speakBackend.setStatus, model: speakModel, onModelChange: setSpeakModel, modelStatus: speakModelStatus, glossaryCount: glossaryFromWords(prep?.words).length }}
       experiments={{ ordinaryCall: source === ORDINARY_CALL, onOrdinaryCallChange: (on) => setSource(on ? ORDINARY_CALL : PHONE_SOUND) }}
     />
   )

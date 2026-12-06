@@ -6,7 +6,7 @@ import { DEFAULT_SPEAK_SETTINGS } from "@/lib/speak-settings"
 
 const noop = () => {}
 const mac = { apps: [], selected: undefined, onSelect: noop, onRefresh: noop, loading: false, error: undefined, status: { tone: "idle" as const, text: "" } }
-const speakProps = { enabled: true, onEnabledChange: noop, settings: DEFAULT_SPEAK_SETTINGS, onSettingsChange: noop, status: undefined, error: undefined, onStatus: noop, model: "deepseek" as const, onModelChange: noop, modelStatus: { tone: "ok" as const, text: "可用" } }
+const speakProps = { enabled: true, onEnabledChange: noop, settings: DEFAULT_SPEAK_SETTINGS, onSettingsChange: noop, status: undefined, error: undefined, onStatus: noop, model: "deepseek" as const, onModelChange: noop, modelStatus: { tone: "ok" as const, text: "可用" }, glossaryCount: 0 }
 
 describe("CallModeGroup", () => {
   it("shows no Mac app rows in phone mode and cannot be changed while recording", () => {

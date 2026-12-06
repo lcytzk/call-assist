@@ -2,11 +2,13 @@ import type { LocalTtsState } from "@api/local-tts/types"
 import type { InjectionState, PlayResult, SpeakOutput, SpeakStatus } from "@api/speak/types"
 import { Button } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
+import { ChevronDown } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { SegmentedRow, SwitchGroup, SwitchRow } from "@/components/switch-rows"
 import { type CallMode, MAC_OUTPUT_OPTIONS } from "@/lib/call-mode"
 import type { HealthStatus } from "@/lib/health"
 import { speakClient } from "@/lib/speak-client"
+import { EXAMPLES_PLACEHOLDER, parseExamples, type PlamoSpeakSettings } from "@/lib/plamo-speak"
 import { SPEAK_MODELS, type SpeakModel } from "@/lib/speak-model"
 import type { SpeakSettings } from "@/lib/speak-settings"
 
@@ -119,6 +121,63 @@ function TryRow({ settings, output, onStatus }: { settings: SpeakSettings; outpu
   )
 }
 
+function ExamplesRow({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const count = parseExamples(value).length
+  return (
+    <div>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cn(ROW, "w-full justify-between outline-none focus-visible:ring-2 focus-visible:ring-ring")} title="每行一对「中文 = 日语」，作为示范交给本地翻译，最多 8 条">
+        <span>示范例句</span>
+        <span className="flex items-center gap-1 text-xs text-muted-foreground">
+          {count > 0 ? `${count} 条` : "无"}
+          <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} aria-hidden />
+        </span>
+      </button>
+      {open && (
+        <textarea
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder={EXAMPLES_PLACEHOLDER}
+          aria-label="示范例句"
+          rows={4}
+          className="mb-1 w-full resize-y rounded-lg border bg-transparent px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        />
+      )}
+    </div>
+  )
+}
+
+/** The local PLaMo's own translation parameters; they mean nothing to the cloud models. */
+function PlamoRows({ settings, onChange, glossaryCount }: { settings: PlamoSpeakSettings; onChange: (settings: PlamoSpeakSettings) => void; glossaryCount: number }) {
+  const set = <K extends keyof PlamoSpeakSettings>(key: K, value: PlamoSpeakSettings[K]) => onChange({ ...settings, [key]: value })
+  return (
+    <>
+      <SegmentedRow<PlamoSpeakSettings["form"]>
+        label="语体"
+        hint={settings.easy ? "简单日语不能指定语体" : "默认：交给模型；礼貌：です・ます；普通：だ・である"}
+        disabled={settings.easy}
+        value={settings.form}
+        options={[
+          { value: "default", label: "默认" },
+          { value: "polite", label: "礼貌" },
+          { value: "plain", label: "普通" },
+        ]}
+        onChange={(value) => set("form", value)}
+      />
+      <SwitchRow label="简单日语" hint="翻成更简单的日语（ja-easy）" checked={settings.easy} onChange={(value) => set("easy", value)} />
+      <SwitchRow label="通话主题作背景" hint="把本次通话主题交给模型当背景，帮它选对用词" checked={settings.useTopic} onChange={(value) => set("useTopic", value)} />
+      <SwitchRow
+        label="预习单词作术语表"
+        hint="预习单词里的词（中文 → 日语）当术语表，翻译时照这个说"
+        note={glossaryCount > 0 ? `${glossaryCount} 条` : undefined}
+        checked={settings.useGlossary}
+        onChange={(value) => set("useGlossary", value)}
+      />
+      <ExamplesRow value={settings.examples} onChange={(value) => set("examples", value)} />
+    </>
+  )
+}
+
 interface Props {
   enabled: boolean
   onEnabledChange: (enabled: boolean) => void
@@ -130,10 +189,11 @@ interface Props {
   model: SpeakModel
   onModelChange: (model: SpeakModel) => void
   modelStatus: HealthStatus
+  glossaryCount: number
   mode: CallMode
 }
 
-export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsChange, status, error, onStatus, model, onModelChange, modelStatus, mode }: Props) {
+export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsChange, status, error, onStatus, model, onModelChange, modelStatus, glossaryCount, mode }: Props) {
   const set = <K extends keyof SpeakSettings>(key: K, value: SpeakSettings[K]) => onSettingsChange({ ...settings, [key]: value })
   const onMac = mode === "mac"
 
@@ -166,6 +226,7 @@ export function SpeakSection({ enabled, onEnabledChange, settings, onSettingsCha
             options={SPEAK_MODELS.map(({ id, label, title }) => ({ value: id, label, title }))}
             onChange={onModelChange}
           />
+          {model === "plamo" && <PlamoRows settings={settings.plamo} onChange={(plamo) => set("plamo", plamo)} glossaryCount={glossaryCount} />}
           <SwitchRow label="预热引擎" checked={settings.prewarm} onChange={(value) => set("prewarm", value)} />
           <SegmentedRow
             label="生成时机"

@@ -1,6 +1,7 @@
 import { join } from "node:path"
 import { LocalWorker, type LocalWorkerCommand, type LocalWorkerOptions, type WorkerJob } from "../local-worker.ts"
 import { historyWindow, type Pair } from "./history.ts"
+import type { SpeakTranslateOptions } from "./options.ts"
 import type { TranslationDirection } from "./types.ts"
 
 export const MT_MODEL = "pfnet/plamo-3-translate-2b-MLX-4bit"
@@ -16,6 +17,8 @@ export interface Sentence {
   direction?: TranslationDirection
   /** Not part of the running conversation: translated without its history and left out of it. */
   standalone?: boolean
+  /** Only for Chinese into Japanese. */
+  speakOptions?: SpeakTranslateOptions
 }
 
 interface Job extends WorkerJob, Sentence {}
@@ -53,8 +56,11 @@ export class LocalMtEngine extends LocalWorker<Job> {
     }
   }
 
-  protected encode({ conversation, text, context, direction = "ja-zh", standalone }: Job) {
-    if (standalone) return { header: { text, context, direction, standalone: true, history: [] } }
+  protected encode({ conversation, text, context, direction = "ja-zh", standalone, speakOptions }: Job) {
+    if (standalone) {
+      const { examples = [], ...options } = direction === "zh-ja" ? (speakOptions ?? {}) : {}
+      return { header: { text, context, direction, standalone: true, history: examples, ...options } }
+    }
     if (conversation !== this.conversation) {
       this.conversation = conversation
       this.history = []

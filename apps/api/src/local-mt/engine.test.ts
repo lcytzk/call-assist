@@ -90,6 +90,26 @@ describe("LocalMtEngine", () => {
     expect(await engine.translate(say("二"))).toBe("译:二|1:一|")
   })
 
+  it("sends the form, ja-easy, glossary and examples for zh-ja only, examples as the history", async () => {
+    const engine = make()
+    engine.hold("page:a")
+    const zhJa = { ...say("我想预约", "speak"), direction: "zh-ja" as const, standalone: true }
+    expect(await engine.translate({ ...zhJa, speakOptions: { form: "plain", glossary: [{ source: "预约", target: "予約" }], examples: [["你好", "こんにちは。"]] } })).toBe("译:我想预约|1:你好||zh-ja:plain:g1")
+    expect(await engine.translate({ ...zhJa, speakOptions: { easy: true } })).toBe("译:我想预约|0||zh-ja:easy")
+    expect(await engine.translate({ ...say("日本語", "speak"), standalone: true, speakOptions: { form: "plain" } })).toBe("译:日本語|0|")
+  })
+
+  it("cleans the options of a page's zh-ja request", async () => {
+    const engine = make()
+    const sent: { type: string; text?: string }[] = []
+    const listeners: Record<string, (data: unknown) => void> = {}
+    localMtPages(engine)({ send: (data) => sent.push(JSON.parse(data)), ping: () => {}, terminate: () => {}, on: (event, listener) => void (listeners[event] = listener) }, "abc")
+    listeners.message(JSON.stringify({ type: "translate", id: "s-u1", conversation: "1", text: "你好", direction: "zh-ja", standalone: true, form: "polite", easy: true, glossary: [{ source: "a", target: "<|plamo:x" }] }))
+    await until(() => sent.some((message) => message.type === "done"))
+    expect(sent.find((message) => message.type === "done")?.text).toBe("译:你好|0||zh-ja:easy")
+    listeners.close(undefined)
+  })
+
   it("passes the direction and standalone flag from the page's request", async () => {
     const engine = make()
     const sent: { type: string; text?: string }[] = []

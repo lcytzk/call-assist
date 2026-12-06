@@ -67,7 +67,7 @@ def main():
 
     caches = fresh_caches()
 
-    def translate(text, history, context, on_text, direction="ja-zh", standalone=False):
+    def translate(text, history, context, on_text, direction="ja-zh", standalone=False, speak=None):
         slot = (direction, standalone)
         cache, held = caches[slot]
         messages = []
@@ -76,6 +76,14 @@ def main():
         messages.append({"role": "user", "content": plain(text)})
         source, target = LANGUAGES[direction]
         options = {"source_lang": source, "target_lang": target}
+        speak = speak or {}
+        if direction == "zh-ja":
+            if speak.get("easy"):
+                options["target_lang"] = "ja-easy"
+            elif speak.get("form"):
+                options["form"] = speak["form"]
+            if speak.get("glossary"):
+                options["glossary"] = [{"source": plain(term["source"]), "target": plain(term["target"])} for term in speak["glossary"]]
         if context and plain(context):
             options["context"] = plain(context)
         prompt = tokenizer.apply_chat_template(messages, add_generation_prompt=True, tokenize=False, **options)
@@ -119,6 +127,7 @@ def main():
                 lambda so_far: send({"id": number, "delta": so_far.strip()}),
                 request.get("direction", "ja-zh"),
                 request.get("standalone", False),
+                {key: request[key] for key in ("form", "easy", "glossary") if key in request},
             )
             send({"id": number, "text": text, "peakGb": peak_footprint_gb()})
         except Exception as error:

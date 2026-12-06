@@ -1,6 +1,7 @@
 import type { Reading } from "@api/kana/types"
 import type { SpeakInput, SpeakTranslation } from "@api/reply/types"
 import type { PlayResult, SpeakOutput, Synthesized } from "@api/speak/types"
+import type { SpeakModel } from "./speak-model"
 import type { SpeakSettings } from "./speak-settings"
 
 export type SpeakLineState = "draft" | "translating" | "translated" | "synthesizing" | "ready" | "playing" | "played" | "not-in-call" | "error"
@@ -25,6 +26,8 @@ export interface SpeakLine {
   edited?: boolean
   said: boolean
   model?: string
+  /** Who translated it, kept with the line so a later change of the setting does not relabel it. */
+  engine?: SpeakModel
   translateMs?: number
   synthMs?: number
 }
@@ -38,12 +41,12 @@ export interface SpeakFlowDeps {
   settings(): SpeakFlowSettings
   context(): Pick<SpeakInput, "topic" | "keyterms" | "difficulty">
   turns(except?: string): SpeakInput["turns"]
-  translate(input: SpeakInput): Promise<{ result: SpeakTranslation; roundTripMs: number }>
+  translate(input: SpeakInput): Promise<{ result: SpeakTranslation; roundTripMs: number; engine?: SpeakModel }>
   readKana(text: string): Promise<Reading | undefined>
   synthesize(text: string): Promise<Synthesized>
   play(id: string, output: SpeakOutput): Promise<PlayResult>
   /** The line joins the conversation as the user's turn (and is saved with the recording). */
-  record(line: { id: string; ja: string; reading?: Reading; zh?: string; fromZh: string; said: boolean }): void
+  record(line: { id: string; ja: string; reading?: Reading; zh?: string; fromZh: string; said: boolean; engine?: SpeakModel }): void
 }
 
 export interface SpeakFlowSnapshot {
@@ -119,9 +122,9 @@ export class SpeakFlow {
     this.update(id, { state: "translating", message: undefined, failedStep: undefined, audioId: undefined })
     try {
       const { topic, keyterms, difficulty } = this.deps.context()
-      const { result, roundTripMs } = await this.deps.translate({ text: line.zh, topic, keyterms, difficulty, turns: this.deps.turns(id), backTranslate })
-      this.update(id, { state: "translated", ja: result.ja, reading: result.reading, back: result.zh || undefined, note: result.note, model: result.model, translateMs: roundTripMs, edited: false })
-      this.deps.record({ id, ja: result.ja, reading: result.reading, zh: result.zh || undefined, fromZh: line.zh, said: false })
+      const { result, roundTripMs, engine } = await this.deps.translate({ text: line.zh, topic, keyterms, difficulty, turns: this.deps.turns(id), backTranslate })
+      this.update(id, { state: "translated", ja: result.ja, reading: result.reading, back: result.zh || undefined, note: result.note, model: result.model, engine, translateMs: roundTripMs, edited: false })
+      this.deps.record({ id, ja: result.ja, reading: result.reading, zh: result.zh || undefined, fromZh: line.zh, said: false, engine })
     } catch (error) {
       return this.fail(id, "translate", error)
     }
@@ -137,7 +140,7 @@ export class SpeakFlow {
     if (text === line.ja) return
     const reading = await this.deps.readKana(text)
     this.update(id, { state: "translated", ja: text, reading, back: undefined, edited: true, audioId: undefined, message: undefined, failedStep: undefined })
-    this.deps.record({ id, ja: text, reading, zh: undefined, fromZh: line.zh, said: line.said })
+    this.deps.record({ id, ja: text, reading, zh: undefined, fromZh: line.zh, said: line.said, engine: line.engine })
     const { synthesize, synthTiming } = this.deps.settings()
     if (synthesize && synthTiming === "auto") await this.synthesize(id)
   }
@@ -170,7 +173,7 @@ export class SpeakFlow {
     }
     if (result.status === "playing") {
       this.update(id, { state: "played", said: true })
-      this.deps.record({ id, ja: line.ja, reading: line.reading, zh: line.back, fromZh: line.zh, said: true })
+      this.deps.record({ id, ja: line.ja, reading: line.reading, zh: line.back, fromZh: line.zh, said: true, engine: line.engine })
     } else if (result.status === "not-in-call" || result.status === "injection-off") this.update(id, { state: "not-in-call", message: result.message })
     else if (result.status === "not-found") this.update(id, { state: "translated", audioId: undefined, message: result.message })
     else this.update(id, { state: "error", failedStep: "play", message: result.message ?? "播放失败" })

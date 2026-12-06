@@ -1,9 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 import { SpeakCard } from "./speak-card"
-import type { SpeakFlow } from "@/lib/speak-flow"
+import type { SpeakFlow, SpeakFlowSnapshot } from "@/lib/speak-flow"
 
-const card = (byMic: boolean) => renderToStaticMarkup(<SpeakCard snapshot={{ lines: [] }} flow={{} as SpeakFlow} synthesize backTranslate byMic={byMic} modelLabel="DeepSeek" />)
+const card = (byMic: boolean, lines: SpeakFlowSnapshot["lines"] = []) => renderToStaticMarkup(<SpeakCard snapshot={{ lines }} flow={{} as SpeakFlow} synthesize backTranslate byMic={byMic} modelLabel="DeepSeek" />)
 
 describe("SpeakCard hint", () => {
   it("mentions the microphone only when it listens for Chinese", () => {
@@ -14,5 +14,27 @@ describe("SpeakCard hint", () => {
 
   it("no longer points to a switch", () => {
     expect(card(true)).not.toContain("切到")
+  })
+})
+
+describe("SpeakCard line sources", () => {
+  const line = { id: "a", zh: "两位", state: "translated" as const, ja: "ふたりです。", back: "两个人。", reading: { chunks: [], kana: "ふたりです。" }, said: false }
+
+  it("names the model that made the line, and explains where the back-translation comes from", () => {
+    const deepseek = card(true, [{ ...line, engine: "deepseek" }])
+    expect(deepseek).toMatch(/回译 · DeepSeek<\/span>两个人。/)
+    expect(deepseek).toContain("和日语是同一次调用生成的")
+    const plamo = card(true, [{ ...line, engine: "plamo" }])
+    expect(plamo).toContain("回译 · PLaMo")
+    expect(plamo).toContain("由 PLaMo 另跑一次日译中")
+    expect(plamo).toContain(">PLaMo</span>")
+    expect(card(true, [line])).not.toContain("回译 · ")
+  })
+
+  it("tells the user's own words from the back-translation, and explains the latter", () => {
+    const html = card(true, [line])
+    expect(html).toMatch(/原话<\/span>两位/)
+    expect(html).toMatch(/回译<\/span>两个人。/)
+    expect(html).toContain("把译出的日语再翻回中文，用来核对意思有没有偏")
   })
 })

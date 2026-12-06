@@ -54,7 +54,7 @@ export function readingOf(text: string): Reading | undefined {
   }
 }
 
-export const PAGE_FIELDS = ["speaker", "source", "kind", "text", "reading", "zh", "heard", "reply", "replyMs", "zhMs", "replyError", "startMs", "endMs", "timing", "translation", "said", "fromZh"] as const
+export const PAGE_FIELDS = ["speaker", "source", "kind", "text", "reading", "zh", "heard", "reply", "replyMs", "zhMs", "replyError", "startMs", "endMs", "timing", "translation", "said", "fromZh", "engine"] as const
 
 /** One recording's speech recognition: the provider stream, and the entries that come out of it. */
 export class SttSession {

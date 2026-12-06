@@ -56,7 +56,7 @@ const baseProps: SwitchPanelProps = {
     onSerialLocalChange: noop,
   },
   replies: { suggestReply: true, onSuggestReplyChange: noop, provider: "deepseek", onProviderChange: noop, providerStatus: ok, difficulty: "n5", onDifficultyChange: noop },
-  speak: { enabled: true, onEnabledChange: noop, settings: DEFAULT_SPEAK_SETTINGS, onSettingsChange: noop, status: undefined, error: undefined, onStatus: noop, model: "deepseek" as const, onModelChange: noop, modelStatus: { tone: "ok" as const, text: "可用" } },
+  speak: { enabled: true, onEnabledChange: noop, settings: DEFAULT_SPEAK_SETTINGS, onSettingsChange: noop, status: undefined, error: undefined, onStatus: noop, model: "deepseek" as const, onModelChange: noop, modelStatus: { tone: "ok" as const, text: "可用" }, glossaryCount: 0 },
   experiments: { ordinaryCall: false, onOrdinaryCallChange: noop },
 }
 
@@ -172,6 +172,20 @@ describe("代我说日语 translation model", () => {
     expect(on).toContain("翻译模型")
     expect(on).toContain("本地 PLaMo")
     expect(section(render({ speak: { ...baseProps.speak, enabled: false } }), "代我说日语")).not.toContain("翻译模型")
+  })
+
+  it("shows the PLaMo-only rows only when PLaMo is chosen", () => {
+    const rows = ["语体", "简单日语", "通话主题作背景", "预习单词作术语表", "示范例句"]
+    const plamo = section(render({ speak: { ...baseProps.speak, model: "plamo", glossaryCount: 12 } }), "代我说日语")
+    for (const row of rows) expect(plamo).toContain(row)
+    expect(plamo).toContain("12 条")
+    const cloud = section(render({}), "代我说日语")
+    for (const row of rows) expect(cloud).not.toContain(row)
+  })
+
+  it("greys the 语体 row while 简单日语 is on", () => {
+    const html = section(render({ speak: { ...baseProps.speak, model: "plamo", settings: { ...DEFAULT_SPEAK_SETTINGS, plamo: { ...DEFAULT_SPEAK_SETTINGS.plamo, easy: true } } } }), "代我说日语")
+    expect(/<div[^>]*aria-label="语体"[^>]*opacity-50|aria-label="语体"[^>]*class="[^"]*opacity-50/.test(html)).toBe(true)
   })
 
   it("shows the local engine's state under the row when PLaMo is chosen", () => {

@@ -91,6 +91,8 @@ export interface TranscriptEntry {
   said?: boolean
   /** `kind: "speak"`: what the user said in Chinese, which the Japanese came from. */
   fromZh?: string
+  /** `kind: "speak"`: which model made the Japanese and its back-translation, as it was when the line was translated. */
+  engine?: "deepseek" | "claude" | "plamo"
   reading?: Reading
   startMs: number
   endMs: number

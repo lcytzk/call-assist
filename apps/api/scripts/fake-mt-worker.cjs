@@ -4,10 +4,10 @@ setTimeout(() => send({ event: "ready", peakGb: 1 }), Number(process.env.FAKE_MT
 require("readline")
   .createInterface({ input: process.stdin })
   .on("line", (line) => {
-    const { id, text, history, context, direction } = JSON.parse(line)
+    const { id, text, history, context, direction, form, easy, glossary } = JSON.parse(line)
     if (text === "crash") process.exit(3)
     if (text === "bad") return send({ id, error: "boom" })
-    const result = `译:${text}|${history.length}${history.length ? `:${history[0][0]}` : ""}|${context ?? ""}${direction === "zh-ja" ? "|zh-ja" : ""}`
+    const result = `译:${text}|${history.length}${history.length ? `:${history[0][0]}` : ""}|${context ?? ""}${direction === "zh-ja" ? `|zh-ja${form ? `:${form}` : ""}${easy ? ":easy" : ""}${glossary ? `:g${glossary.length}` : ""}` : ""}`
     setTimeout(() => send({ id, delta: "译:" }), 5)
     setTimeout(() => send({ id, text: result }), Number(process.env.FAKE_MT_DELAY_MS ?? 10))
   })

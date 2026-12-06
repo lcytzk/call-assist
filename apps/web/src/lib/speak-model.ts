@@ -1,6 +1,7 @@
 import type { SpeakInput, SpeakTranslation } from "@api/reply/types"
 import type { Preferences } from "./preferences"
 import type { LocalSentence } from "./conversation"
+import { type PlamoSpeakSettings, plamoSpeakRequest } from "./plamo-speak"
 import type { ReplyProvider } from "./reply-client"
 
 /** Which model turns the user's Chinese into Japanese; chosen apart from the one that suggests replies. */
@@ -11,6 +12,11 @@ export const SPEAK_MODELS: { id: SpeakModel; label: string; title: string }[] = 
   { id: "claude", label: "Claude", title: "走 OS 里的 Claude 订阅，不需要 key" },
   { id: "plamo", label: "本地 PLaMo", title: "这台 Mac 上翻译，不联网，不分 N5 / N4" },
 ]
+
+/** The short name shown on a line, so the one that made it stays visible. */
+export function engineName(model: SpeakModel): string {
+  return model === "plamo" ? "PLaMo" : model === "claude" ? "Claude" : "DeepSeek"
+}
 
 export function speakModelLabel(model: SpeakModel): string {
   return SPEAK_MODELS.find((entry) => entry.id === model)?.label ?? model
@@ -32,10 +38,11 @@ type Finalize = (raw: { ja: string; back_zh: string }, backTranslate: boolean) =
 
 const SPEAK_CONVERSATION = 0
 
-/** Chinese to Japanese on the local translator, with the call topic as context; the Japanese is read back into Chinese by a second call only when asked, and neither call touches the other party's conversation history. */
-export async function translateSpeakLocal(translate: Translate, finalize: Finalize, input: SpeakInput): Promise<SpeakTranslation> {
+/** Chinese to Japanese on the local translator, with the model's own parameters (form, easy Japanese, the topic as context, a glossary from the prepared words, examples); the Japanese is read back into Chinese by a second call only when asked, and neither call touches the other party's conversation history. */
+export async function translateSpeakLocal(translate: Translate, finalize: Finalize, input: SpeakInput, settings: PlamoSpeakSettings, words?: Parameters<typeof plamoSpeakRequest>[1]): Promise<SpeakTranslation> {
   const ignore = () => {}
-  const ja = await translate({ conversation: SPEAK_CONVERSATION, text: input.text.trim(), context: input.topic?.trim() || undefined, direction: "zh-ja", standalone: true }, ignore)
+  const context = settings.useTopic ? input.topic?.trim() || undefined : undefined
+  const ja = await translate({ conversation: SPEAK_CONVERSATION, text: input.text.trim(), context, direction: "zh-ja", standalone: true, speak: plamoSpeakRequest(settings, words) }, ignore)
   const backTranslate = input.backTranslate !== false
   const back = backTranslate ? await translate({ conversation: SPEAK_CONVERSATION, text: ja, direction: "ja-zh", standalone: true }, ignore) : ""
   return finalize({ ja, back_zh: back }, backTranslate)

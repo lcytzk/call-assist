@@ -1,4 +1,5 @@
 import { Button } from "@workspace/ui/components/button"
+import { EngineTag, SourceTag } from "@/components/source-tag"
 import { cn } from "@workspace/ui/lib/utils"
 import { Check, ChevronDown, Loader2, Pencil, RefreshCw, Volume2, X } from "lucide-react"
 import { useState } from "react"
@@ -84,8 +85,10 @@ function LineCard({ line, flow, synthesize, backTranslate }: CardProps) {
     <div className="flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-center gap-2">
         <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={line.zh}>
-          你说：{line.zh}
+          <SourceTag kind="original" />
+          {line.zh}
         </p>
+        <EngineTag engine={line.engine} />
         <StateLabel line={line} />
         <Button variant="ghost" size="icon-xs" aria-label="删除这句" title="从卡片上去掉" onClick={() => flow.dismiss(line.id)}>
           <X aria-hidden />
@@ -98,7 +101,10 @@ function LineCard({ line, flow, synthesize, backTranslate }: CardProps) {
         ) : (
           <>
             <RubyLine reading={line.reading} className="text-xl font-semibold lg:text-3xl" />
-            {backTranslate && line.back && <p className="text-sm">回译：{line.back}</p>}
+            {backTranslate && line.back && <p className="text-sm">
+                <SourceTag kind="back" engine={line.engine} />
+                {line.back}
+              </p>}
             {line.edited && <p className="text-xs text-muted-foreground">日语已手动修改，没有回译</p>}
             {line.note && <p className="text-sm text-amber-700 dark:text-amber-400">{line.note}</p>}
           </>

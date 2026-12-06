@@ -10,19 +10,20 @@ function setup(overrides: Partial<SpeakFlowSettings> = {}, play: PlayResult = { 
   const settings: SpeakFlowSettings = { enabled: true, output: "phone", synthesize: true, synthTiming: "auto", playTiming: "manual", autoTranslate: true, backTranslate: true, ...overrides }
   const calls: string[] = []
   const inputs: SpeakInput[] = []
-  const recorded: { said: boolean; ja: string }[] = []
+  const recorded: { said: boolean; ja: string; engine?: string }[] = []
+  const current: { engine?: "deepseek" | "claude" | "plamo" } = { engine: "plamo" }
   const flow = new SpeakFlow({
     settings: () => settings,
     context: () => ({ topic: "预约", keyterms: [], difficulty: "n5" }),
     turns: () => [{ speaker: "other", text: "何名様ですか" }],
-    translate: async (input) => (calls.push("translate"), inputs.push(input), { roundTripMs: 400, result: { ja: "ふたりです。", zh: "两位。", reading: reading("ふたりです。") } }),
+    translate: async (input) => (calls.push("translate"), inputs.push(input), { engine: current.engine, roundTripMs: 400, result: { ja: "ふたりです。", zh: "两位。", reading: reading("ふたりです。") } }),
     readKana: async (text) => reading(`kana:${text}`),
     synthesize: async () => (calls.push("synthesize"), { id: `audio${calls.length}`, durationMs: 800, synthMs: 300 }),
     play: vi.fn(async (_id, output) => (calls.push(`play:${output}`), play)),
-    record: (line) => void recorded.push({ said: line.said, ja: line.ja }),
+    record: (line) => void recorded.push({ said: line.said, ja: line.ja, engine: line.engine }),
   })
   const states = () => flow.getSnapshot().lines.map((line) => line.state)
-  return { flow, settings, calls, inputs, recorded, states, line: () => flow.getSnapshot().lines.at(-1)! }
+  return { flow, settings, current, calls, inputs, recorded, states, line: () => flow.getSnapshot().lines.at(-1)! }
 }
 
 describe("a line the user has said for them", () => {
@@ -33,11 +34,21 @@ describe("a line the user has said for them", () => {
     expect(calls).toEqual(["translate", "synthesize"])
     expect(inputs[0]).toMatchObject({ text: "两位", topic: "预约", backTranslate: true, turns: [{ text: "何名様ですか" }] })
     expect(line()).toMatchObject({ ja: "ふたりです。", back: "两位。", said: false })
-    expect(recorded).toEqual([{ said: false, ja: "ふたりです。" }])
+    expect(recorded).toEqual([{ said: false, ja: "ふたりです。", engine: "plamo" }])
     await flow.play(line().id)
     expect(calls.at(-1)).toBe("play:phone")
     expect(line()).toMatchObject({ state: "played", said: true, output: "phone" })
-    expect(recorded.at(-1)).toEqual({ said: true, ja: "ふたりです。" })
+    expect(recorded.at(-1)).toEqual({ said: true, ja: "ふたりです。", engine: "plamo" })
+  })
+
+  it("keeps the model that translated a line, even when the choice changes before it is played", async () => {
+    const { flow, current, line, recorded } = setup()
+    flow.submit("两位")
+    await vi.waitFor(() => expect(line().state).toBe("ready"))
+    expect(line().engine).toBe("plamo")
+    current.engine = "deepseek"
+    await flow.play(line().id)
+    expect(recorded.map((entry) => entry.engine)).toEqual(["plamo", "plamo"])
   })
 
   it("plays by itself when both timings are automatic, and on the Mac when the output says so", async () => {

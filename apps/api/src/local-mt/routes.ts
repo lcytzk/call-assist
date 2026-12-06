@@ -1,4 +1,5 @@
 import { localWorkerPages } from "../local-worker-pages.ts"
+import { cleanSpeakOptions } from "./options.ts"
 import type { LocalMtEngine } from "./engine.ts"
 import type { LocalMtMessage, LocalMtRequest } from "./types.ts"
 
@@ -26,7 +27,7 @@ export const localMtPages = (engine: LocalMtEngine) =>
         }
       }
       const context = typeof request.context === "string" ? request.context.trim().slice(0, MAX_CONTEXT) : undefined
-      const sentence = { owner: holder, conversation: `${holder}/${request.conversation}`, text: request.text.slice(0, MAX_TEXT), context: context || undefined, direction: request.direction === "zh-ja" ? ("zh-ja" as const) : ("ja-zh" as const), standalone: request.standalone === true }
+      const sentence = { owner: holder, conversation: `${holder}/${request.conversation}`, text: request.text.slice(0, MAX_TEXT), context: context || undefined, direction: request.direction === "zh-ja" ? ("zh-ja" as const) : ("ja-zh" as const), standalone: request.standalone === true, speakOptions: request.direction === "zh-ja" ? cleanSpeakOptions(request) : undefined }
       engine
         .translate(sentence, (text) => reply({ type: "delta", id, text }))
         .then((text) => reply(text ? { type: "done", id, text } : { type: "error", id, message: "本地翻译没有给出译文" }))
