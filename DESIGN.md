@@ -51,7 +51,7 @@
 
 - **安装一次**：`local-asr/setup.sh`（需要 `uv` 和网络）把 Python 环境和模型 `mlx-community/Qwen3-ASR-1.7B-8bit@a8379a2` 放进 `data/local-asr/`（git 忽略，约 2.6 GB；`bench-local/` 里已下过就直接克隆）。没装时设置页显示缺哪个文件和该运行的命令。运行时 `HF_HUB_OFFLINE=1`，通话中不下载任何东西。
 - **进程**（`local-asr/worker.py`，`apps/api/src/local-asr/engine.ts`）：后端的子进程，走 stdin / stdout（一行 JSON 头 + 16 kHz s16le），**不开任何端口**，所以没有端口冲突和跨源访问问题。没用 `mlx_audio.server`：它没有预热 / 健康状态 / 缓存上限，默认 CORS 放开，且只靠 CORS 挡不住跨站请求。载入后先跑 1 s 和 8 s 静音预热，再报就绪。GPU 不可用直接报错。MLX 缓存上限 256 MB（实测和 2 GB 一样快）。
-- **生命周期**：只在有人「持有」时运行。页面选中它且「识别」开着时保持一条 WebSocket `/api/local-asr/ws`（用 WebSocket 不用 SSE：OS 的代理在浏览器断开后不关 SSE 的上游连接）；换掉时发 `release`，立即退出；页面直接消失 20 秒后退出（刷新不重新载入）；录音本身也持有。后端退出或被 SIGKILL 时子进程随 stdin 关闭 / 父进程变化退出。意外崩溃自动重启一次，之后显示错误和「重试」。
+- **生命周期**：只在有人「持有」时运行。页面在开关面板的「内存」组里点了「载入本地模型」、选中它且「识别」开着时保持一条 WebSocket `/api/local-asr/ws`（用 WebSocket 不用 SSE：OS 的代理在浏览器断开后不关 SSE 的上游连接）；按「卸载本地模型」或换掉时发 `release`，立即退出；页面直接消失 20 秒后退出（刷新不重新载入）；录音本身也持有。后端退出或被 SIGKILL 时子进程随 stdin 关闭 / 父进程变化退出。意外崩溃自动重启一次，之后显示错误和「重试」。
 - **载入中按开始**：音频照常切句，请求在队列里等就绪，不丢。
 - **串行与优先级**：模型一次只跑一句，对方的句子排在我的前面。单次超过 60 s 杀掉进程。
 - **切句**：两路都复用 `UtteranceSession` / `UtteranceSegmenter`（对方一路 id `s-u<N>`）。停顿 0.5 s 一句，预滚 300 ms；停顿按「比最近 10 秒最响处低 25 dB」判断（`rangeDb`；只看噪声底的话，放大后的房间噪声一直算说话，实测大多数句子顶到上限才切）；最长 18 s，在后三分之一最安静处切开，余下接着算下一句；短于 0.2 s 的响动丢弃。麦克风只有逐句，永远不发云端。
@@ -73,7 +73,7 @@
 设置「翻译与建议回复」里，翻译开着时可选「云端模型」（默认，即下面选的 DeepSeek / Claude）或「PLaMo 3 2B」（标「本地」）。偏好 `translator:"plamo"`。建议回复仍走原来的模型（对话文字会发给它），只是请求带 `skipZh`，它返回的中文一律不用。
 
 - **安装一次**：`local-mt/setup.sh` 把环境和模型 `pfnet/plamo-3-translate-2b-MLX-4bit@b37bcfc` 放进 `data/local-mt/`（git 忽略，约 2.8 GB；`bench-local/` 里下过就克隆）。模型自带代码（`trust_remote_code`），所以版本写死，运行时离线。许可证是 PLaMo Community License，设置里显示「Built with PLaMo」。
-- **进程**（`local-mt/worker.py`，`apps/api/src/local-mt/`）：和本地识别共用 `local-worker.ts`（stdin / stdout、不开端口、持有者、20 秒宽限、重启一次、无孤儿）。页面只在「对方翻译选了它、翻译开着、识别服务不自带中文」或「代我说日语开着且翻译模型选了它」时保持 `/api/local-mt/ws`，请求和逐字结果也走这条连接。载入后翻两句预热才报就绪。
+- **进程**（`local-mt/worker.py`，`apps/api/src/local-mt/`）：和本地识别共用 `local-worker.ts`（stdin / stdout、不开端口、持有者、20 秒宽限、重启一次、无孤儿）。页面在「内存」里载入后，只在「对方翻译选了它、翻译开着、识别服务不自带中文」或「代我说日语开着且翻译模型选了它」时保持 `/api/local-mt/ws`，请求和逐字结果也走这条连接。载入后翻两句预热才报就绪。
 - **提示**：官方聊天模板，ja→zh-hans，温度 0；之前的（原文, 自己的译文）作历史，`h8c`：涨到 15 对，第 16 对时一次丢掉最旧的 8 对，提示词前缀不变，KV 缓存跨句复用；通话主题原样作 `context`（和基准一样），不传术语表。历史在后端，按「页面 + 对话轮次」分开，开始通话和重新开始都清空。
 - **顺序**：一次一句，按请求顺序；载入中的请求排队。和识别是两个进程，翻译积压不挡识别。
 - **页面**（`lib/local-translator.ts`、`lib/conversation.ts`）：对方一句定稿（或手动输入）立刻翻译，不等停顿；中文边生成边显示（`zhMs` 是定稿到译完）。失败或没就绪出错时日语照常显示，下面写「翻译失败：…」，不改用云端。我自己麦克风的句子和以前一样不翻译。停止录音后才译完的句子不进这次的转写（和云端翻译一样）。
@@ -261,7 +261,7 @@
 
 - AivisSpeech Engine（macOS arm64）+ 声音「猩々博士 (雑談ボイス)」（AivisHub `70a875a9-feae-41e6-a586-8cf9e47c6c0b`，AIVMX）装进 `data/local-tts/`（git 忽略，约 1.8 GB；`bench-local/` 里已下过的用 `cp -c` 克隆，不占额外空间）。
 - **数据目录**：引擎没有指定数据目录的参数或环境变量（`--help` 与二进制里都没有），数据放在 `$HOME/Library/Application Support/AivisSpeech-Engine`（模型、BERT 缓存）。所以引擎用 `HOME=data/local-tts/home` 运行，数据都在 `data/local-tts/home/Library/Application Support/AivisSpeech-Engine/`，不碰真实的 `~/Library`。试过：用空 HOME 启动，引擎会把默认模型装进去并且**在装完前不开始监听**，所以 setup 把基准测试里已有的模型克隆过来（离线启动即可），没有时 setup 先启动一次引擎让它下载（需网络）。运行时不下载。
-- 进程：`engine/run --host 127.0.0.1 --port <空闲端口> --disable_sentry`，只在「代我说日语」开着且「生成语音」开着时启动（「预热引擎」关则第一次生成时才启动）；就绪流程：`/version` 能答 → `/speakers` 里按名字前缀「猩々博士」找样式 id（不写死）→ 合成一句「はい。」预热 → ready（约 5 秒，之后一句约 0.6–1.1 秒）。合成：`/audio_query` 后把 `outputSamplingRate=48000`、`outputStereo=true`、`prePhonemeLength=<开头留白秒数>` 写进查询再 `/synthesis`（开头留白由 `/api/speak/synthesize` 的 `leadIn` 传入，夹在 0–1 秒，缺省 0.3；实测 0.1 秒时语音起点约 106 ms，0.3 秒约 310 ms；语音按 id 缓存、不按文字，所以没有缓存键要改，每次合成都带当时的值），得到 48 kHz 立体声 WAV（注入和预览用同一份）。请求串行，按调用顺序。
+- 进程：`engine/run --host 127.0.0.1 --port <空闲端口> --disable_sentry`，只在「代我说日语」开着且「生成语音」开着、并且「内存」组里载入了本地模型时启动；没载入时第一次合成会临时启动，念完 20 秒后释放。就绪流程：`/version` 能答 → `/speakers` 里按名字前缀「猩々博士」找样式 id（不写死）→ 合成一句「はい。」预热 → ready（约 5 秒，之后一句约 0.6–1.1 秒）。合成：`/audio_query` 后把 `outputSamplingRate=48000`、`outputStereo=true`、`prePhonemeLength=<开头留白秒数>` 写进查询再 `/synthesis`（开头留白由 `/api/speak/synthesize` 的 `leadIn` 传入，夹在 0–1 秒，缺省 0.3；实测 0.1 秒时语音起点约 106 ms，0.3 秒约 310 ms；语音按 id 缓存、不按文字，所以没有缓存键要改，每次合成都带当时的值），得到 48 kHz 立体声 WAV（注入和预览用同一份）。请求串行，按调用顺序。
 - 状态：`not-installed / stopped / starting / ready / error`（`GET /api/local-tts`）。进程退出显示最后一行输出；声音没装显示出错。关掉开关、页面把配置设成关、API 收到 SIGTERM/SIGINT/SIGHUP 或退出时杀掉子进程；API 被 SIGKILL 时靠 `data/local-tts/engine.pid`：下次启动先杀掉遗留的引擎。
 
 ### 通话检测（`speak/call-recording.ts`、`call-monitor.ts`）
@@ -279,7 +279,7 @@ CA-15 的发现：注入要在通话 App 已开始录音**之后**注册才进�
 
 ### 接口（`speak/routes.ts`，`speak/service.ts`）
 
-`PUT /api/speak/config {enabled, synthesize, prewarm, strategy, autoInject, serial}`（页面在开关变化时发；页面载入时只在开着时才发，不会把别的页面开着的功能关掉）、`GET /api/speak/status`、`PUT /api/speak/injection {active}`、`POST /api/speak/synthesize {text}` → `{id, durationMs, synthMs}`、`GET /api/speak/audio/:id`（WAV，页面点了才试听）、`POST /api/speak/play {id, output}` → `{status: playing|not-in-call|injection-off|not-found|error, durationMs, startMs, to?: "phone"|"mac-only"}`（不是 playing 时 HTTP 409/404；`output: "phone"` 表示「发给对方」：注入已登记就注入手机并同时在 Mac 上放同一份 WAV（`SpeakService.playToOtherParty`，Mac 副本只是给用户听，不影响结果，`to: "phone"`）；没在通话或注入没登记就只在 Mac 上放，`to: "mac-only"`，不再返回 not-in-call/injection-off；Mac 播放期间 `macPlayback` 照旧屏蔽「我」的识别，注入期间麦克风帧照旧不发）、`POST /api/speak {text, output}` 一步做完（带 `play` 结果，没注入时仍返回 id 供试听）。缓存最近 30 句。Mac 播放是 `afplay`（`mac-player.ts`，一次一句，测试用假播放器，不外放）。
+`PUT /api/speak/config {enabled, synthesize, hold, strategy, autoInject, serial}`（页面在开关变化或「内存」组载入 / 卸载时发；页面载入时只在开着时才发，不会把别的页面开着的功能关掉）、`GET /api/speak/status`、`PUT /api/speak/injection {active}`、`POST /api/speak/synthesize {text}` → `{id, durationMs, synthMs}`、`GET /api/speak/audio/:id`（WAV，页面点了才试听）、`POST /api/speak/play {id, output}` → `{status: playing|not-in-call|injection-off|not-found|error, durationMs, startMs, to?: "phone"|"mac-only"}`（不是 playing 时 HTTP 409/404；`output: "phone"` 表示「发给对方」：注入已登记就注入手机并同时在 Mac 上放同一份 WAV（`SpeakService.playToOtherParty`，Mac 副本只是给用户听，不影响结果，`to: "phone"`）；没在通话或注入没登记就只在 Mac 上放，`to: "mac-only"`，不再返回 not-in-call/injection-off；Mac 播放期间 `macPlayback` 照旧屏蔽「我」的识别，注入期间麦克风帧照旧不发）、`POST /api/speak {text, output}` 一步做完（带 `play` 结果，没注入时仍返回 id 供试听）。缓存最近 30 句。Mac 播放是 `afplay`（`mac-player.ts`，一次一句，测试用假播放器，不外放）。
 
 ### 默认值与语义（开关见 SPEC.md）
 
@@ -304,12 +304,13 @@ CA-15 的发现：注入要在通话 App 已开始录音**之后**注册才进�
 - **注入要先登记**：`SpeakService` 在「代我说日语开着」或「麦克风送进通话」任一为真时就监视通话并注入（`applyActivity`；之前只看前者），所以代我说关着也能用；麦克风开着时注入策略一律按 keep-open（per-utterance 会关会话，麦克风就断了）。手机序列号取代我说配置里的，没有就用链路带的。
 - **要在真实通话里确认的**：对方能不能听清你、延迟是否可接受、静音后对方是否真的听不到、念语音时没有叠音、挂电话后接入状态回到「未在通话」。
 
-## 本地模型只在通话时载入（`localOnDemand`）
+## 本地模型手动载入 / 卸载（「内存」组）
 
-- 之前：页面选了本地识别 / 翻译就持有它（WebSocket 保持打开，`LocalWorker.hold`），选了本地语音且「预热引擎」开着就一直启动引擎，全天约 6–8 GB。
-- 开关在开关面板顶部的「内存」组（`MemoryGroup`）。开着时由页面决定持有与否：`localHold = !localOnDemand || callLingering`，`callLingering = useLinger(录音中 || 后端报告通话中, 20 s)`（`lib/linger.ts` 的 `Linger`：变真立即持有，变假后过 20 s 才放）。`useLocalAsr` / `useLocalMt` 的 `selected` 再乘上 `localHold`，所以持有和释放走原来的 WebSocket 路径，后端不用改。通话中来自 `/api/speak/status` 的 `call.state`（只在手机模式且代我说启用时有轮询）。
-- 语音引擎在后端：页面在 `PUT /api/speak/config` 里多带 `hold`（开关开时是 `localHold`，关时发 `null` = 不设）。`SpeakService.configure` 里 `hold ?? prewarm` 为真就启动引擎，`hold === false` 就停掉，所以按需模式下「预热引擎」被忽略；未设 `hold` 时代码路径和以前一样。`synthesize()` 本来就会按需启动引擎，`hold === false` 时在每次合成后设 20 s 空闲计时，到点停掉（所以「试一句」不会让引擎一直占着）。
-- 状态文字（`lib/on-demand.ts` 的 `onDemandStatus`）：未持有时「未载入（通话时自动载入）」，载入时「载入中…」，好了「可用」；关着时原样。语音引擎行同理（`engineText`）。
+- 默认不载入：选了本地识别 / 翻译 / 语音也不启动进程，空闲时不占本地内存。要用的模型在开关面板顶部的「内存」组（`MemoryGroup`）里按「载入本地模型」一次载入，再按「卸载本地模型」释放；只控制这一页的持有，换模型、关页面、停 app 也会退出，不按通话状态自动装卸。
+- 载入哪些：`localAsrWanted = 识别开着 && 选的是本地 Qwen3-ASR`；`localMtWanted = 翻译开着 && 来源本地 PLaMo && 识别服务不自带中文`（或代我说开着且翻译模型选本地 PLaMo）；`localTtsWanted = 代我说开着 && 生成语音开着`。`localModelsLoaded = 按钮的载入请求 && 当前还有 wants`：三个 wants 决定实际持有，全部变假时显示回未载入，按钮请求保留到用户按卸载。
+- 识别 / 翻译走原来的 WebSocket 持有路径：`useLocalAsr` / `useLocalMt` 的 `selected` 乘上 `localModelsLoaded`，后端不用改。录音中允许载入（请求排队），禁止卸载（按钮灰掉，`MemoryGroup` 里写明原因）。
+- 语音引擎走 `PUT /api/speak/config` 的 `hold`：页面总是发 `localModelsLoaded`，`SpeakService.configure` 里 `hold` 为真就启动引擎，否则停掉（「预热引擎」已删除；`hold` 缺省按 false）。页面关闭时 `useSpeak` 在 `pagehide` 里发一次 `hold: false`（`keepalive` 请求），所以关页面也会释放引擎。未持有时 `synthesize()` 仍会临时启动引擎，`letEngineGoWhenIdle` 在每次合成后设 20 s 空闲计时，到点停掉（所以「试一句」不会让引擎一直占着）。`LocalTtsEngine` 用 `bootCount` 让「载入中按卸载」直接停在 stopped，不报错，也不留下孤儿进程。
+- 状态文字（`lib/local-models.ts`）：没载入时「未载入」，载入中「载入中…」，好了「可用」；「内存」组里逐项列出当前设置会载入的模型，以及载入用时和峰值内存。顶栏 / 下拉行用同一套文字。
 - 实测载入时间（`loadMs`）：识别 4848 ms（峰值内存 3.5 GB）、翻译 8537 ms（2.9 GB）、语音引擎 8784 ms。
 
 ## 在 Mac 上通话（楽天 Link 桌面版）

@@ -34,11 +34,11 @@ export function CaptureErrorAlert({ error }: { error: Capture["error"] }) {
   )
 }
 
-export function MetersCard({ capture, autoGain }: { capture: Capture; autoGain: boolean }) {
+export function MetersCard({ capture, autoGain, showWaveform }: { capture: Capture; autoGain: boolean; showWaveform: boolean }) {
   const { stats, serverStats, logLines } = capture
   return (
     <section className="flex min-w-0 flex-col gap-3">
-      <LiveView meter={capture.meter} waveform={capture.waveform} levels={capture.levels} autoGain={autoGain} />
+      {showWaveform && <LiveView meter={capture.meter} waveform={capture.waveform} levels={capture.levels} autoGain={autoGain} active={capture.recording} />}
 
       <dl className="grid grid-cols-3 gap-x-3 gap-y-1 text-xs sm:grid-cols-6">
         <Stat label="已接收时长" value={formatClock(stats.elapsedMs)} />

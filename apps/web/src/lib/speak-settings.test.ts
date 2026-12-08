@@ -4,7 +4,7 @@ import { DEFAULT_SPEAK_SETTINGS, savedSpeakSettings } from "./speak-settings"
 describe("savedSpeakSettings", () => {
   it("defaults to sending to the phone, playing only when asked, and auto-detecting the call", () => {
     expect(savedSpeakSettings({})).toEqual(DEFAULT_SPEAK_SETTINGS)
-    expect(DEFAULT_SPEAK_SETTINGS).toMatchObject({ playTiming: "manual", synthTiming: "auto", strategy: "keep-open", autoInject: true, prewarm: true, synthesize: true, leadIn: 0.3 })
+    expect(DEFAULT_SPEAK_SETTINGS).toMatchObject({ playTiming: "manual", synthTiming: "auto", strategy: "keep-open", autoInject: true, synthesize: true, leadIn: 0.3 })
   })
 
   it("translates a finished Chinese line by itself, shows the back-translation", () => {

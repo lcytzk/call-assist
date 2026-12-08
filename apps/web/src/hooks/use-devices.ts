@@ -1,10 +1,8 @@
 import type { DevicesResponse } from "@api/types"
 import { useCallback, useEffect, useRef, useState } from "react"
 
-const POLL_MS = 5000
-
-/** The backend pushes changes over SSE; polling and the visibility refresh cover a stalled stream. */
-export function useDevices() {
+/** Device discovery runs on entry to phone mode and on explicit refresh. */
+export function useDevices(active = true) {
   const [devices, setDevices] = useState<DevicesResponse>()
   const [loading, setLoading] = useState(false)
   const [fetchError, setFetchError] = useState<string>()
@@ -28,11 +26,13 @@ export function useDevices() {
   }, [])
 
   useEffect(() => {
+    if (!active) {
+      setDevices(undefined)
+      setFetchError(undefined)
+      return
+    }
+
     const first = setTimeout(() => void refresh(), 0)
-    const poll = setInterval(() => void refresh(), POLL_MS)
-    const onVisible = () => document.visibilityState === "visible" && void refresh()
-    document.addEventListener("visibilitychange", onVisible)
-    window.addEventListener("focus", onVisible)
 
     let source: EventSource | undefined
     try {
@@ -46,12 +46,9 @@ export function useDevices() {
     }
     return () => {
       clearTimeout(first)
-      clearInterval(poll)
-      document.removeEventListener("visibilitychange", onVisible)
-      window.removeEventListener("focus", onVisible)
       source?.close()
     }
-  }, [refresh])
+  }, [active, refresh])
 
   const refreshNow = useCallback(() => refresh(true), [refresh])
   return { devices, loading, fetchError, refresh: refreshNow }

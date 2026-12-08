@@ -77,7 +77,7 @@ export function PhoneBadge({ devices, loading, serial, onSerialChange, onRefresh
     <div className="flex min-w-0 items-center gap-1.5 text-sm">
       <Smartphone className={ready ? "size-4 shrink-0 text-emerald-600 dark:text-emerald-400" : "size-4 shrink-0 text-muted-foreground"} aria-hidden />
       <PhoneName devices={devices} serial={serial} onSerialChange={onSerialChange} />
-      <Button variant="ghost" size="icon-sm" onClick={onRefresh} disabled={loading} aria-label="刷新手机状态" title="手机状态会自动刷新">
+      <Button variant="ghost" size="icon-sm" onClick={onRefresh} disabled={loading} aria-label="刷新手机状态" title="手动刷新手机状态">
         <RefreshCw className={loading ? "animate-spin" : ""} aria-hidden />
       </Button>
     </div>

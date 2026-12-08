@@ -47,15 +47,14 @@ describe("SpeakSection 里的 Mac 麦克风提示", () => {
   })
 })
 
-describe("SpeakSection 的按需载入", () => {
-  it("ignores 预热引擎 and shows the engine as not loaded while on, and changes nothing while off", () => {
-    const on = renderToStaticMarkup(<SpeakSection {...speakProps} onDemand mode="phone" status={engineStatus("stopped")} />)
-    expect(on).toContain("不起作用")
-    expect(on).toContain("未载入（通话时自动载入）")
-    expect(renderToStaticMarkup(<SpeakSection {...speakProps} onDemand mode="phone" status={engineStatus("starting")} />)).toContain("载入中…")
-    const off = renderToStaticMarkup(<SpeakSection {...speakProps} mode="phone" status={engineStatus("stopped")} />)
-    expect(off).not.toContain("不起作用")
-    expect(off).toContain("未启动")
+describe("SpeakSection 的引擎状态", () => {
+  it("shows the engine as not loaded until the 内存 button loads it, and no longer has 预热引擎", () => {
+    const html = renderToStaticMarkup(<SpeakSection {...speakProps} mode="phone" status={engineStatus("stopped")} />)
+    expect(html).toContain("未载入")
+    expect(html).toContain("引擎")
+    expect(html).not.toContain("预热引擎")
+    expect(renderToStaticMarkup(<SpeakSection {...speakProps} mode="phone" status={engineStatus("starting")} />)).toContain("载入中…")
+    expect(renderToStaticMarkup(<SpeakSection {...speakProps} mode="phone" status={engineStatus("ready")} />)).toContain("就绪")
   })
 })
 

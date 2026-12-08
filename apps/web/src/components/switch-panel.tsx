@@ -8,6 +8,7 @@ import { CallModeGroup, type CallModeProps, VirtualMicGroup, type VirtualMicProp
 import { SpeakSection } from "@/components/speak-panel"
 import { SegmentedRow, SelectRow, StatusDot, SwitchGroup, SwitchRow } from "@/components/switch-rows"
 import type { HealthStatus } from "@/lib/health"
+import type { LocalModelItem } from "@/lib/local-models"
 import { CHOICE_GROUPS, type ChoiceKey } from "@/lib/recognizers"
 import type { SpeakModel } from "@/lib/speak-model"
 import type { SpeakSettings } from "@/lib/speak-settings"
@@ -19,10 +20,17 @@ type TranslationSource = "sim" | "model" | "plamo"
 
 export interface SwitchPanelProps {
   recording: boolean
-  memory: { onDemand: boolean; onChange: (on: boolean) => void }
+  memory: { loaded: boolean; items: LocalModelItem[]; onLoadedChange: (loaded: boolean) => void }
   callMode: CallModeProps
   virtualMic: VirtualMicProps
-  capture: { autoGain: boolean; onAutoGainChange: (on: boolean) => void; monitoring: boolean; onMonitoringChange: (on: boolean) => void }
+  capture: {
+    autoGain: boolean
+    onAutoGainChange: (on: boolean) => void
+    monitoring: boolean
+    onMonitoringChange: (on: boolean) => void
+    detailedWaveform: boolean
+    onDetailedWaveformChange: (on: boolean) => void
+  }
   other: {
     recognize: boolean
     onRecognizeChange: (on: boolean) => void
@@ -74,7 +82,6 @@ export interface SwitchPanelProps {
   }
   speak: {
     micDeviceName?: string
-    onDemand?: boolean
     enabled: boolean
     onEnabledChange: (enabled: boolean) => void
     settings: SpeakSettings
@@ -98,6 +105,7 @@ function CaptureGroup({ value: c }: Part<"capture">) {
     <SwitchGroup title="采集">
       <SwitchRow label="自动放大" checked={c.autoGain} onChange={c.onAutoGainChange} />
       <SwitchRow label="监听" hint="在这台电脑上播放对方的声音" checked={c.monitoring} onChange={c.onMonitoringChange} />
+      <SwitchRow label="详细波形" hint="只在详情窗口中显示，默认关闭以降低 CPU 占用" checked={c.detailedWaveform} onChange={c.onDetailedWaveformChange} />
     </SwitchGroup>
   )
 }
@@ -290,15 +298,40 @@ function ExperimentGroup({ recording, value }: Part<"experiments">) {
   )
 }
 
-export function MemoryGroup({ value }: { value: SwitchPanelProps["memory"] }) {
+export function MemoryGroup({ recording, value }: Part<"memory">) {
+  const { loaded, items, onLoadedChange } = value
+  const empty = items.length === 0
+  const unloadLocked = loaded && recording
+  const hint = empty
+    ? "当前设置没有用到本地模型（识别、翻译、代我说都没选本机模型）"
+    : unloadLocked
+      ? "已载入；录音中不能卸载，停止后再卸载"
+      : loaded
+        ? "已载入，空闲时也占内存；不用时点「卸载本地模型」"
+        : "未载入，不占本地内存；开始录音前先载入，否则本地识别 / 翻译会失败"
   return (
     <SwitchGroup title="内存">
-      <SwitchRow
-        label="本地模型只在通话时载入"
-        hint="没打电话时不占本地内存：开始录音或检测到通话才载入识别、翻译、语音三个本地模型，停止且没有通话 20 秒后释放。第一句要等模型载入"
-        checked={value.onDemand}
-        onChange={value.onChange}
-      />
+      <div className="flex min-h-8 items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm">本地模型</p>
+          <p className="text-xs leading-snug text-muted-foreground">{hint}</p>
+        </div>
+        <Button size="sm" variant={loaded ? "outline" : "default"} disabled={empty || unloadLocked} onClick={() => onLoadedChange(!loaded)}>
+          {loaded ? "卸载本地模型" : "载入本地模型"}
+        </Button>
+      </div>
+      {!empty && (
+        <ul className="mt-1 flex flex-col gap-0.5 text-xs text-muted-foreground" aria-live="polite">
+          {items.map((item) => (
+            <li key={item.key} className="flex min-w-0 items-center gap-1.5" title={item.detail}>
+              <StatusDot tone={item.status.tone} title={item.status.text} />
+              <span className="shrink-0">{item.label}</span>
+              <span className="min-w-0 truncate">{item.status.text}</span>
+              {item.detail && <span className="ml-auto shrink-0 tabular-nums">{item.detail}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
     </SwitchGroup>
   )
 }
@@ -309,7 +342,7 @@ export function SwitchPanelBody(props: SwitchPanelProps) {
   return (
     <div className="flex flex-col">
       {recording && <p className="pb-1 text-xs text-muted-foreground">录音中，灰色的开关停止后才能改。</p>}
-      <MemoryGroup value={props.memory} />
+      <MemoryGroup recording={recording} value={props.memory} />
       <CallModeGroup recording={recording} value={props.callMode} />
       <CaptureGroup recording={recording} value={props.capture} />
       <OtherGroup recording={recording} value={props.other} />

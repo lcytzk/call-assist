@@ -163,7 +163,7 @@ function LocalStatusLine({ name, status, onRetry }: { name: string; status: Loca
     <>
       <p>
         {name}：
-        {status.state === "off" && <span className="text-muted-foreground">未启动</span>}
+        {status.state === "off" && <span className="text-muted-foreground">未载入（在开关面板的「内存」里载入）</span>}
         {status.state === "starting" && <span className="text-muted-foreground">启动中…（载入模型并预热）</span>}
         {status.state === "ready" && (
           <span className="text-emerald-600 dark:text-emerald-400">
@@ -187,7 +187,7 @@ function LocalAsrPanel({ status, onRetry }: { status: LocalAsrStatus; onRetry: (
   return (
     <div className="flex flex-col gap-1 text-xs" aria-live="polite">
       <LocalStatusLine name="本地识别" status={status} onRetry={onRetry} />
-      <p className="leading-snug text-muted-foreground">不用 key，不联网。只在选中它且「识别」开着时运行（常驻约 2.6 GB 内存，载入时峰值约 4 GB），换成别的识别服务、关掉识别或页面后退出。只出日语原文，中文由下面的模型翻译。</p>
+      <p className="leading-snug text-muted-foreground">不用 key，不联网。在开关面板的「内存」里载入后运行（常驻约 2.6 GB 内存，载入时峰值约 4 GB）；换成别的识别服务、关掉识别、卸载或关页面后退出。只出日语原文，中文由下面的模型翻译。</p>
     </div>
   )
 }
@@ -197,7 +197,7 @@ function LocalMtPanel({ status, onRetry }: { status: LocalMtStatus; onRetry: () 
     <div className="flex flex-col gap-1 text-xs" aria-live="polite">
       <LocalStatusLine name="本地翻译" status={status} onRetry={onRetry} />
       <p className="leading-snug text-muted-foreground">
-        不用 key，不联网，只在选中时运行（内存峰值约 4.3 GB）。翻译出错时只显示日语和错误，不会改用云端。
+        不用 key，不联网，在开关面板的「内存」里载入后运行（内存峰值约 4.3 GB）。翻译出错时只显示日语和错误，不会改用云端。
       </p>
     </div>
   )

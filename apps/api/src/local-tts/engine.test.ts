@@ -127,6 +127,26 @@ describe("LocalTtsEngine", () => {
     expect(children).toHaveLength(2)
   })
 
+  it("stops quietly when let go before it has even found a port", async () => {
+    const { engine, children } = setup()
+    engine.start()
+    expect(engine.status.state).toBe("starting")
+    engine.stop()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(engine.status.state).toBe("stopped")
+    expect(children).toHaveLength(0)
+  })
+
+  it("kills a starting engine without turning the unload into an error", async () => {
+    const { engine, children } = setup({ versionFails: 1000 })
+    engine.start()
+    await until(() => children.length > 0)
+    engine.stop()
+    await new Promise((resolve) => setTimeout(resolve, 350))
+    expect(engine.status.state).toBe("stopped")
+    expect(children[0].signals).toEqual(["SIGTERM"])
+  })
+
   it("kills the process at once when the API exits", async () => {
     const { engine, children } = setup()
     engine.start()

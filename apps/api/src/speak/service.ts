@@ -13,7 +13,7 @@ import { durationMs, stereoToWav, wavToStereo48k } from "./wav-pcm.ts"
 
 const ENGINE_IDLE_MS = 20_000
 
-export const DEFAULT_CONFIG: SpeakConfig = { enabled: false, synthesize: true, prewarm: true, strategy: "keep-open", autoInject: true }
+export const DEFAULT_CONFIG: SpeakConfig = { enabled: false, synthesize: true, strategy: "keep-open", autoInject: true }
 
 export type { PlayResult, PlayStatus, SpeakConfig, SpeakOutput, SpeakStatus, Synthesized } from "./types.ts"
 
@@ -63,14 +63,13 @@ export class SpeakService {
   configure(change: Partial<SpeakConfig>): SpeakStatus {
     const before = this.config
     this.config = { ...before, ...change }
-    const { enabled, synthesize, prewarm, hold } = this.config
+    const { enabled, synthesize, hold } = this.config
     clearTimeout(this.engineIdle)
     if (!enabled) {
       this.deps.engine.stop()
       this.deps.virtualMic?.stop()
-    } else if (!synthesize) this.deps.engine.stop()
-    else if (hold ?? prewarm) this.deps.engine.start()
-    else if (hold === false) this.deps.engine.stop()
+    } else if (!synthesize || !hold) this.deps.engine.stop()
+    else this.deps.engine.start()
     if (before.autoInject !== this.config.autoInject) this.manualInject = false
     this.applyActivity()
     return this.status
@@ -126,10 +125,10 @@ export class SpeakService {
     return { id: this.cache.put(audio), durationMs: audio.durationMs, synthMs }
   }
 
-  /** On-demand mode: a sentence made outside a call (试一句) must not keep the engine loaded. */
+  /** Not held by the 内存 button: a sentence made outside a call must not keep the engine loaded. */
   private letEngineGoWhenIdle(): void {
     clearTimeout(this.engineIdle)
-    if (this.config.hold !== false) return
+    if (this.config.hold) return
     this.engineIdle = setTimeout(() => this.deps.engine.stop(), ENGINE_IDLE_MS)
     this.engineIdle.unref()
   }

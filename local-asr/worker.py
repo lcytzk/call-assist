@@ -37,12 +37,11 @@ def peak_footprint_gb():
     return round(buf[30] / 1e9, 2)
 
 
-def has_speech(vad_class, audio):
+def has_speech(vad, audio):
     """Silero on a level-normalised copy: phone audio can be tens of dB below full scale."""
     peak = float(abs(audio).max()) if len(audio) else 0.0
     if peak < 1e-4:
         return False
-    vad = vad_class(SAMPLE_RATE)
     size = vad.window_size_samples
     loud = audio * (0.7 / peak)
     voiced = sum(vad.process(bytearray(loud[i : i + size].tobytes())) >= SPEECH_ON for i in range(0, len(loud) - size + 1, size))
@@ -64,11 +63,12 @@ def main():
     mx.set_cache_limit(CACHE_LIMIT)
     model = load(snapshot_download(repo, revision=revision, local_files_only=True))
     mx.eval(model.parameters())
+    vad = SileroVAD(SAMPLE_RATE)
 
     def transcribe(audio, language="Japanese"):
         # speech is under 10 tokens a second, so a runaway loop is cut off early
         limit = 16 + int(12 * len(audio) / SAMPLE_RATE)
-        text = model.generate(mx.array(audio), language=language, max_tokens=limit).text.strip()
+        text = model.generate(audio, language=language, max_tokens=limit).text.strip()
         # a phrase said five times over is the decoder looping; short mimetic words (ペラペラ) stay
         return re.sub(r"(.{4,30}?)\1{4,}", r"\1", text)
 
@@ -84,7 +84,7 @@ def main():
             break
         try:
             audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
-            text = transcribe(audio, request.get("language", "Japanese")) if has_speech(SileroVAD, audio) else ""
+            text = transcribe(audio, request.get("language", "Japanese")) if has_speech(vad, audio) else ""
             send({"id": request["id"], "text": text, "peakGb": peak_footprint_gb()})
         except Exception as error:
             send({"id": request["id"], "error": str(error)})

@@ -82,18 +82,22 @@ describe("SpeakService", () => {
     await expect(service.synthesize("こんにちは")).rejects.toThrow("没有开启")
   })
 
-  it("starts the engine when turned on, and stops it when turned off", () => {
-    service.configure({ enabled: true })
+  it("starts the engine when held, and stops it when turned off or let go", () => {
+    service.configure({ enabled: true, hold: true })
+    expect(engine.state).toBe("ready")
+    service.configure({ hold: false })
+    expect(engine.state).toBe("stopped")
+    service.configure({ hold: true })
     expect(engine.state).toBe("ready")
     service.configure({ enabled: false })
     expect(engine.state).toBe("stopped")
   })
 
-  it("keeps the engine off when speech is off, and until first use when warm-up is off", async () => {
-    service.configure({ enabled: true, synthesize: false })
+  it("keeps the engine off when speech is off, and until first use when not held", async () => {
+    service.configure({ enabled: true, synthesize: false, hold: true })
     expect(engine.starts).toBe(0)
     await expect(service.synthesize("x")).rejects.toThrow("生成语音已关闭")
-    service.configure({ synthesize: true, prewarm: false })
+    service.configure({ synthesize: true, hold: false })
     expect(engine.starts).toBe(0)
     await service.synthesize("こんにちは")
     expect(engine.starts).toBe(1)
@@ -234,25 +238,12 @@ describe("SpeakService playing to the other party", () => {
   })
 })
 
-describe("SpeakService with the engine loaded on demand", () => {
-  it("keeps today's behaviour without a hold: 预热引擎 decides", () => {
-    service.configure({ enabled: true, prewarm: false })
-    expect(engine.starts).toBe(0)
-    service.configure({ prewarm: true })
-    expect(engine.starts).toBe(1)
-  })
-
-  it("loads the engine when held and lets it go when not, whatever 预热引擎 says", () => {
-    service.configure({ enabled: true, prewarm: false, hold: true })
+describe("SpeakService with the engine held from the 内存 group", () => {
+  it("loads the engine while held and lets it go 20 s after a sentence made outside a call", async () => {
+    service.configure({ enabled: true, hold: true })
     expect(engine.state).toBe("ready")
-    service.configure({ prewarm: true, hold: false })
+    service.configure({ hold: false })
     expect(engine.state).toBe("stopped")
-    service.configure({ hold: undefined })
-    expect(engine.state).toBe("ready")
-  })
-
-  it("lets the engine go 20 s after a sentence made outside a call", async () => {
-    service.configure({ enabled: true, hold: false })
     await service.synthesize("こんにちは")
     expect(engine.state).toBe("ready")
     await settle(19_000)
@@ -261,11 +252,13 @@ describe("SpeakService with the engine loaded on demand", () => {
     expect(engine.state).toBe("stopped")
   })
 
-  it("accepts hold over HTTP, and null to go back to the old behaviour", async () => {
+  it("accepts hold over HTTP", async () => {
     const put = (body: object) => speakRoutes(service).request("/config", { method: "PUT", body: JSON.stringify(body) })
     await put({ enabled: true, hold: true })
     expect(service.status.config.hold).toBe(true)
+    expect(engine.state).toBe("ready")
     await put({ hold: null })
     expect(service.status.config.hold).toBeUndefined()
+    expect(engine.state).toBe("stopped")
   })
 })

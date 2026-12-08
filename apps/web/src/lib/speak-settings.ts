@@ -13,7 +13,6 @@ export interface SpeakSettings {
   playTiming: "auto" | "manual"
   strategy: "keep-open" | "per-utterance"
   autoInject: boolean
-  prewarm: boolean
   /** Seconds of silence before the speech: Bluetooth outputs need time to wake and swallow the first syllables. */
   leadIn: LeadIn
   /** A Chinese line from the microphone is translated when it is finished, instead of waiting for 翻译. */
@@ -31,7 +30,6 @@ export const DEFAULT_SPEAK_SETTINGS: SpeakSettings = {
   playTiming: "manual",
   strategy: "keep-open",
   autoInject: true,
-  prewarm: true,
   leadIn: 0.3,
   autoTranslate: true,
   backTranslate: true,
@@ -50,7 +48,6 @@ export function savedSpeakSettings(preferences: Preferences): SpeakSettings {
     playTiming: pick("playTiming", ["auto", "manual"]),
     strategy: pick("strategy", ["keep-open", "per-utterance"]),
     autoInject: pick("autoInject", [true, false]),
-    prewarm: pick("prewarm", [true, false]),
     leadIn: pick("leadIn", [0.1, 0.3, 0.5]),
     autoTranslate: pick("autoTranslate", [true, false]),
     backTranslate: pick("backTranslate", [true, false]),

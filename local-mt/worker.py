@@ -15,8 +15,8 @@ os.dup2(2, 1)
 
 CACHE_LIMIT = 256 << 20
 MAX_TOKENS = 512
-# what the benchmark did: always re-read at least this much of the prompt
-MIN_UNCACHED_TOKENS = 32
+# leave at least one uncached token for stream_generate
+MIN_UNCACHED_TOKENS = 1
 LANGUAGES = {"ja-zh": ("ja", "zh-hans"), "zh-ja": ("zh-hans", "ja")}
 
 
@@ -66,6 +66,7 @@ def main():
         return {(direction, standalone): (make_prompt_cache(model), []) for direction in LANGUAGES for standalone in (False, True)}
 
     caches = fresh_caches()
+    sampler = make_sampler(temp=0)
 
     def translate(text, history, context, on_text, direction="ja-zh", standalone=False, speak=None):
         slot = (direction, standalone)
@@ -103,7 +104,7 @@ def main():
 
         output, generated = "", []
         for response in stream_generate(
-            model, tokenizer, prompt=mx.array(ids[common:]), max_tokens=MAX_TOKENS, sampler=make_sampler(temp=0), prompt_cache=cache
+            model, tokenizer, prompt=mx.array(ids[common:]), max_tokens=MAX_TOKENS, sampler=sampler, prompt_cache=cache
         ):
             generated.append(response.token)
             if response.text:

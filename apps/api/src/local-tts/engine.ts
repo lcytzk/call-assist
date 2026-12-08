@@ -89,6 +89,8 @@ export class LocalTtsEngine {
   private chain: Promise<unknown> = Promise.resolve()
   private readonly listeners = new Set<(status: LocalTtsStatus) => void>()
   private readonly deps: Required<LocalTtsDeps>
+  /** Bumped by every start and stop, so a boot that is overtaken by a stop does nothing. */
+  private bootCount = 0
 
   constructor(private readonly command: LocalTtsCommand, deps: LocalTtsDeps = {}) {
     this.deps = { spawn: deps.spawn ?? spawn, fetch: deps.fetch ?? fetch, freePort: deps.freePort ?? findFreePort }
@@ -105,18 +107,23 @@ export class LocalTtsEngine {
   }
 
   start(): void {
-    if (this.child) return
+    if (this.child || this.ready) return
     const missing = this.missing()
     if (missing) return this.set({ state: "not-installed", message: this.notInstalledMessage(missing) })
     if (this.command.pidFile) reapStaleEngine(this.command.pidFile, this.command.command)
     this.set({ state: "starting" })
     const startedAt = Date.now()
-    const ready = this.boot(startedAt)
+    const boot = ++this.bootCount
+    const ready = this.boot(startedAt, boot)
     this.ready = ready
-    ready.catch((error: Error) => this.fail(error.message))
+    // A stop while it is still starting is not a failure: only report the boot's error when it is still this boot that is wanted.
+    ready.catch((error: Error) => {
+      if (this.ready === ready) this.fail(error.message)
+    })
   }
 
   stop(): void {
+    this.bootCount++
     const child = this.child
     this.child = undefined
     this.ready = undefined
@@ -159,8 +166,10 @@ export class LocalTtsEngine {
     return `没有装好语音引擎${missing ? `（缺 ${missing}）` : ""}。在终端运行 app 目录下的 local-tts/setup.sh`
   }
 
-  private async boot(startedAt: number): Promise<void> {
+  private async boot(startedAt: number, boot: number): Promise<void> {
     this.port = await this.deps.freePort()
+    // Let go while the port was being found: start nothing at all.
+    if (boot !== this.bootCount) return
     const child = this.deps.spawn(this.command.command, this.command.args(this.port), {
       env: { ...process.env, ...this.command.env },
       stdio: ["ignore", "pipe", "pipe"],
@@ -237,6 +246,7 @@ export class LocalTtsEngine {
   }
 
   private fail(message: string): void {
+    this.bootCount++
     const child = this.child
     this.child = undefined
     this.ready = undefined

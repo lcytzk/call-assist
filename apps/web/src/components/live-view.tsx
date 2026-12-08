@@ -24,6 +24,7 @@ interface Props {
   waveform: WaveformBuffer
   levels?: Extract<ServerMessage, { type: "levels" }>
   autoGain: boolean
+  active: boolean
 }
 
 const ROW_LABELS = { rms: "RMS", peak: "峰值" } as const
@@ -34,7 +35,7 @@ interface Row {
   text: HTMLSpanElement | null
 }
 
-export function LiveView({ meter, waveform, levels, autoGain }: Props) {
+export function LiveView({ meter, waveform, levels, autoGain, active }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const rows = useRef<Record<"rms" | "peak", Row>>({
     rms: { fill: null, hold: null, text: null },
@@ -42,6 +43,8 @@ export function LiveView({ meter, waveform, levels, autoGain }: Props) {
   })
 
   useEffect(() => {
+    if (!active) return
+
     const canvas = canvasRef.current!
     const context = canvas.getContext("2d")!
     let frame = 0
@@ -67,7 +70,7 @@ export function LiveView({ meter, waveform, levels, autoGain }: Props) {
       cancelAnimationFrame(frame)
       observer.disconnect()
     }
-  }, [meter, waveform])
+  }, [active, meter, waveform])
 
   return (
     <div className="grid gap-2 md:grid-cols-2 md:items-center md:gap-4">

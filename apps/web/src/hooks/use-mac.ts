@@ -5,8 +5,9 @@ import { resolveMicUid } from "@/lib/mac-apps"
 const APPS_POLL_MS = 8000
 const DEVICES_POLL_MS = 10_000
 const MIC_POLL_MS = 3000
+const NEVER_SKIP = () => false
 
-function usePolled<T>(load: () => Promise<T>, active: boolean, intervalMs: number, skipTick: () => boolean = () => false) {
+function usePolled<T>(load: () => Promise<T>, active: boolean, intervalMs: number, skipTick: () => boolean = NEVER_SKIP) {
   const [data, setData] = useState<T>()
   const [error, setError] = useState<string>()
   const [loading, setLoading] = useState(false)
@@ -48,9 +49,11 @@ export interface VirtualMicChoice {
 }
 
 /** The backend forgets its microphone and device choice on restart, so the saved choice is sent again once the devices are known. */
-export function useVirtualMic(enabled: boolean, saved: VirtualMicChoice | undefined, onChoose: (choice: VirtualMicChoice) => void) {
-  const devices = usePolled<AudioDevicesResponse>(macClient.devices, enabled, DEVICES_POLL_MS)
-  const status = usePolled<VirtualMicStatus>(macClient.virtualMic, enabled, MIC_POLL_MS)
+export function useVirtualMic(enabled: boolean, recording: boolean, saved: VirtualMicChoice | undefined, onChoose: (choice: VirtualMicChoice) => void) {
+  const configured = Boolean(saved?.micUid || saved?.outUid)
+  const polling = enabled && configured
+  const devices = usePolled<AudioDevicesResponse>(macClient.devices, polling, DEVICES_POLL_MS)
+  const status = usePolled<VirtualMicStatus>(macClient.virtualMic, polling && recording, MIC_POLL_MS)
   const { setData: setStatus } = status
   const micUid = resolveMicUid(saved?.micUid, devices.data?.inputs ?? [])
   const outUid = saved?.outUid

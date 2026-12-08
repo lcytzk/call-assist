@@ -14,7 +14,7 @@ const ok = { tone: "ok" as const, text: "可用" }
 
 const baseProps: SwitchPanelProps = {
   recording: false,
-  memory: { onDemand: false, onChange: noop },
+  memory: { loaded: false, items: [], onLoadedChange: noop },
   callMode: { mode: "phone", onModeChange: noop, mac: { apps: [], selected: undefined, onSelect: noop, onRefresh: noop, loading: false, error: undefined, status: ok } },
   virtualMic: {
     devices: undefined,
@@ -28,7 +28,7 @@ const baseProps: SwitchPanelProps = {
     onActiveChange: noop,
     onRefresh: noop,
   },
-  capture: { autoGain: false, onAutoGainChange: noop, monitoring: false, onMonitoringChange: noop },
+  capture: { autoGain: false, onAutoGainChange: noop, monitoring: false, onMonitoringChange: noop, detailedWaveform: false, onDetailedWaveformChange: noop },
   other: { recognize: true, onRecognizeChange: noop, choice: "qwen" as never, onChoiceChange: noop, status: ok, localRecognizer: false, gate: false, onGateChange: noop },
   mine: {
     enabled: true,
@@ -70,7 +70,7 @@ const dependents: { group: string; master: string; dependents: string[]; off: Pa
   { group: "我的识别", master: "我的麦克风", dependents: ["识别方式", "对方说话时屏蔽我的麦克风", "丢弃和对方重复的句子"], off: { mine: { ...baseProps.mine, enabled: false } } },
   { group: "对方翻译", master: "翻译", dependents: ["来源", "识别和翻译排队", "本地 PLaMo：可用"], off: { translation: { ...baseProps.translation, translates: false } } },
   { group: "建议回复", master: "建议回复", dependents: ["回复模型", "回复难度"], off: { replies: { ...baseProps.replies, suggestReply: false } } },
-  { group: "代我说日语", master: "启用", dependents: ["生成语音", "试一句", "检测到通话自动开始", "引擎"], off: { speak: { ...baseProps.speak, enabled: false } } },
+  { group: "代我说日语", master: "启用", dependents: ["生成语音", "试一句", "检测到通话自动开始", "开头留白"], off: { speak: { ...baseProps.speak, enabled: false } } },
 ]
 
 describe("SwitchPanelBody master switches", () => {
@@ -196,10 +196,35 @@ describe("代我说日语 translation model", () => {
 })
 
 describe("内存 group", () => {
-  it("is a switch at the top of the panel, off by default", () => {
+  it("puts the manual load button at the top of the panel, before 通话方式", () => {
     const html = renderToStaticMarkup(<SwitchPanelBody {...baseProps} />)
-    expect(html).toContain("本地模型只在通话时载入")
+    expect(html).toContain("载入本地模型")
+    expect(html).toContain("当前设置没有用到本地模型")
     expect(html.indexOf("内存")).toBeGreaterThan(-1)
     expect(html.indexOf("内存")).toBeLessThan(html.indexOf("通话方式"))
+  })
+
+  it("lists what will be loaded and offers unload once loaded", () => {
+    const memory = { loaded: true, onLoadedChange: noop, items: [{ key: "asr", label: "本地识别", status: ok, detail: "载入 4.8 秒" }] }
+    const html = renderToStaticMarkup(<SwitchPanelBody {...baseProps} memory={memory} />)
+    expect(html).toContain("卸载本地模型")
+    expect(html).toContain("本地识别")
+    expect(html).toContain("载入 4.8 秒")
+    expect(html).toContain("空闲时也占内存")
+  })
+
+  it("will not unload while recording", () => {
+    const memory = { loaded: true, onLoadedChange: noop, items: [{ key: "asr", label: "本地识别", status: ok }] }
+    const html = renderToStaticMarkup(<SwitchPanelBody {...baseProps} memory={memory} recording />)
+    expect(html).toContain("录音中不能卸载")
+    expect(html).toMatch(/卸载本地模型.*disabled|disabled.*卸载本地模型/s)
+  })
+
+  it("says what is unloaded while idle", () => {
+    const memory = { loaded: false, onLoadedChange: noop, items: [{ key: "asr", label: "本地识别", status: { tone: "idle" as const, text: "未载入" } }] }
+    const html = renderToStaticMarkup(<SwitchPanelBody {...baseProps} memory={memory} />)
+    expect(html).toContain("未载入")
+    expect(html).toContain("开始录音前先载入")
+    expect(html).toContain("载入本地模型")
   })
 })

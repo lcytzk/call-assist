@@ -11,6 +11,8 @@ export interface Preferences {
   source?: string
   serial?: string
   autoGain?: boolean
+  /** Show the detailed waveform in the diagnostics dialog; off unless chosen. */
+  detailedWaveform?: boolean
   recognizer?: string
   recognize?: boolean
   suggestReply?: boolean
@@ -44,8 +46,6 @@ export interface Preferences {
   /** Keep the phone's speaker out of the user's line: silence the microphone while the other party speaks; drop lines that repeat theirs. Both off unless chosen. */
   muteMicWhileOther?: boolean
   dropEchoLines?: boolean
-  /** Local models are loaded only while a call is on (and a little after); off, they stay loaded as long as they are selected. */
-  localOnDemand?: boolean
   /** Let the local recogniser and the local translator take turns on the GPU; off unless chosen. */
   serialLocal?: boolean
   /** How the microphone is recognised: streamed (default) or one utterance at a time. */

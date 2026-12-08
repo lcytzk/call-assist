@@ -14,12 +14,10 @@ export interface SpeakConfig {
   enabled: boolean
   /** Off means only the Japanese text is wanted: no engine, no synthesis. */
   synthesize: boolean
-  /** Start the engine as soon as the feature is on, so the first sentence is fast. */
-  prewarm: boolean
   strategy: InjectStrategy
   /** Injection starts and stops with the call recording; off means the user does it. */
   autoInject: boolean
-  /** Set only by a page whose 「本地模型只在通话时载入」 is on: true loads the engine now, false lets it go; absent keeps the engine as 预热引擎 says. */
+  /** Set by the page's 「内存」 button: true keeps the engine loaded, false lets it go; absent counts as false. */
   hold?: boolean
   serial?: string
 }
